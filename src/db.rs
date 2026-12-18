@@ -125,7 +125,19 @@ impl Bridge {
             "Falta el controlador en {}",
             driver.display()
         );
-        let mut command = Command::new("dotnet");
+        // Finder starts app bundles with a minimal PATH.
+        #[cfg(target_os = "macos")]
+        let dotnet = [
+            "/usr/local/share/dotnet/dotnet",
+            "/usr/local/bin/dotnet",
+            "/opt/homebrew/bin/dotnet",
+        ]
+        .into_iter()
+        .find(|path| std::path::Path::new(path).is_file())
+        .unwrap_or("dotnet");
+        #[cfg(not(target_os = "macos"))]
+        let dotnet = "dotnet";
+        let mut command = Command::new(dotnet);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
