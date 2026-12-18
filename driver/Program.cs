@@ -12,6 +12,7 @@ if (args is ["--check-auth"])
 {
     Session.CheckAuthentication();
     await Assistant.CheckProviders();
+    Subscriptions.CheckProtocol();
     return;
 }
 
@@ -62,6 +63,7 @@ sealed class Reply
 {
     public bool Azure { get; set; }
     public string? Answer { get; set; }
+    public string? Account { get; set; }
     public string? Script { get; set; }
     public bool Partial { get; init; }
     public bool Cancelled { get; set; }
@@ -186,6 +188,12 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         {
             switch (request.Op)
             {
+                case "account" when db is null:
+                    current.Account = await Subscriptions.Account(request, token);
+                    break;
+                case "chat" when db is null && request.Provider is "codex" or "claude-code":
+                    (current.Account, current.Answer) = await Subscriptions.Chat(request, token);
+                    break;
                 case "chat" when db is null:
                     current.Answer = await Assistant.Ask(request, token);
                     break;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::{PROVIDERS, create_title};
+use crate::workbench::{AccountState, PROVIDERS, create_title};
 use sql_studio::editor::Editor;
 
 pub(crate) fn chat_lines(s: &Studio) -> Vec<(String, bool)> {
@@ -177,7 +177,12 @@ impl Canvas<'_> {
             Dialog::Settings => (
                 PROVIDERS[agent],
                 t("Model ID", "ID del modelo"),
-                if agent == 2 {
+                if agent < 2 {
+                    t(
+                        "Use auto for the default model on your plan.",
+                        "Usa auto para el modelo predeterminado de tu plan.",
+                    )
+                } else if agent == 2 {
                     t(
                         "Use an installed model on port 11434.",
                         "Usa un modelo instalado en el puerto 11434.",
@@ -262,8 +267,10 @@ impl Canvas<'_> {
                 .as_ref()
                 .map(|repo| format!("{} · {}", repo.branch, repo.root.display()))
                 .unwrap_or_default(),
-            Dialog::Settings if agent == 0 => "OPENAI_API_KEY".into(),
-            Dialog::Settings if agent == 1 => "ANTHROPIC_API_KEY".into(),
+            Dialog::Settings if agent == 0 => "ChatGPT · Codex CLI".into(),
+            Dialog::Settings if agent == 1 => "Claude · Claude Code".into(),
+            Dialog::Settings if agent == 3 => "OPENAI_API_KEY".into(),
+            Dialog::Settings if agent == 4 => "ANTHROPIC_API_KEY".into(),
             _ => String::new(),
         };
         self.text(r(x + 22., y + 79., w - 44., 20.), detail, BLUE, 13., true);
@@ -451,6 +458,118 @@ impl Canvas<'_> {
         }
     }
 
+    fn sign_in(&mut self, s: &Studio, state: AccountState) {
+        use AccountState::*;
+        let t = s.t();
+        let m = self.m;
+        let x = m.right + 16.;
+        let w = m.w - x - 12.;
+        let codex = s.doc().chat.agent == 0;
+        let client = if codex { "Codex CLI" } else { "Claude Code" };
+        let cli = if codex {
+            "codex login"
+        } else {
+            "claude auth login"
+        };
+        let y = (TOP + 118. + ((m.end - TOP - 340.) * 0.45).max(0.))
+            .min((m.end - 247.).max(TOP + 102.));
+        self.button(
+            r(x + w - 86., TOP + 48., 86., 34.),
+            t("Refresh", "Revisar"),
+            Cmd::Tool(Tool::Account("status")),
+            false,
+        );
+        self.text(
+            r(x, TOP + 89., w, 20.),
+            format!("{} · {client}", t("Subscription", "Suscripción")),
+            DIM,
+            13.,
+            false,
+        );
+        self.icon(x, y, "lock.svg", BLUE, 23.);
+        let heading = match state {
+            Missing => t("Official client required", "Se necesita el cliente oficial"),
+            Checking => t("Checking your session…", "Verificando tu sesión…"),
+            SigningIn => t("Finish in your browser", "Continúa en tu navegador"),
+            Failed => t("Check the official client", "Revisa el cliente oficial"),
+            _ => t("Use your subscription", "Usa tu suscripción"),
+        };
+        self.text(r(x, y + 34., w, 27.), heading, INK, 18., true);
+        let (first, second) = match state {
+            Missing => (
+                format!("{} {client}.", t("Install", "Instala")),
+                t(
+                    "Then return here and click Refresh.",
+                    "Regresa y pulsa Revisar.",
+                ),
+            ),
+            SigningIn => (
+                format!("{} {client}.", t("Sign in through", "Autentícate en")),
+                t("Return after approval.", "Regresa después de autorizar."),
+            ),
+            Failed => (
+                t(
+                    "Try this command in your terminal",
+                    "Prueba este comando en la terminal",
+                )
+                .to_string(),
+                cli,
+            ),
+            _ => (
+                format!("{} {client}.", t("Sign in through", "Inicia sesión con")),
+                t(
+                    "Your plan's usage limits apply.",
+                    "Se aplican los límites de tu plan.",
+                ),
+            ),
+        };
+        self.label(x, y + 72., w, first, DIM);
+        self.label(x, y + 95., w, second, DIM);
+        if state == Checking {
+            return;
+        }
+        let (label, action) = match state {
+            Missing => (
+                t("Installation guide", "Guía de instalación"),
+                Tool::Account("guide"),
+            ),
+            SigningIn => (t("Cancel", "Cancelar"), Tool::StopLogin),
+            _ if codex => (
+                t("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
+                Tool::Account("login"),
+            ),
+            _ => (
+                t("Sign in with Claude Code", "Iniciar sesión con Claude Code"),
+                Tool::Account("login"),
+            ),
+        };
+        self.button(
+            r(x, y + 132., w, 36.),
+            label,
+            Cmd::Tool(action),
+            state != SigningIn,
+        );
+        self.text(
+            r(x, y + 185., w, 20.),
+            t(
+                "The official client manages your login.",
+                "El cliente oficial gestiona tu sesión.",
+            ),
+            DIM,
+            13.,
+            false,
+        );
+        if state != Missing && state != Failed {
+            self.text(
+                r(x, y + 209., w, 20.),
+                format!("{} · {cli}", t("Terminal", "Terminal")),
+                DIM,
+                13.,
+                false,
+            );
+        }
+    }
+
     fn chat_panel(&mut self, s: &Studio) {
         let t = s.t();
         let m = self.m;
@@ -481,6 +600,12 @@ impl Canvas<'_> {
         );
         self.icon(x + pick.w - 25., pick.y + 9., "chevron-down.svg", DIM, 15.);
         self.hit(pick, Cmd::OpenMenu(Menu::Agent));
+        if let Some(account) = s.desk.accounts.get(agent)
+            && account.state != AccountState::Ready
+        {
+            self.sign_in(s, account.state);
+            return;
+        }
         self.button(
             r(x + w - 86., pick.y, 86., 34.),
             t("Settings", "Ajustes"),
@@ -489,11 +614,28 @@ impl Canvas<'_> {
         );
         self.text(
             r(x, TOP + 90., w, 19.),
-            &s.desk.models[agent],
+            if agent < 2 {
+                format!(
+                    "{} · {}",
+                    t("Signed in", "Sesión iniciada"),
+                    s.desk.models[agent]
+                )
+            } else {
+                s.desk.models[agent].clone()
+            },
             DIM,
             13.,
             false,
         );
+        if agent < 2 {
+            self.tool(
+                r(x + w - 28., TOP + 86., 26., 26.),
+                "refresh-cw.svg",
+                "",
+                Cmd::Tool(Tool::Account("status")),
+                BLUE,
+            );
+        }
         self.rect(r(x, TOP + 116., w, 1.), EDGE);
         let rows = chat_lines(s);
         let count = m.chat_rows();
@@ -635,9 +777,13 @@ impl Canvas<'_> {
         );
         self.text(
             r(x, y + 111., w - 109., 20.),
-            if agent == 2 {
-                "127.0.0.1 · Ollama"
+            if agent == 0 {
+                "ChatGPT · Codex CLI"
             } else if agent == 1 {
+                "Claude Code"
+            } else if agent == 2 {
+                "127.0.0.1 · Ollama"
+            } else if agent == 4 {
                 "api.anthropic.com"
             } else {
                 "api.openai.com"

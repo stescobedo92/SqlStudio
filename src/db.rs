@@ -65,6 +65,10 @@ pub enum Request {
         name: String,
         action: String,
     },
+    Account {
+        provider: String,
+        action: String,
+    },
     Chat {
         provider: String,
         model: String,
@@ -154,6 +158,7 @@ pub struct Reply {
     pub azure: bool,
     pub script: Option<String>,
     pub answer: Option<String>,
+    pub account: Option<String>,
     pub connected: bool,
     pub database: String,
     pub databases: Vec<String>,
@@ -167,7 +172,8 @@ pub struct Reply {
 
 /// Una sesión admite una consulta a la vez. La escritura de Cancel es independiente de la lectura.
 pub struct Bridge {
-    child: Child,
+    child: Option<Child>,
+    agent: bool,
     input: Arc<Mutex<ChildStdin>>,
     output: Arc<Mutex<BufReader<ChildStdout>>>,
 }
@@ -274,10 +280,17 @@ impl Bridge {
             .take()
             .context(t("Could not open driver output", "No se abrió la salida"))?;
         Ok(Self {
-            child,
+            child: Some(child),
+            agent: false,
             input: Arc::new(Mutex::new(input)),
             output: Arc::new(Mutex::new(BufReader::new(output))),
         })
+    }
+
+    pub fn assistant(t: Translate) -> Result<Self> {
+        let mut process = Self::open(t)?;
+        process.agent = true;
+        Ok(process)
     }
 
     #[cfg(any(test, feature = "visual-test"))]
@@ -428,8 +441,27 @@ impl Bridge {
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        if self.agent {
+            // Let the worker cancel its own CLI subprocess before it exits.
+            // Closing the last stdin handle also cancels an in-flight login.
+            let _ = self.cancel(Language::En.translator());
+            std::thread::spawn(move || {
+                for _ in 0..60 {
+                    if child.try_wait().ok().flatten().is_some() {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 

@@ -66,10 +66,16 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             ensure!(s.doc().editor.text == sql_studio::editor::DEMO_QUERY);
         }
         "agent-menu" => press(s, ctx, Cmd::OpenMenu(Menu::Agent)),
+        "sign-in" => {
+            press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+            ensure!(!s.doc().chat.context);
+        }
         "agent-settings" => {
             press(s, ctx, Cmd::Tool(Tool::Agent(1)));
             ensure!(!s.doc().chat.context);
+            s.desk.accounts[1].state = crate::workbench::AccountState::Ready;
             press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::Settings)));
+            ensure!(s.desk.prompt.as_ref().unwrap().count(1) == 1);
         }
         "git-panel" => {
             press(s, ctx, Cmd::Dismiss);
@@ -284,6 +290,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "studio",
                 "assistant",
                 "agent-menu",
+                "sign-in",
                 "agent-settings",
                 "git-panel",
                 "object-menu",

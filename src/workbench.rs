@@ -46,6 +46,8 @@ pub enum Tool {
     OpenSql(usize),
     CloseRepo,
     Agent(usize),
+    Account(&'static str),
+    StopLogin,
     Context,
     Compose,
     Send,
@@ -55,8 +57,48 @@ pub enum Tool {
     Cancel,
 }
 
-pub const PROVIDERS: [&str; 3] = ["OpenAI", "Claude", "Ollama"];
-const MODELS: [&str; 3] = ["gpt-5-mini", "claude-sonnet-4-6", "llama3.2"];
+pub const PROVIDERS: [&str; 5] = [
+    "ChatGPT",
+    "Claude",
+    "Ollama",
+    "OpenAI · API",
+    "Claude · API",
+];
+const CLIENTS: [&str; 5] = ["codex", "claude-code", "ollama", "openai", "claude"];
+const MODELS: [&str; 5] = [
+    "auto",
+    "auto",
+    "llama3.2",
+    "gpt-5-mini",
+    "claude-sonnet-4-6",
+];
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum AccountState {
+    #[default]
+    Unknown,
+    Checking,
+    SigningIn,
+    Ready,
+    Missing,
+    SignedOut,
+    Failed,
+}
+impl AccountState {
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("ready") => Self::Ready,
+            Some("signedout") => Self::SignedOut,
+            Some("missing") => Self::Missing,
+            _ => Self::Failed,
+        }
+    }
+}
+#[derive(Default)]
+pub struct Account {
+    pub state: AccountState,
+    pending: Option<(u64, Bridge)>,
+}
 
 pub struct Prompt {
     pub kind: Dialog,
@@ -67,7 +109,7 @@ pub struct Prompt {
 impl Prompt {
     pub fn count(&self, agent: usize) -> usize {
         match self.kind {
-            Dialog::Settings if agent < 2 => 2,
+            Dialog::Settings if agent >= 3 => 2,
             Dialog::Push | Dialog::Pull | Dialog::Init => 0,
             _ => 1,
         }
@@ -82,8 +124,9 @@ pub struct Desk {
     pub object: Option<DbObject>,
     pub action: &'static str,
     pub destination: Destination,
-    pub models: [String; 3],
-    keys: [String; 3],
+    pub accounts: [Account; 2],
+    pub models: [String; 5],
+    keys: [String; 5],
     pub repo: Option<Repo>,
     pub git_busy: bool,
     pub notice: String,
@@ -100,6 +143,7 @@ impl Default for Desk {
             object: None,
             action: "",
             destination: Destination::Editor,
+            accounts: Default::default(),
             models: MODELS.map(str::to_owned),
             keys: Default::default(),
             repo: None,
@@ -155,6 +199,7 @@ impl Studio {
         use Tool::*;
         let t = self.t();
         self.desk.composing = false;
+        let agent = self.doc().chat.agent;
         match tool {
             Toggle(panel) => {
                 self.desk.panel = if self.desk.panel == Some(panel) {
@@ -162,6 +207,13 @@ impl Studio {
                 } else {
                     Some(panel)
                 };
+            }
+            Account(action) => self.check_account(action, ctx),
+            StopLogin => {
+                if let Some(account) = self.desk.accounts.get_mut(agent) {
+                    account.pending = None;
+                    account.state = AccountState::SignedOut;
+                }
             }
             ClosePanel => self.desk.panel = None,
             Prompt(kind) => {
@@ -243,7 +295,11 @@ impl Studio {
                     ..Default::default()
                 };
             }
-            Context => self.doc_mut().chat.context = !self.doc().chat.context,
+            Context => {
+                self.doc_mut().chat.context = !self.doc().chat.context;
+                self.desk.composing = true;
+                self.grid_focus = false;
+            }
             Clear => {
                 self.doc_mut().chat = Chat {
                     agent: self.doc().chat.agent,
@@ -255,7 +311,11 @@ impl Studio {
                 self.grid_focus = false;
             }
             Send => {
-                self.desk.composing = true;
+                self.desk.composing = self
+                    .desk
+                    .accounts
+                    .get(agent)
+                    .is_none_or(|account| account.state == AccountState::Ready);
                 self.ask(ctx);
             }
             Cancel => {
@@ -281,6 +341,50 @@ impl Studio {
             }
             _ => {}
         }
+        if self.desk.panel == Some(Panel::Chat) && matches!(tool, Toggle(Panel::Chat) | Agent(_)) {
+            self.check_account("status", ctx);
+        }
+    }
+
+    pub fn check_account(&mut self, action: &'static str, ctx: &mut Ctx<'_>) {
+        static TICKET: AtomicU64 = AtomicU64::new(1);
+        let i = self.doc().chat.agent;
+        let t = self.t();
+        let Some(account) = self.desk.accounts.get_mut(i) else {
+            return;
+        };
+        if account.pending.is_some() {
+            return;
+        }
+        if self.checking_ui {
+            account.state = AccountState::SignedOut;
+            return;
+        }
+        let Ok(worker) = Bridge::assistant(t) else {
+            account.state = AccountState::Failed;
+            return;
+        };
+        let id = TICKET.fetch_add(1, Ordering::Relaxed);
+        let request = Request::Account {
+            provider: CLIENTS[i].into(),
+            action: action.into(),
+        };
+        let task = worker.send_localized(request, self.preferences.language);
+        account.pending = Some((id, worker));
+        account.state = if action == "login" {
+            AccountState::SigningIn
+        } else {
+            AccountState::Checking
+        };
+        ctx.spawn(task, move |s, result, ctx| {
+            let account = &mut s.desk.accounts[i];
+            if !matches!(account.pending,Some((ticket,_)) if ticket==id) {
+                return;
+            }
+            account.pending = None;
+            account.state = AccountState::parse(result.ok().and_then(|r| r.account).as_deref());
+            ctx.notify();
+        });
     }
 
     fn accept(&mut self, ctx: &mut Ctx<'_>) {
@@ -392,7 +496,21 @@ impl Studio {
         if chat.pending.is_some() || chat.input.text.trim().is_empty() {
             return;
         }
-        let provider = self.doc().chat.agent;
+        let provider = chat.agent;
+        if let Some(account) = self.desk.accounts.get(provider)
+            && account.state != AccountState::Ready
+        {
+            self.check_account("status", ctx);
+            return;
+        }
+        if chat.input.text.len() > 96_000 {
+            self.doc_mut().chat.error = t(
+                "Keep your message under 96,000 bytes.",
+                "Limita el mensaje a 96 000 bytes.",
+            )
+            .into();
+            return;
+        }
         let context = if chat.context {
             let text = self.doc().editor.script();
             if text.len() > 32768 {
@@ -415,7 +533,7 @@ impl Studio {
         } else {
             String::new()
         };
-        let bridge = match Bridge::open(t) {
+        let bridge = match Bridge::assistant(t) {
             Ok(b) => b,
             Err(e) => {
                 self.doc_mut().chat.error = e.to_string();
@@ -433,7 +551,7 @@ impl Studio {
             messages.drain(..2);
         }
         let request = Request::Chat {
-            provider: PROVIDERS[provider].to_lowercase(),
+            provider: CLIENTS[provider].into(),
             model: self.desk.models[provider].clone(),
             key: self.desk.keys[provider].clone(),
             messages: messages.clone(),
@@ -459,6 +577,12 @@ impl Studio {
             chat.pending = None;
             match response {
                 Ok(r) => {
+                    if let Some(account) = s.desk.accounts.get_mut(provider)
+                        && r.account.is_some()
+                        && account.pending.is_none()
+                    {
+                        account.state = AccountState::parse(r.account.as_deref());
+                    }
                     if let Some(answer) = r.answer {
                         if chat.input.text.trim() == messages.last().unwrap().content {
                             chat.input = Editor::default();
@@ -469,10 +593,18 @@ impl Studio {
                         });
                         chat.history = messages;
                     } else {
-                        chat.error = r.error.unwrap_or_else(|| "Empty response".into());
+                        chat.error = r.error.unwrap_or_default();
                     }
                 }
                 Err(e) => chat.error = e.to_string(),
+            }
+            if s.doc().chat.agent == provider
+                && s.desk
+                    .accounts
+                    .get(provider)
+                    .is_some_and(|account| account.state != AccountState::Ready)
+            {
+                s.desk.composing = false;
             }
             ctx.notify();
         });
@@ -514,6 +646,35 @@ pub fn create_title(azure: bool, t: Translate) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn subscription_settings_never_request_an_api_key() {
+        let settings = Prompt {
+            kind: Dialog::Settings,
+            fields: Default::default(),
+            focus: 0,
+            error: String::new(),
+        };
+        assert_eq!(CLIENTS[Chat::default().agent], "codex");
+        for (i, client) in CLIENTS.iter().enumerate() {
+            let expected = if matches!(*client, "openai" | "claude") {
+                2
+            } else {
+                1
+            };
+            assert_eq!(settings.count(i), expected, "{client}");
+        }
+        assert!(AccountState::parse(Some("ready")) == AccountState::Ready);
+        for state in [
+            None,
+            Some("failed"),
+            Some("signedout"),
+            Some("missing"),
+            Some("other"),
+        ] {
+            assert!(AccountState::parse(state) != AccountState::Ready);
+        }
+    }
+
     #[test]
     fn insert_only_sql_from_an_answer() {
         assert_eq!(

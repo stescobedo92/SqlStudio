@@ -112,13 +112,24 @@ The right panel lists SQL files and Git status. Open a file to review it, save t
 
 ## Ask an AI assistant
 
-Open **AI Chat** and choose a provider in the right panel. **Settings** accepts a model ID and, for hosted providers, an API key for this session. You can also supply the key through the environment before starting the app.
+Open **AI Chat** in the toolbar. Choose **ChatGPT** or **Claude** to use your own account through an official client installed on this computer. The client manages sign-in and credentials. Your plan must include access to the client and model. Provider limits and any extra usage settings apply.
 
-| Provider | Setup |
+| Selection | How to connect |
 | --- | --- |
-| OpenAI | Enter an API key or set `OPENAI_API_KEY`. Choose a model that supports Chat Completions. |
-| Claude | Enter an Anthropic API key or set `ANTHROPIC_API_KEY`. Choose a model that supports the Messages API. |
-| Ollama | Run Ollama on `127.0.0.1:11434` and set the name of an installed model. |
+| ChatGPT | Install the [Codex CLI](https://developers.openai.com/codex/cli/). Click **Sign in with ChatGPT** or run `codex login` and choose ChatGPT. |
+| Claude | Install [Claude Code](https://code.claude.com/docs/en/setup). Sign in through Claude Code with your own Claude account, or run `claude auth login --claudeai`. |
+
+Finish sign-in in your browser. If you signed in from a terminal, click **Refresh**. When the panel shows **Signed in**, leave the model set to `auto` or choose an available model in **Settings**. SQL Studio checks the client session again before each send. If access expires, sign in again. The app never switches to an API key automatically.
+
+![Claude Code sign-in in the SQL Studio side panel](docs/sign-in.png)
+
+For local inference or separate API billing, choose one of the following options explicitly.
+
+| Selection | Setup |
+| --- | --- |
+| Ollama · local | Run Ollama on `127.0.0.1:11434` and enter the name of an installed model. |
+| OpenAI · API | In **Settings**, enter a session key or set `OPENAI_API_KEY` before launching SQL Studio. Select a model that supports Chat Completions. |
+| Claude · API | In **Settings**, enter a session key or set `ANTHROPIC_API_KEY` before launching SQL Studio. Select a model that supports the Messages API. |
 
 A conversation belongs to its query tab. **Send** shares the prompt and recent chat history with the selected provider. **Attach current tab** adds the editor text for one request, or just the selected SQL when a selection exists. Review the text for sensitive data first. SQL Studio never attaches connection settings or result rows automatically. The assistant runs in a separate process without a database session. Use **Copy** or **Insert SQL** to review a proposal. Only the editor's execute command runs it. The plus button clears the conversation. Changing providers resets the current tab's chat.
 

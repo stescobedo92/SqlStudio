@@ -725,11 +725,17 @@ impl Studio {
             Tab(i) if i < self.conn().tabs.len() => {
                 self.conn_mut().active = i;
                 self.grid_focus = false;
+                if self.desk.panel == Some(Panel::Chat) {
+                    self.check_account("status", ctx);
+                }
             }
             Session(i) if i < self.connections.len() => {
                 self.connections[i].expanded = i != self.current || !self.connections[i].expanded;
                 self.current = i;
                 self.grid_focus = false;
+                if self.desk.panel == Some(Panel::Chat) {
+                    self.check_account("status", ctx);
+                }
             }
             Refresh => self.request(
                 Request::Catalog {
