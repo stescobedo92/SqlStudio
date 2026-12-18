@@ -470,9 +470,22 @@ impl Studio {
             return;
         }
         let batches = if self.conn().demo() {
-            vec![sql.to_owned()]
+            vec![sql.into()]
         } else {
-            batches(sql)
+            match batches(sql) {
+                Ok(parts) => parts,
+                Err(line) => {
+                    let t = self.t();
+                    return self.error(format!(
+                        "{} {line}. {}",
+                        t("Invalid GO on line", "GO incorrecto en la línea"),
+                        t(
+                            "Use GO or GO followed by a positive integer.",
+                            "Usa GO o GO seguido de un entero positivo."
+                        )
+                    ));
+                }
+            }
         };
         if batches.is_empty() {
             return;

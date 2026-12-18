@@ -220,6 +220,361 @@ pub enum Kind {
     Function,
 }
 
+// Classification is purely visual. Never reject or rewrite a server statement here.
+fn classify(word: &str) -> Kind {
+    match word {
+        "ABORT"
+        | "ABSOLUTE"
+        | "ACTION"
+        | "ADD"
+        | "ALL"
+        | "ALTER"
+        | "ANALYZE"
+        | "AND"
+        | "ANY"
+        | "APPLY"
+        | "AS"
+        | "ASC"
+        | "ASSEMBLY"
+        | "ATTACH"
+        | "AUDIT"
+        | "AUTHORIZATION"
+        | "AUTO"
+        | "BACKUP"
+        | "BEGIN"
+        | "BETWEEN"
+        | "BIGINT"
+        | "BINARY"
+        | "BIT"
+        | "BOOL"
+        | "BREAK"
+        | "BROWSE"
+        | "BULK"
+        | "BY"
+        | "CASCADE"
+        | "CASCADED"
+        | "CASE"
+        | "CATCH"
+        | "CERTIFICATE"
+        | "CHAR"
+        | "CHECK"
+        | "CHECKPOINT"
+        | "CLOSE"
+        | "CLUSTERED"
+        | "COLLATE"
+        | "COLUMN"
+        | "COMMIT"
+        | "COMMITTED"
+        | "COMPUTE"
+        | "CONFLICT"
+        | "CONSTRAINT"
+        | "CONTAINS"
+        | "CONTAINSTABLE"
+        | "CONTINUE"
+        | "CONVERSATION"
+        | "CREATE"
+        | "CREDENTIAL"
+        | "CROSS"
+        | "CUBE"
+        | "CURRENT"
+        | "CURRENT_DATE"
+        | "CURRENT_TIME"
+        | "CURRENT_TIMESTAMP"
+        | "CURRENT_USER"
+        | "CURSOR"
+        | "DATABASE"
+        | "DATE"
+        | "DATETIME"
+        | "DATETIME2"
+        | "DATETIMEOFFSET"
+        | "DBCC"
+        | "DEALLOCATE"
+        | "DECIMAL"
+        | "DECLARE"
+        | "DEFAULT"
+        | "DELETE"
+        | "DENY"
+        | "DESC"
+        | "DETACH"
+        | "DIAGNOSTICS"
+        | "DIALOG"
+        | "DISABLE"
+        | "DISK"
+        | "DISTINCT"
+        | "DISTRIBUTED"
+        | "DOUBLE"
+        | "DROP"
+        | "DUMP"
+        | "DYNAMIC"
+        | "ELSE"
+        | "ENABLE"
+        | "ENCRYPTION"
+        | "END"
+        | "ERRLVL"
+        | "ESCAPE"
+        | "EVENT"
+        | "EXCEPT"
+        | "EXCLUSIVE"
+        | "EXEC"
+        | "EXECUTE"
+        | "EXISTS"
+        | "EXIT"
+        | "EXPLAIN"
+        | "EXTERNAL"
+        | "FAST_FORWARD"
+        | "FETCH"
+        | "FILE"
+        | "FILEGROUP"
+        | "FILLFACTOR"
+        | "FILTER"
+        | "FIRST"
+        | "FLOAT"
+        | "FOLLOWING"
+        | "FOR"
+        | "FOREIGN"
+        | "FORWARD_ONLY"
+        | "FREETEXT"
+        | "FREETEXTTABLE"
+        | "FROM"
+        | "FULL"
+        | "FUNCTION"
+        | "GEOGRAPHY"
+        | "GEOMETRY"
+        | "GLOBAL"
+        | "GO"
+        | "GOTO"
+        | "GRANT"
+        | "GROUP"
+        | "GROUPING"
+        | "HAVING"
+        | "HIERARCHYID"
+        | "HOLDLOCK"
+        | "IDENTITY"
+        | "IDENTITYCOL"
+        | "IDENTITY_INSERT"
+        | "IF"
+        | "IGNORE"
+        | "IMAGE"
+        | "IMMEDIATE"
+        | "IN"
+        | "INCLUDE_NULL_VALUES"
+        | "INDEX"
+        | "INNER"
+        | "INSERT"
+        | "INT"
+        | "INTEGER"
+        | "INTERSECT"
+        | "INTO"
+        | "IS"
+        | "ISOLATION"
+        | "JOIN"
+        | "JSON"
+        | "KEY"
+        | "KILL"
+        | "LAST"
+        | "LEFT"
+        | "LEVEL"
+        | "LIKE"
+        | "LIMIT"
+        | "LINENO"
+        | "LOAD"
+        | "LOCAL"
+        | "LOGIN"
+        | "MASKED"
+        | "MATCH"
+        | "MATCHED"
+        | "MATERIALIZED"
+        | "MERGE"
+        | "MESSAGE"
+        | "MONEY"
+        | "NATIONAL"
+        | "NCHAR"
+        | "NEXT"
+        | "NO"
+        | "NOCHECK"
+        | "NOCOUNT"
+        | "NOLOCK"
+        | "NONCLUSTERED"
+        | "NOT"
+        | "NTEXT"
+        | "NULL"
+        | "NULLS"
+        | "NUMERIC"
+        | "NVARCHAR"
+        | "OF"
+        | "OFF"
+        | "OFFSET"
+        | "OFFSETS"
+        | "ON"
+        | "ONLY"
+        | "OPEN"
+        | "OPENDATASOURCE"
+        | "OPENJSON"
+        | "OPENQUERY"
+        | "OPENROWSET"
+        | "OPENXML"
+        | "OPTION"
+        | "OR"
+        | "ORDER"
+        | "OUT"
+        | "OUTER"
+        | "OUTPUT"
+        | "OVER"
+        | "PARTITION"
+        | "PATH"
+        | "PERCENT"
+        | "PERMISSION"
+        | "PIVOT"
+        | "PLAN"
+        | "POLICY"
+        | "PRAGMA"
+        | "PRECEDING"
+        | "PRECISION"
+        | "PRIMARY"
+        | "PRINT"
+        | "PRIOR"
+        | "PROC"
+        | "PROCEDURE"
+        | "PUBLIC"
+        | "QUEUE"
+        | "RAISERROR"
+        | "RANGE"
+        | "READ"
+        | "READONLY"
+        | "READTEXT"
+        | "REAL"
+        | "REBUILD"
+        | "RECEIVE"
+        | "RECONFIGURE"
+        | "RECURSIVE"
+        | "REFERENCES"
+        | "REINDEX"
+        | "RELATIVE"
+        | "REPLACE"
+        | "REPLICATION"
+        | "RESTORE"
+        | "RESTRICT"
+        | "RETURN"
+        | "RETURNING"
+        | "RETURNS"
+        | "REVERT"
+        | "REVOKE"
+        | "RIGHT"
+        | "ROLE"
+        | "ROLLBACK"
+        | "ROLLUP"
+        | "ROOT"
+        | "ROW"
+        | "ROWCOUNT"
+        | "ROWGUIDCOL"
+        | "ROWS"
+        | "ROWVERSION"
+        | "RULE"
+        | "SAVE"
+        | "SAVEPOINT"
+        | "SCHEMA"
+        | "SCROLL"
+        | "SECURITYAUDIT"
+        | "SELECT"
+        | "SEMANTICKEYPHRASETABLE"
+        | "SEMANTICSIMILARITYDETAILSTABLE"
+        | "SEMANTICSIMILARITYTABLE"
+        | "SEND"
+        | "SEQUENCE"
+        | "SERIALIZABLE"
+        | "SERVER"
+        | "SERVICE"
+        | "SESSION_USER"
+        | "SET"
+        | "SETS"
+        | "SETUSER"
+        | "SHUTDOWN"
+        | "SMALLDATETIME"
+        | "SMALLINT"
+        | "SMALLMONEY"
+        | "SNAPSHOT"
+        | "SOME"
+        | "SOURCE"
+        | "SQL_VARIANT"
+        | "STATEMENT"
+        | "STATIC"
+        | "STATISTICS"
+        | "SYNONYM"
+        | "SYSTEM_USER"
+        | "TABLE"
+        | "TABLESAMPLE"
+        | "TARGET"
+        | "TEMP"
+        | "TEMPORARY"
+        | "TEXT"
+        | "TEXTSIZE"
+        | "THEN"
+        | "THROW"
+        | "TIES"
+        | "TIME"
+        | "TIMESTAMP"
+        | "TINYINT"
+        | "TO"
+        | "TOP"
+        | "TRAN"
+        | "TRANSACTION"
+        | "TRIGGER"
+        | "TRUNCATE"
+        | "TRY"
+        | "TSEQUAL"
+        | "TYPE"
+        | "UNBOUNDED"
+        | "UNCOMMITTED"
+        | "UNION"
+        | "UNIQUE"
+        | "UNIQUEIDENTIFIER"
+        | "UNPIVOT"
+        | "UPDATE"
+        | "UPDATETEXT"
+        | "UPSERT"
+        | "USE"
+        | "USER"
+        | "VACUUM"
+        | "VALUES"
+        | "VARBINARY"
+        | "VARCHAR"
+        | "VARYING"
+        | "VECTOR"
+        | "VIEW"
+        | "WAITFOR"
+        | "WHEN"
+        | "WHERE"
+        | "WHILE"
+        | "WINDOW"
+        | "WITH"
+        | "WITHIN"
+        | "WITHOUT"
+        | "WRITETEXT"
+        | "XML" => Kind::Keyword,
+        "@@ERROR" | "@@IDENTITY" | "@@ROWCOUNT" | "@@SERVERNAME" | "@@SPID" | "@@TRANCOUNT"
+        | "@@VERSION" | "ABS" | "APP_NAME" | "ATN2" | "AVG" | "CAST" | "CEILING" | "CHARINDEX"
+        | "CHECKSUM" | "CHOOSE" | "COALESCE" | "COL_NAME" | "CONCAT" | "CONCAT_WS" | "CONVERT"
+        | "COUNT" | "COUNT_BIG" | "CUME_DIST" | "CURRENT_SETTING" | "DATABASEPROPERTYEX"
+        | "DATALENGTH" | "DATEADD" | "DATEDIFF" | "DATEDIFF_BIG" | "DATEFROMPARTS" | "DATENAME"
+        | "DATEPART" | "DATETRUNC" | "DAY" | "DB_ID" | "DB_NAME" | "DENSE_RANK" | "EOMONTH"
+        | "ERROR_LINE" | "ERROR_MESSAGE" | "ERROR_NUMBER" | "FIRST_VALUE" | "FLOOR" | "FORMAT"
+        | "GETDATE" | "GETUTCDATE" | "GROUPING_ID" | "GROUP_CONCAT" | "HASHBYTES" | "HOST_NAME"
+        | "IDENT_CURRENT" | "IFNULL" | "IIF" | "ISJSON" | "ISNULL" | "JSON_ARRAY"
+        | "JSON_MODIFY" | "JSON_OBJECT" | "JSON_PATH_EXISTS" | "JSON_QUERY" | "JSON_VALUE"
+        | "LAG" | "LAST_VALUE" | "LEAD" | "LEN" | "LENGTH" | "LOG" | "LOG10" | "LOWER"
+        | "LTRIM" | "MAX" | "MIN" | "MONTH" | "NEWID" | "NEWSEQUENTIALID" | "NTILE" | "NULLIF"
+        | "OBJECT_ID" | "OBJECT_NAME" | "ORIGINAL_LOGIN" | "PARSE" | "PATINDEX"
+        | "PERCENTILE_CONT" | "PERCENT_RANK" | "POWER" | "PRINTF" | "QUOTENAME" | "RAND"
+        | "RANK" | "REPLICATE" | "REVERSE" | "ROUND" | "ROW_NUMBER" | "RTRIM" | "SCHEMA_NAME"
+        | "SCOPE_IDENTITY" | "SERVERPROPERTY" | "SIGN" | "SPACE" | "SQRT" | "STDEV" | "STDEVP"
+        | "STRFTIME" | "STRING_AGG" | "STRING_ESCAPE" | "STRING_SPLIT" | "STUFF" | "SUBSTRING"
+        | "SUM" | "SUSER_SNAME" | "SYSDATETIME" | "SYSDATETIMEOFFSET" | "SYSUTCDATETIME"
+        | "TRANSLATE" | "TRIM" | "TRY_CAST" | "TRY_CONVERT" | "TRY_PARSE" | "TYPEOF"
+        | "UNICODE" | "UPPER" | "VAR" | "VARP" | "XACT_STATE" | "YEAR" => Kind::Function,
+        _ => Kind::Text,
+    }
+}
+
 impl Lexer {
     /// El mismo estado léxico permite pintar SQL y distinguir GO de una cadena o comentario.
     pub fn scan(&mut self, line: &str, mut emit: impl FnMut(usize, usize, Kind)) {
@@ -258,19 +613,8 @@ impl Lexer {
                             chars.next();
                             i += 1;
                         }
-                        kind = match word.to_ascii_uppercase().as_str() {
-                            "SELECT" | "FROM" | "AS" | "WHERE" | "ORDER" | "BY" | "DESC"
-                            | "ASC" | "WITH" | "DISTINCT" | "TOP" | "GROUP" | "HAVING" | "JOIN"
-                            | "INNER" | "LEFT" | "RIGHT" | "ON" | "INSERT" | "UPDATE"
-                            | "DELETE" | "SET" | "INTO" | "VALUES" | "CREATE" | "TABLE"
-                            | "VIEW" | "ALTER" | "DROP" | "AND" | "OR" | "NOT" | "NULL" | "IS"
-                            | "IN" | "LIKE" | "BETWEEN" | "GO" | "BEGIN" | "END" | "CASE"
-                            | "WHEN" | "THEN" | "ELSE" | "EXEC" | "DECLARE" | "USE" | "UNION"
-                            | "ALL" | "LIMIT" => Kind::Keyword,
-                            "COUNT" | "AVG" | "SUM" | "MIN" | "MAX" | "GETDATE" | "DB_NAME"
-                            | "@@SERVERNAME" | "CAST" | "COALESCE" | "CONVERT" => Kind::Function,
-                            _ => Kind::Text,
-                        };
+                        word.make_ascii_uppercase();
+                        kind = classify(&word);
                     }
                     _ => {}
                 }
@@ -303,34 +647,86 @@ impl Lexer {
     }
 }
 
-pub fn batches(script: &str) -> Vec<String> {
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+pub struct Batch {
+    pub text: String,
+    pub count: i32,
+    pub line: usize,
+}
+
+impl From<&str> for Batch {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            count: 1,
+            line: 1,
+        }
+    }
+}
+
+// GO is an editor directive. Keep all server syntax and whitespace intact.
+// The repeat count travels with the batch so a script cannot expand in memory.
+pub fn batches(script: &str) -> Result<Vec<Batch>, usize> {
     let mut lexer = Lexer::default();
     let mut start = 0;
+    let mut first = 1;
     let mut offset = 0;
     let mut parts = vec![];
-    for line in script.split_inclusive('\n') {
+    for (i, line) in script.split_inclusive('\n').enumerate() {
+        let candidate = line.trim_start();
         if lexer == Lexer::default()
-            && line
-                .split("--")
+            && candidate
+                .get(..2)
+                .is_some_and(|v| v.eq_ignore_ascii_case("GO"))
+            && candidate[2..]
+                .chars()
                 .next()
-                .unwrap_or("")
-                .trim()
-                .eq_ignore_ascii_case("go")
+                .is_none_or(|c| c.is_whitespace() || matches!(c, '-' | '/' | ';'))
         {
-            let batch = &script[start..offset];
-            if !batch.trim().is_empty() {
-                parts.push(batch.to_string());
+            let mut rest = candidate[2..].trim();
+            let mut count = None;
+            while !rest.is_empty() && !rest.starts_with("--") {
+                if let Some(comment) = rest.strip_prefix("/*") {
+                    let end = comment.find("*/").ok_or(i + 1)?;
+                    rest = comment[end + 2..].trim_start();
+                } else {
+                    let n = rest.bytes().take_while(u8::is_ascii_digit).count();
+                    if n == 0 || count.is_some() {
+                        return Err(i + 1);
+                    }
+                    count = Some(
+                        rest[..n]
+                            .parse::<i32>()
+                            .ok()
+                            .filter(|v| *v > 0)
+                            .ok_or(i + 1)?,
+                    );
+                    rest = rest[n..].trim_start();
+                }
+            }
+            let text = &script[start..offset];
+            if !text.trim().is_empty() {
+                parts.push(Batch {
+                    text: text.to_owned(),
+                    count: count.unwrap_or(1),
+                    line: first,
+                });
             }
             start = offset + line.len();
+            first = i + 2;
         } else {
             lexer.scan(line, |_, _, _| {});
         }
         offset += line.len();
     }
     if !script[start..].trim().is_empty() {
-        parts.push(script[start..].to_string());
+        parts.push(Batch {
+            text: script[start..].to_owned(),
+            count: 1,
+            line: first,
+        });
     }
-    parts
+    Ok(parts)
 }
 
 #[cfg(test)]
@@ -352,12 +748,32 @@ mod tests {
     }
 
     #[test]
+    fn handles_repeat_counts_and_preserves_unrecognized_statements() {
+        let sql =
+            "EXEC dbo.test;\r\ngo 3 /* repeat */ -- more\r\nGOTO finish;\nfinish: SELECT [GO];";
+        let parts = batches(sql).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].count, 3);
+        assert_eq!(parts[1].line, 3);
+        assert_eq!(parts[1].text, "GOTO finish;\nfinish: SELECT [GO];");
+        for suffix in ["0", "-2", "2 3", "4294967295", "abc", ";"] {
+            assert_eq!(batches(&format!("PRINT 'test';\nGO {suffix}")), Err(2));
+        }
+        let future = "NEW_SERVER_FEATURE(@test);\nSELECT 'GO';";
+        assert_eq!(batches(future).unwrap()[0].text, future);
+    }
+
+    #[test]
     fn go_does_not_split_literals_or_nested_comments() {
         let script = "SELECT 'it''s\nGO\nok';\n GO -- next\n/* /* */\nGO\n*/ SELECT 1;\ngo";
         assert_eq!(
-            batches(script),
+            batches(script)
+                .unwrap()
+                .into_iter()
+                .map(|batch| batch.text)
+                .collect::<Vec<_>>(),
             vec!["SELECT 'it''s\nGO\nok';\n", "/* /* */\nGO\n*/ SELECT 1;\n"]
         );
-        assert!(batches("GO\n").is_empty());
+        assert!(batches("GO\n").unwrap().is_empty());
     }
 }

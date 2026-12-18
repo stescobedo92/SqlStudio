@@ -42,7 +42,7 @@ pub enum Request {
         trust: bool,
     },
     Query {
-        batches: Vec<String>,
+        batches: Vec<crate::editor::Batch>,
     },
     Catalog {
         database: String,
@@ -318,6 +318,37 @@ mod tests {
         );
         assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("master"));
         assert!(reply.messages.iter().any(|m| m == "OK"));
+        let script = r#"SET NOCOUNT ON;
+CREATE TABLE #orders (id int IDENTITY, amount decimal(10,2));
+GO
+INSERT INTO #orders (amount) VALUES (100);
+GO 3
+ALTER TABLE #orders ADD notes nvarchar(60);
+GO
+BEGIN TRANSACTION;
+UPDATE #orders SET amount=10;
+DELETE FROM #orders WHERE id = 1;
+ROLLBACK;
+BEGIN TRANSACTION;
+MERGE #orders AS dest USING (SELECT 1 AS id) AS src ON src.id=dest.id
+WHEN MATCHED THEN UPDATE SET amount=125;
+COMMIT;
+WITH totals AS (SELECT SUM(amount) AS total FROM #orders)
+SELECT total FROM totals;
+EXEC sys.sp_executesql N'SELECT COUNT(*) FROM #orders;';
+SELECT CAST('<item>ABC</item>' AS xml);
+TRUNCATE TABLE #orders;
+DROP TABLE #orders;"#;
+        let result = block_on(session.send(Request::Query {
+            batches: crate::editor::batches(script).unwrap(),
+        }))?;
+        assert_eq!(result.error, None);
+        assert_eq!(result.sets[0].rows[0][0].as_deref(), Some("325.00"));
+        assert_eq!(result.sets[1].rows[0][0].as_deref(), Some("3"));
+        assert_eq!(
+            result.sets[2].rows[0][0].as_deref(),
+            Some("<item>ABC</item>")
+        );
         let wait = session.send(Request::Query {
             batches: vec!["WAITFOR DELAY '00:00:10';".into()],
         });

@@ -45,7 +45,8 @@ await pending;
 cancel?.Dispose();
 
 record Request(string Op, string? Auth, string? Server, string? Database, string? User,
-               string? Password, bool Trust, string[]? Batches, string? Language = null);
+               string? Password, bool Trust, Batch[]? Batches, string? Language = null);
+record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, bool Truncated);
 sealed class Reply
@@ -138,6 +139,7 @@ sealed class Session : IDisposable
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(spanish ? "es" : "en");
         current = new Reply();
         budget = 4_000_000;
+        int firstLine = 1;
         var watch = Stopwatch.StartNew();
         try
         {
@@ -166,8 +168,12 @@ sealed class Session : IDisposable
                 case "query" when db != null:
                     foreach (var batch in request.Batches ?? [])
                     {
-                        token.ThrowIfCancellationRequested();
-                        await Execute(db, batch, token);
+                        firstLine = batch.Line;
+                        for (int i = 0; i < batch.Count; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            await Execute(db, batch.Text, token);
+                        }
                     }
                     break;
                 default:
@@ -178,7 +184,9 @@ sealed class Session : IDisposable
         catch (OperationCanceledException) { current.Error = T("Operation cancelled.", "Operación cancelada."); }
         catch (SqlException e)
         {
-            current.Error = $"SQL Server · {e.Number} · {T("line", "línea")} {e.LineNumber}\n{e.Message}";
+            var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
+            var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
+            current.Error = $"SQL Server · {e.Number}{location}\n{e.Message}";
         }
         catch (Exception e) { current.Error = e.Message; }
         current.Elapsed = watch.ElapsedMilliseconds;
@@ -268,21 +276,22 @@ sealed class Session : IDisposable
         const int limit = CellLimit;
         if (reader is SqlDataReader sql)
         {
-            if (sql.GetFieldType(i) == typeof(string))
+            string type = sql.GetDataTypeName(i);
+            if (type is "char" or "nchar" or "text" or "ntext" or "varchar" or "nvarchar")
             {
                 using var text = sql.GetTextReader(i);
                 var buffer = textBuffer;
                 int count = await text.ReadBlockAsync(buffer, token);
                 return count > limit ? Shorten(buffer) : new string(buffer, 0, count);
             }
-            if (sql.GetFieldType(i) == typeof(byte[]))
+            if (type is "binary" or "varbinary" or "image" or "timestamp")
             {
                 using var stream = sql.GetStream(i);
                 var bytes = binaryBuffer;
                 int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
                 return Binary(bytes.AsSpan(0, count));
             }
-            if (sql.GetDataTypeName(i) is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
+            if (type is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
         }
         var raw = reader.GetValue(i);
         if (raw is byte[] data) return Binary(data);
