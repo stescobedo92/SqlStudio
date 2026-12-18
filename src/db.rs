@@ -1,4 +1,4 @@
-use crate::preferences::Language;
+use crate::preferences::{Language, Translate};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -16,15 +16,21 @@ pub enum Auth {
     Windows,
     Sql,
     Entra,
+    Azure,
 }
 
 impl Auth {
+    pub fn is_entra(self) -> bool {
+        matches!(self, Self::Entra | Self::Azure)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
-            Self::Demo => "SQLite en memoria",
+            Self::Demo => "SQLite",
             Self::Windows => "Windows",
             Self::Sql => "SQL Server",
             Self::Entra => "Microsoft Entra ID",
+            Self::Azure => "Azure SQL",
         }
     }
 }
@@ -48,6 +54,8 @@ pub enum Request {
         database: String,
     },
     Cancel,
+    #[cfg(feature = "visual-test")]
+    CheckWindow,
 }
 
 impl Request {
@@ -112,13 +120,16 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    fn command() -> Result<Command> {
+    fn command(t: Translate) -> Result<Command> {
         #[cfg(test)]
         let driver = std::path::PathBuf::from(env!("SQL_STUDIO_TEST_DRIVER")).join("SqlBridge.dll");
         #[cfg(not(test))]
         let driver = {
             let exe = env::current_exe()?;
-            let root = exe.parent().context("Missing application folder")?;
+            let root = exe.parent().context(t(
+                "Missing application folder",
+                "Falta la carpeta de la aplicación",
+            ))?;
             let resources = if cfg!(target_os = "macos") && root.ends_with("Contents/MacOS") {
                 root.with_file_name("Resources")
             } else {
@@ -128,7 +139,8 @@ impl Bridge {
         };
         ensure!(
             driver.is_file(),
-            "Falta el controlador en {}",
+            "{} {}",
+            t("Missing database driver at", "Falta el controlador en"),
             driver.display()
         );
         // Finder starts app bundles with a minimal PATH.
@@ -153,14 +165,23 @@ impl Bridge {
         Ok(command)
     }
 
-    pub fn open() -> Result<Self> {
-        let mut child = Self::command()?
+    pub fn open(t: Translate) -> Result<Self> {
+        let mut child = Self::command(t)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .context("No se pudo iniciar .NET 10 o superior")?;
-        let input = child.stdin.take().context("No se abrió la entrada")?;
-        let output = child.stdout.take().context("No se abrió la salida")?;
+            .context(t(
+                "Could not start .NET 10 or later",
+                "No se pudo iniciar .NET 10 o superior",
+            ))?;
+        let input = child
+            .stdin
+            .take()
+            .context(t("Could not open driver input", "No se abrió la entrada"))?;
+        let output = child
+            .stdout
+            .take()
+            .context(t("Could not open driver output", "No se abrió la salida"))?;
         Ok(Self {
             child,
             input: Arc::new(Mutex::new(input)),
@@ -168,7 +189,11 @@ impl Bridge {
         })
     }
 
-    pub fn send(&self, request: Request) -> impl Future<Output = Result<Reply>> + Send + 'static {
+    #[cfg(any(test, feature = "visual-test"))]
+    pub fn send(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
         self.send_localized(request, Language::En)
     }
 
@@ -176,13 +201,16 @@ impl Bridge {
         &self,
         request: Request,
         language: Language,
-    ) -> impl Future<Output = Result<Reply>> + Send + 'static {
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
         #[derive(Serialize)]
         struct Envelope<'a> {
             language: Language,
+            #[serde(rename = "ownerPid")]
+            owner_pid: u32,
             #[serde(flatten)]
             request: &'a Request,
         }
+        let t = language.translator();
         let input = self.input.clone();
         let output = self.output.clone();
         let (sender, receiver) = oneshot::channel();
@@ -190,39 +218,59 @@ impl Bridge {
             let result = (|| -> Result<Reply> {
                 let mut line = serde_json::to_vec(&Envelope {
                     language,
+                    owner_pid: std::process::id(),
                     request: &request,
                 })?;
                 line.push(b'\n');
                 drop(request);
                 input
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("Entrada cerrada"))?
+                    .map_err(|_| {
+                        anyhow::anyhow!("{}", t("Driver input closed", "Entrada cerrada"))
+                    })?
                     .write_all(&line)?;
                 drop(line);
                 let mut response = String::new();
                 let count = output
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("Salida cerrada"))?
+                    .map_err(|_| {
+                        anyhow::anyhow!("{}", t("Driver output closed", "Salida cerrada"))
+                    })?
                     .read_line(&mut response)?;
                 ensure!(
                     count != 0,
-                    "El controlador terminó. Comprueba la instalación de .NET."
+                    "{}",
+                    t(
+                        "The driver stopped. Check your .NET installation.",
+                        "El controlador terminó. Comprueba la instalación de .NET."
+                    )
                 );
-                serde_json::from_str(&response).context("Respuesta no válida del controlador")
+                serde_json::from_str(&response).context(t(
+                    "Invalid driver response",
+                    "Respuesta no válida del controlador",
+                ))
             })();
             let _ = sender.send(result);
         });
         async move {
             task?;
-            receiver.await.context("La sesión dejó de responder")?
+            receiver.await.context(t(
+                "The session stopped responding",
+                "La sesión dejó de responder",
+            ))?
         }
     }
 
-    pub fn cancel(&self) -> Result<()> {
-        let mut input = self
-            .input
-            .try_lock()
-            .map_err(|_| anyhow::anyhow!("Enviando la petición. Vuelve a intentar."))?;
+    pub fn cancel(&self, t: Translate) -> Result<()> {
+        let mut input = self.input.try_lock().map_err(|_| {
+            anyhow::anyhow!(
+                "{}",
+                t(
+                    "Sending a request. Try again.",
+                    "Enviando la petición. Vuelve a intentar."
+                )
+            )
+        })?;
         serde_json::to_writer(&mut *input, &Request::Cancel)?;
         input.write_all(b"\n")?;
         Ok(())
@@ -243,19 +291,24 @@ mod tests {
 
     #[test]
     fn published_driver_has_all_authentication_providers() -> Result<()> {
-        assert!(Bridge::command()?.arg("--check-auth").status()?.success());
+        assert!(
+            Bridge::command(Language::En.translator())?
+                .arg("--check-auth")
+                .status()?
+                .success()
+        );
         Ok(())
     }
 
     #[test]
     fn cancellation_keeps_the_sample_database_open() -> Result<()> {
-        let session = Bridge::open()?;
+        let session = Bridge::open(Language::En.translator())?;
         block_on(session.send(Request::demo()))?;
         let wait = session.send(Request::Query {
             batches: vec!["WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x < 20000000) SELECT sum(x) FROM n".into()],
         });
         thread::sleep(std::time::Duration::from_millis(200));
-        session.cancel()?;
+        session.cancel(Language::En.translator())?;
         let stopped = block_on(wait)?;
         assert_eq!(stopped.error.as_deref(), Some("Operation cancelled."));
         let reply = block_on(session.send(Request::Query {
@@ -267,7 +320,7 @@ mod tests {
 
     #[test]
     fn demo_executes_queries_and_recovers_from_errors() -> Result<()> {
-        let session = Bridge::open()?;
+        let session = Bridge::open(Language::En.translator())?;
         let reply = block_on(session.send(Request::demo()))?;
         assert!(reply.connected && reply.objects.len() >= 4, "{reply:?}");
         let query = |sql: &str| {
@@ -293,7 +346,7 @@ mod tests {
     #[test]
     #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
     fn sql_server_integrated() -> Result<()> {
-        let session = Bridge::open()?;
+        let session = Bridge::open(Language::En.translator())?;
         let server = env::var("SQLSTUDIO_TEST_SERVER")?;
         let reply = block_on(session.send(Request::Connect {
             auth: Auth::Windows,
@@ -358,7 +411,7 @@ DROP TABLE #orders;"#;
             batches: vec!["WAITFOR DELAY '00:00:10';".into()],
         });
         thread::sleep(std::time::Duration::from_millis(400));
-        session.cancel()?;
+        session.cancel(Language::En.translator())?;
         let stopped = block_on(wait)?;
         assert!(
             stopped.error.is_some() && stopped.elapsed < 9000,

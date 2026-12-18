@@ -76,7 +76,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         ],
         Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
         Menu::Databases => {
-            return s
+            let mut options: Vec<_> = s
                 .conn()
                 .databases
                 .iter()
@@ -93,6 +93,14 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                     )
                 })
                 .collect();
+            if s.conn().auth == sql_studio::db::Auth::Azure {
+                options.push((
+                    t("Open another database…", "Abrir otra base de datos…").into(),
+                    "",
+                    AnotherDatabase,
+                ));
+            }
+            return options;
         }
         Menu::Tabs => {
             return s
@@ -285,10 +293,64 @@ impl Canvas<'_> {
             let (x, y, w, h) = (m.form_x, m.form_y, m.form_w, m.form_h);
             self.panel(r(x, y, w, h));
             let waiting = s.pending.is_some();
+            if f.details {
+                self.text(
+                    r(x + 23., y + 17., w - 85., 29.),
+                    t("Connection error", "Error de conexión"),
+                    RED,
+                    18.,
+                    true,
+                );
+                self.tool(
+                    r(x + w - 43., y + 13., 28., 28.),
+                    "x.svg",
+                    "",
+                    Cmd::Dismiss,
+                    DIM,
+                );
+                self.round(r(x + 16., y + 56., w - 32., h - 124.), FAINT, 5.);
+                let lines = f.error_lines(m.error_cols);
+                let top = f.error_row.min(lines.len().saturating_sub(m.error_rows));
+                for (i, line) in lines.iter().skip(top).take(m.error_rows).enumerate() {
+                    self.mono(x + 25., y + 61. + i as f32 * LINE, w - 51., line, INK);
+                }
+                self.scroller(
+                    x + w - 28.,
+                    y + 60.,
+                    h - 134.,
+                    top,
+                    m.error_rows,
+                    lines.len(),
+                );
+                self.button(
+                    r(x + 19., y + h - 52., 159., 34.),
+                    if f.copied {
+                        t("Copied", "Copiado")
+                    } else {
+                        t("Copy error", "Copiar error")
+                    },
+                    Cmd::CopyError,
+                    false,
+                );
+                self.button(
+                    r(x + w - 139., y + h - 52., 118., 34.),
+                    t("Back", "Volver"),
+                    Cmd::Dismiss,
+                    true,
+                );
+                return;
+            }
             self.icon(x + 23., y + 19., "database.svg", BLUE, 23.);
             self.text(
                 r(x + 55., y + 17., w - 97., 27.),
-                t("Connect to SQL Server", "Conectar a SQL Server"),
+                if f.auth == Auth::Azure {
+                    t(
+                        "Azure SQL with Microsoft Entra ID",
+                        "Azure SQL con Microsoft Entra ID",
+                    )
+                } else {
+                    t("Connect to SQL Server", "Conectar a SQL Server")
+                },
                 INK,
                 19.,
                 true,
@@ -300,9 +362,9 @@ impl Canvas<'_> {
                 Cmd::Dismiss,
                 DIM,
             );
-            let widths = [0.26, 0.30, 0.44];
+            let widths = [0.21, 0.23, 0.34, 0.22];
             let mut tx = x + 22.;
-            for (i, auth) in [Auth::Windows, Auth::Sql, Auth::Entra]
+            for (i, auth) in [Auth::Windows, Auth::Sql, Auth::Entra, Auth::Azure]
                 .into_iter()
                 .enumerate()
             {
@@ -341,7 +403,7 @@ impl Canvas<'_> {
                 let title = [
                     t("Server", "Servidor"),
                     t("Database", "Base de datos"),
-                    if f.auth == Auth::Entra {
+                    if f.auth.is_entra() {
                         t("Account (optional)", "Cuenta (opcional)")
                     } else {
                         t("Username", "Usuario")
@@ -372,11 +434,19 @@ impl Canvas<'_> {
                     self.text(
                         r(a + 2., area.y + 7., area.w - 22., 20.),
                         [
-                            t(
-                                "server or server\\instance",
-                                "servidor o servidor\\instancia",
-                            ),
-                            t("User default", "Predeterminada del usuario"),
+                            if f.auth == Auth::Azure {
+                                "example.database.windows.net"
+                            } else {
+                                t(
+                                    "server or server\\instance",
+                                    "servidor o servidor\\instancia",
+                                )
+                            },
+                            if f.auth == Auth::Azure {
+                                t("Database name or master", "Nombre de la base o master")
+                            } else {
+                                t("User default", "Predeterminada del usuario")
+                            },
                             if f.auth == Auth::Sql {
                                 t("SQL login name", "Nombre de inicio de sesión")
                             } else {
@@ -425,7 +495,7 @@ impl Canvas<'_> {
                 }
             }
             let sy = y + 101. + step * f.fields_count() as f32 + 6.;
-            if f.auth != Auth::Entra {
+            if !f.auth.is_entra() {
                 let a = r(x + 23., sy, 16., 16.);
                 self.round(a, if f.trust { PRIMARY } else { GRAY }, 3.);
                 if f.trust {
@@ -446,9 +516,13 @@ impl Canvas<'_> {
                 self.hit(r(x + 20., sy - 4., w - 48., 24.), Cmd::Trust);
             }
             let hint = match f.auth {
-                Auth::Entra => t(
+                Auth::Azure | Auth::Entra if cfg!(windows) => t(
+                    "Sign in with Microsoft in the Windows account dialog.",
+                    "Inicia sesión con Microsoft en la ventana de Windows.",
+                ),
+                Auth::Azure | Auth::Entra => t(
                     "Sign in to Microsoft in your browser.",
-                    "El navegador abrirá el inicio de sesión de Microsoft.",
+                    "Inicia sesión con Microsoft en tu navegador.",
                 ),
                 Auth::Windows => t(
                     "Uses your current Windows or Kerberos identity.",
@@ -456,27 +530,23 @@ impl Canvas<'_> {
                 ),
                 _ => "",
             };
-            if !hint.is_empty() && sy + 42. < y + h - 88. {
+            if !hint.is_empty() && sy + 42. < y + h - 88. && f.error.is_empty() {
                 self.text(r(x + 23., sy + 27., w - 46., 20.), hint, DIM, 13., false);
             }
             if !f.error.is_empty() {
-                let msg = f.error.replace(['\r', '\n'], " ");
-                let width = ((w - 54.) / 7.).max(1.) as usize;
-                for (i, line) in msg
-                    .chars()
-                    .collect::<Vec<_>>()
-                    .chunks(width)
-                    .take(2)
-                    .enumerate()
-                {
-                    self.text(
-                        r(x + 23., y + h - 95. + 17. * i as f32, w - 44., 18.),
-                        line.iter().collect::<String>(),
-                        RED,
-                        12.5,
-                        false,
-                    );
-                }
+                self.text(
+                    r(x + 23., y + h - 90., w - 46., 22.),
+                    f.error.lines().next().unwrap_or_default(),
+                    RED,
+                    13.,
+                    true,
+                );
+                self.button(
+                    r(x + 23., y + h - 52., 108., 34.),
+                    t("Details", "Detalles"),
+                    Cmd::ShowError,
+                    false,
+                );
             }
             self.button(
                 r(x + w - 245., y + h - 52., 96., 34.),

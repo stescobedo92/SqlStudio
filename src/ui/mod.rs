@@ -49,6 +49,8 @@ pub struct Metrics {
     pub form_y: f32,
     pub form_h: f32,
     pub field_chars: usize,
+    pub error_cols: usize,
+    pub error_rows: usize,
 }
 impl Metrics {
     pub fn new(s: &Studio) -> Self {
@@ -90,6 +92,8 @@ impl Metrics {
             form_w,
             form_h,
             field_chars,
+            error_cols: ((form_w - 64.) / s.fonts.advance).floor().max(1.) as usize,
+            error_rows: ((form_h - 134.) / LINE).floor().max(1.) as usize,
         }
     }
 }

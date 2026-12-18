@@ -48,7 +48,11 @@ impl TypedActionView for Studio {
             Input::Scroll(x, y, dx, dy, shift) => self.scroll(*x, *y, *dx, *dy, *shift),
             Input::Key(k) => self.key(k, ctx),
             Input::Text(text) => {
-                if self.confirm.is_none() && !self.about && self.menu.is_none() && !self.grid_focus
+                if self.confirm.is_none()
+                    && !self.about
+                    && self.menu.is_none()
+                    && !self.grid_focus
+                    && !self.form.as_ref().is_some_and(|f| f.details)
                 {
                     let chars: String = text.chars().filter(|c| !c.is_control()).collect();
                     if !chars.is_empty() {
@@ -112,10 +116,20 @@ impl Studio {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool) {
+        let m = self.metrics();
+        if let Some(f) = &mut self.form
+            && f.details
+        {
+            let max = f
+                .error_lines(m.error_cols)
+                .len()
+                .saturating_sub(m.error_rows);
+            f.error_row = shifted(f.error_row, dy, max);
+            return;
+        }
         if self.form.is_some() || self.about || self.confirm.is_some() {
             return;
         }
-        let m = self.metrics();
         if let Some(menu) = self.menu {
             let count = ui::items(self, menu).len();
             let y = match menu {
@@ -263,6 +277,16 @@ impl Studio {
         if self.confirm.is_some() || self.about {
             return;
         }
+        if self.form.as_ref().is_some_and(|f| f.details) {
+            match key {
+                "c" if ctrl => self.command(Cmd::CopyError, ctx),
+                "enter" => self.command(Cmd::Dismiss, ctx),
+                "up" | "pageup" => self.scroll(0., 0., 0., 1., false),
+                "down" | "pagedown" => self.scroll(0., 0., 0., -1., false),
+                _ => {}
+            }
+            return;
+        }
         if self.menu.is_some() {
             self.menu = None;
         }
@@ -370,6 +394,12 @@ impl Studio {
         match cmd {
             Dismiss => {
                 if self.confirm.take().is_none() {
+                    if let Some(f) = &mut self.form
+                        && f.details
+                    {
+                        f.details = false;
+                        return;
+                    }
                     if self.form.take().is_some() {
                         self.pending = None;
                     }
@@ -406,6 +436,29 @@ impl Studio {
             Connect if self.pending.is_none() => {
                 self.grid_focus = false;
                 self.form = Some(Form::default());
+            }
+            AnotherDatabase if self.pending.is_none() => {
+                let mut f = Form {
+                    auth: self.conn().auth,
+                    focus: 1,
+                    ..Default::default()
+                };
+                f.fields[0] = sql_studio::editor::Editor::new(&self.conn().name);
+                self.grid_focus = false;
+                self.form = Some(f);
+            }
+            ShowError => {
+                if let Some(f) = &mut self.form {
+                    f.details = true;
+                    f.error_row = 0;
+                }
+            }
+            CopyError => {
+                if let Some(f) = &mut self.form {
+                    ctx.clipboard()
+                        .write(ClipboardContent::plain_text(f.error.clone()));
+                    f.copied = true;
+                }
             }
             Submit => self.connect(ctx),
             Auth(a) if self.pending.is_none() => {
@@ -493,7 +546,7 @@ impl Studio {
                 if session.cancelling {
                     session.driver = None;
                 } else if let Some(driver) = &session.driver {
-                    match driver.cancel() {
+                    match driver.cancel(t) {
                         Ok(()) => {
                             session.cancelling = true;
                             session.doc_mut().status = Status::Cancelling;

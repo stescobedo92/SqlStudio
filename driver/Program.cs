@@ -45,7 +45,7 @@ await pending;
 cancel?.Dispose();
 
 record Request(string Op, string? Auth, string? Server, string? Database, string? User,
-               string? Password, bool Trust, Batch[]? Batches, string? Language = null);
+               string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, bool Truncated);
@@ -69,6 +69,7 @@ sealed class Session : IDisposable
     int budget;
     bool cellTruncated;
     bool spanish;
+    bool azureDatabase;
     string T(string en, string es) => spanish ? es : en;
     const int CellLimit = 8192;
     // La sesión procesa un solo lector a la vez. Reutilizar los búferes entre filas.
@@ -80,9 +81,10 @@ sealed class Session : IDisposable
     {
         var example = new Request("connect", "windows", "localhost", "prueba", "usuario",
             "dummy;Encrypt=False", false, null);
-        foreach (var method in new[] { "windows", "sql", "entra" })
+        foreach (var method in new[] { "windows", "sql", "entra", "azure" })
         {
-            using var connection = SqlServer(example with { Auth = method, Trust = method == "entra" });
+            using var connection = SqlServer(example with { Auth = method, Trust = method is "entra" or "azure",
+                Server = method == "azure" ? "tcp:example.database.windows.net,1433" : example.Server });
             var options = new SqlConnectionStringBuilder(connection.ConnectionString);
             bool valid = method switch
             {
@@ -90,7 +92,10 @@ sealed class Session : IDisposable
                 "sql" => options.Authentication == SqlAuthenticationMethod.SqlPassword
                     && options.Password == example.Password && options.UserID == example.User,
                 _ => options.Authentication == SqlAuthenticationMethod.ActiveDirectoryInteractive
-                    && options.Password.Length == 0 && SqlAuthenticationProvider.GetProvider(options.Authentication) != null
+                    && options.Password.Length == 0 && options.UserID == example.User
+                    && SqlAuthenticationProvider.GetProvider(options.Authentication) is ActiveDirectoryAuthenticationProvider
+                    && (method != "azure" || (options.DataSource == "tcp:example.database.windows.net,1433"
+                        && options.InitialCatalog == example.Database))
             };
             if (!valid || options.TrustServerCertificate || options.PersistSecurityInfo ||
                 !options.Encrypt.Equals(SqlConnectionEncryptOption.Mandatory))
@@ -98,9 +103,26 @@ sealed class Session : IDisposable
         }
     }
 
+    // This worker runs without a console. WAM must be owned by the actual
+    // SQL Studio window, even when the login dialog is hosted out of process.
+    void ConfigureInteractiveSignIn(int ownerPid)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var owner = Process.GetProcessById(ownerPid);
+        var hwnd = owner.MainWindowHandle;
+        if (hwnd == IntPtr.Zero)
+            throw new InvalidOperationException(T("No SQL Studio window is available for Microsoft sign-in. Try again from the app.",
+                "No se encontró la ventana de SQL Studio para el inicio de sesión. Vuelve a intentarlo desde la aplicación."));
+        var method = SqlAuthenticationMethod.ActiveDirectoryInteractive;
+        if (SqlAuthenticationProvider.GetProvider(method) is not ActiveDirectoryAuthenticationProvider provider)
+            throw new InvalidOperationException(T("Missing Microsoft Entra sign-in provider.", "Falta el proveedor de Microsoft Entra."));
+        provider.SetParentActivityOrWindowFunc(() => hwnd);
+    }
+
     static SqlConnection SqlServer(Request r)
     {
         if (string.IsNullOrWhiteSpace(r.Server)) throw new ArgumentException("Server is required.");
+        bool entra = r.Auth is "entra" or "azure";
         var options = new SqlConnectionStringBuilder
         {
             DataSource = r.Server,
@@ -108,8 +130,8 @@ sealed class Session : IDisposable
             ApplicationName = "SQL Studio",
             Pooling = false,
             Encrypt = SqlConnectionEncryptOption.Mandatory,
-            TrustServerCertificate = r.Trust && r.Auth != "entra",
-            ConnectTimeout = r.Auth == "entra" ? 120 : 15,
+            TrustServerCertificate = r.Trust && !entra,
+            ConnectTimeout = entra ? 120 : 15,
             PersistSecurityInfo = false
         };
         switch (r.Auth)
@@ -118,6 +140,7 @@ sealed class Session : IDisposable
                 options.IntegratedSecurity = true;
                 break;
             case "entra":
+            case "azure":
                 options.Authentication = SqlAuthenticationMethod.ActiveDirectoryInteractive;
                 if (!string.IsNullOrWhiteSpace(r.User)) options.UserID = r.User;
                 break;
@@ -145,8 +168,13 @@ sealed class Session : IDisposable
         {
             switch (request.Op)
             {
+                case "checkwindow" when db is SqliteConnection:
+                    ConfigureInteractiveSignIn(request.OwnerPid);
+                    break;
                 case "connect" when db is null:
                     bool demo = request.Auth == "demo";
+                    if (request.Auth is "entra" or "azure") ConfigureInteractiveSignIn(request.OwnerPid);
+                    azureDatabase = request.Auth == "azure";
                     db = demo ? new SqliteConnection("Data Source=:memory:;Pooling=False") : SqlServer(request);
                     if (db is SqlConnection sql)
                         sql.InfoMessage += (_, e) => Message(e.Message);
@@ -160,7 +188,7 @@ sealed class Session : IDisposable
                     await Catalog(db, token);
                     break;
                 case "catalog" when db != null:
-                    if (db is SqlConnection && !string.IsNullOrWhiteSpace(request.Database)
+                    if (!azureDatabase && db is SqlConnection && !string.IsNullOrWhiteSpace(request.Database)
                         && db.Database != request.Database)
                         await db.ChangeDatabaseAsync(request.Database, token);
                     await Catalog(db, token);
@@ -186,13 +214,29 @@ sealed class Session : IDisposable
         {
             var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
             var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
-            current.Error = $"SQL Server · {e.Number}{location}\n{e.Message}";
+            current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
         }
-        catch (Exception e) { current.Error = e.Message; }
+        catch (Exception e) { current.Error = Describe(e); }
+        if (current.Error != null && !string.IsNullOrEmpty(request.Password))
+            current.Error = current.Error.Replace(request.Password, "••••", StringComparison.Ordinal);
         current.Elapsed = watch.ElapsedMilliseconds;
         current.Connected = db?.State == ConnectionState.Open;
         if (current.Connected) current.Database = db!.Database;
         return current;
+    }
+
+    static string Describe(Exception error)
+    {
+        // Preserve provider error codes and inner causes, without dumping a
+        // stack trace, a connection string, or the request into the UI.
+        var messages = new List<string>();
+        for (Exception? e = error; e != null && messages.Count < 8; e = e.InnerException)
+        {
+            string summary = e is Microsoft.Identity.Client.MsalException auth
+                ? $"{auth.ErrorCode} · {auth.Message}" : e.Message;
+            if (!string.IsNullOrWhiteSpace(summary) && !messages.Contains(summary)) messages.Add(summary);
+        }
+        return string.Join("\n", messages);
     }
 
     void Message(string message)
@@ -204,7 +248,7 @@ sealed class Session : IDisposable
     {
         bool demo = conn is SqliteConnection;
         using var cmd = conn.CreateCommand();
-        if (demo) current.Databases.Add(conn.Database);
+        if (demo || azureDatabase) current.Databases.Add(conn.Database);
         else
         {
             cmd.CommandText = "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name";

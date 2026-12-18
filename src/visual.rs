@@ -59,8 +59,16 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 anyhow::bail!("La interfaz tardó más de 20 s en responder")
             };
             idle().await?;
+            // Validate the actual GUI process handle without reaching a tenant
+            // or requesting credentials from the person running the test.
+            #[cfg(windows)]
+            {
+                let reply = ui.spawn(|s,_| s.conn().driver.as_ref().unwrap().send(
+                    sql_studio::db::Request::CheckWindow)).await?.await?;
+                ensure!(reply.error.is_none(), "Windows sign-in parent: {:?}", reply.error);
+            }
             for stage in [
-                "studio", "dark", "spanish", "menu", "sql", "entra", "windows", "editor", "result",
+                "studio", "dark", "spanish", "menu", "sql", "entra", "azure", "diagnostic", "windows", "editor", "result",
             ] {
                 ui.spawn(move |s, ctx| -> Result<()> {
                     match stage {
@@ -84,7 +92,15 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             press(s, ctx, Cmd::Auth(Auth::Sql));
                         }
                         "entra" => press(s, ctx, Cmd::Auth(Auth::Entra)),
-                        "windows" => press(s, ctx, Cmd::Auth(Auth::Windows)),
+                        "azure" => press(s, ctx, Cmd::Auth(Auth::Azure)),
+                        "diagnostic" => {
+                            s.error("Connection failed\nExample provider error with more information than a single line can display.\nThe full error is available here.");
+                            press(s,ctx,Cmd::ShowError);
+                        }
+                        "windows" => {
+                            press(s,ctx,Cmd::Dismiss);
+                            press(s, ctx, Cmd::Auth(Auth::Windows));
+                        }
                         "editor" => {
                             press(s, ctx, Cmd::Dismiss);
                             press(s, ctx, Cmd::New);

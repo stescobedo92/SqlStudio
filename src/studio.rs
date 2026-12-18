@@ -32,6 +32,9 @@ pub enum Cmd {
     OpenMenu(Menu),
     About,
     Connect,
+    AnotherDatabase,
+    ShowError,
+    CopyError,
     Submit,
     Auth(Auth),
     Trust,
@@ -81,24 +84,102 @@ pub struct Form {
     pub focus: usize,
     pub trust: bool,
     pub error: String,
+    pub details: bool,
+    pub error_row: usize,
+    pub copied: bool,
+}
+
+const AZURE_SUFFIXES: [&str; 4] = [
+    ".database.windows.net",
+    ".database.usgovcloudapi.net",
+    ".database.chinacloudapi.cn",
+    ".database.cloudapi.de",
+];
+
+fn azure_host(server: &str) -> bool {
+    let host = server
+        .split(',')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    AZURE_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
+}
+
+fn azure_endpoint(input: &str) -> Option<String> {
+    let input = input.to_ascii_lowercase();
+    let raw = input.strip_prefix("tcp:").unwrap_or(&input);
+    let (host, port) = raw.split_once(',').unwrap_or((raw, "1433"));
+    let port = port.trim().parse::<u16>().ok().filter(|p| *p != 0)?;
+    let host = if host.contains('.') {
+        host.to_string()
+    } else {
+        format!("{host}.database.windows.net")
+    };
+    if !azure_host(&host)
+        || host.len() > 253
+        || !host.split('.').all(|part| {
+            !part.is_empty()
+                && part.len() <= 63
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return None;
+    }
+    Some(format!("tcp:{host},{port}"))
 }
 
 impl Form {
+    pub fn error_lines(&self, width: usize) -> Vec<String> {
+        let mut lines = vec![];
+        for line in self.error.lines() {
+            if line.is_empty() {
+                lines.push(String::new());
+            }
+            let chars: Vec<_> = line.chars().collect();
+            lines.extend(
+                chars
+                    .chunks(width.max(1))
+                    .map(|s| s.iter().collect::<String>()),
+            );
+        }
+        lines
+    }
+
     pub fn fields_count(&self) -> usize {
         match self.auth {
             Auth::Sql => 4,
-            Auth::Entra => 3,
+            Auth::Entra | Auth::Azure => 3,
             _ => 2,
         }
     }
     fn request(&mut self, t: Translate) -> Result<Request, &'static str> {
-        let server = self.fields[0].text.trim().to_string();
+        self.error.clear();
+        self.details = false;
+        self.copied = false;
+        let mut server = self.fields[0].text.trim().to_string();
         if server.is_empty() {
             self.focus = 0;
             return Err(t(
                 "Enter the server name.",
                 "Escribe el nombre del servidor.",
             ));
+        }
+        if self.auth == Auth::Azure || self.auth == Auth::Entra && azure_host(&server) {
+            self.auth = Auth::Azure;
+            self.focus = 0;
+            server = azure_endpoint(&server).ok_or(t(
+                "Use an Azure SQL server name or its full DNS name.",
+                "Usa el nombre del servidor Azure SQL o su DNS completo.",
+            ))?;
+            if self.fields[1].text.trim().is_empty() {
+                self.focus = 1;
+                return Err(t(
+                    "Enter the target database or master.",
+                    "Indica la base de datos de destino o master.",
+                ));
+            }
         }
         let user = self.fields[2].text.trim().to_string();
         if self.auth == Auth::Sql && user.is_empty() {
@@ -114,7 +195,7 @@ impl Form {
             database: self.fields[1].text.trim().into(),
             user,
             password: std::mem::take(&mut self.fields[3]).text,
-            trust: self.trust,
+            trust: self.trust && !self.auth.is_entra(),
         })
     }
 }
@@ -384,6 +465,8 @@ impl Studio {
         let msg = msg.into();
         if let Some(f) = self.form.as_mut() {
             f.error = msg;
+            f.error_row = 0;
+            f.copied = false;
         } else {
             self.show_output = true;
             let d = self.doc_mut();
@@ -410,7 +493,7 @@ impl Studio {
             && self.conn().name == name
             && self.conn().auth == auth;
         let previous = self.current;
-        let driver = match Bridge::open() {
+        let driver = match Bridge::open(t) {
             Ok(d) => d,
             Err(e) => return self.error(e.to_string()),
         };
@@ -584,6 +667,66 @@ impl View for Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_azure_endpoints_and_reject_malformed_hosts() {
+        for value in [
+            "example",
+            "EXAMPLE.database.windows.net",
+            "tcp:example.database.windows.net,1433",
+        ] {
+            assert_eq!(
+                azure_endpoint(value).as_deref(),
+                Some("tcp:example.database.windows.net,1433")
+            );
+        }
+        assert_eq!(
+            azure_endpoint("example.database.usgovcloudapi.net,3342").as_deref(),
+            Some("tcp:example.database.usgovcloudapi.net,3342")
+        );
+        for bad in [
+            "",
+            "-invalid",
+            "tcp:",
+            "server;Encrypt=false",
+            "example,0",
+            "example,65536",
+            "host.example.org",
+        ] {
+            assert!(azure_endpoint(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn existing_entra_form_routes_azure_sql_to_encrypted_database() {
+        let t = Language::En.translator();
+        let mut f = Form {
+            auth: Auth::Entra,
+            trust: true,
+            ..Form::default()
+        };
+        f.fields[0] = Editor::new("example.database.windows.net");
+        assert!(f.request(t).is_err());
+        assert_eq!(f.focus, 1);
+        f.fields[1] = Editor::new("Reporting");
+        f.fields[2] = Editor::new("user@example.com");
+        let Ok(Request::Connect {
+            auth,
+            server,
+            database,
+            user,
+            password,
+            trust,
+        }) = f.request(t)
+        else {
+            panic!("Expected a valid request");
+        };
+        assert_eq!(auth, Auth::Azure);
+        assert_eq!(server, "tcp:example.database.windows.net,1433");
+        assert_eq!(database, "Reporting");
+        assert_eq!(user, "user@example.com");
+        assert!(password.is_empty() && !trust);
+    }
 
     #[test]
     fn sql_login_validates_user_and_clears_password_on_submit() {
