@@ -131,9 +131,20 @@ For local inference or separate API billing, choose one of the following options
 | OpenAI · API | In **Settings**, enter a session key or set `OPENAI_API_KEY` before launching SQL Studio. Select a model that supports Chat Completions. |
 | Claude · API | In **Settings**, enter a session key or set `ANTHROPIC_API_KEY` before launching SQL Studio. Select a model that supports the Messages API. |
 
-A conversation belongs to its query tab. **Send** shares the prompt and recent chat history with the selected provider. **Attach current tab** adds the editor text for one request, or just the selected SQL when a selection exists. Review the text for sensitive data first. SQL Studio never attaches connection settings or result rows automatically. The assistant runs in a separate process without a database session. Use **Copy** or **Insert SQL** to review a proposal. Only the editor's execute command runs it. The plus button clears the conversation. Changing providers resets the current tab's chat.
+### Run a query from a reply
 
-![SQL Studio with the local AI assistant and a sample query](docs/assistant.png)
+Choose **Agent** for a database task or **Ask** for an explanation. Each conversation belongs to its query tab. **Send** includes the prompt, recent chat history and SQL dialect. Select **Attach current tab** to include the editor text once, or select part of the SQL to share only that selection. Switching providers starts a fresh conversation.
+
+1. Check the database shown next to **Agent**. Choose **Connect** if the tab has no connection.
+2. Ask a question such as “How many rows are in the Sales view?” The assistant can request a query review in Agent mode. You can also click **Run** on a specific SQL block. The other icons insert or copy that block.
+3. Review the SQL, server and database. Choose **Allow once** to run it or **Dismiss** to cancel. The query uses your existing database session and permissions. Your editor text stays intact.
+4. Read the result in the chat and the **Results** grid. Use **Stop** to cancel an active operation. A cancellation does not roll back a completed statement.
+
+Both modes start with read-only access. SQL Server reads are limited to a single supported `SELECT`. For other commands, Agent mode requires **Allow changes for this block only** on each approval. Use a database login with the minimum permissions needed for the task.
+
+Results stay local by default. In Agent mode, select the sharing option during approval or use **Send preview** after reviewing the result. This sends the relevant question, SQL and a preview of the first result set to the selected provider for a follow-up answer. The preview includes column names, up to five rows and six columns, with long values shortened. Review sensitive content before sharing. Any further SQL needs a new approval.
+
+![A rendered reply and the approved row count in the chat and result grid](docs/assistant.png)
 
 ## Execute scripts
 

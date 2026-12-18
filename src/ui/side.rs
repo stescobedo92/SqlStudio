@@ -2,33 +2,6 @@ use super::*;
 use crate::workbench::{AccountState, PROVIDERS, create_title};
 use sql_studio::editor::Editor;
 
-pub(crate) fn chat_lines(s: &Studio) -> Vec<(String, bool)> {
-    let m = s.metrics();
-    let width = ((m.w - m.right - 44.) / 8.6).max(10.) as usize;
-    let t = s.t();
-    let chat = &s.doc().chat;
-    let mut rows = Vec::new();
-    for message in &chat.history {
-        let title = if message.role == "user" {
-            t("You", "Tú")
-        } else {
-            PROVIDERS[s.doc().chat.agent]
-        };
-        rows.push((title.to_string(), true));
-        for line in message.content.lines() {
-            let chars = line.chars().collect::<Vec<_>>();
-            if chars.is_empty() {
-                rows.push((String::new(), false));
-            }
-            for part in chars.chunks(width) {
-                rows.push((part.iter().collect(), false));
-            }
-        }
-        rows.push((String::new(), false));
-    }
-    rows
-}
-
 impl Canvas<'_> {
     fn input_box(
         &mut self,
@@ -636,64 +609,7 @@ impl Canvas<'_> {
                 BLUE,
             );
         }
-        self.rect(r(x, TOP + 116., w, 1.), EDGE);
-        let rows = chat_lines(s);
-        let count = m.chat_rows();
-        if rows.is_empty() {
-            let y = TOP + 136. + ((m.end - TOP - 420.) / 2.).max(0.);
-            self.icon(x, y, "sparkles.svg", BLUE, 25.);
-            self.text(
-                r(x, y + 35., w, 26.),
-                t("Ask about your SQL", "Pregunta sobre tu SQL"),
-                INK,
-                18.,
-                true,
-            );
-            self.label(
-                x,
-                y + 70.,
-                w,
-                t(
-                    "Explain a query or suggest an index.",
-                    "Explica una consulta o sugiere un índice.",
-                ),
-                DIM,
-            );
-            self.label(
-                x,
-                y + 94.,
-                w,
-                t(
-                    "Review suggestions before running them.",
-                    "Revisa el SQL antes de ejecutarlo.",
-                ),
-                DIM,
-            );
-        } else {
-            let start = rows.len().saturating_sub(count + chat.scroll);
-            for (i, (line, title)) in rows.iter().skip(start).take(count).enumerate() {
-                let a = r(x, TOP + 127. + i as f32 * 21., w - 8., 21.);
-                if *title {
-                    self.text(a, line, BLUE, 13., true);
-                } else {
-                    self.part(
-                        a,
-                        Text::new(line.clone(), self.fonts.mono, 13.5)
-                            .soft_wrap(false)
-                            .with_color(INK.color(self.theme))
-                            .finish(),
-                    );
-                }
-            }
-            self.scroller(
-                m.w - 7.,
-                TOP + 127.,
-                count as f32 * 21.,
-                start,
-                count,
-                rows.len(),
-            );
-        }
+        self.chat_body(s, x, w);
         let y = m.end - 137.;
         self.rect(r(x - 8., y - 2., w + 12., 139.), EXPLORER);
         if !chat.error.is_empty() {
@@ -717,20 +633,28 @@ impl Canvas<'_> {
                 t("Waiting for the model…", "Esperando al modelo…"),
                 BLUE,
             );
+        } else if chat.running() {
+            self.label(x, y + 4., w, t("Running SQL…", "Ejecutando SQL…"), BLUE);
         } else if chat.last().is_some() {
             self.tool(
-                r(x, y, w / 2., 30.),
+                r(x, y, 96., 30.),
                 "copy.svg",
                 t("Copy", "Copiar"),
                 Cmd::Tool(Tool::CopyAnswer),
                 DIM,
             );
-            if chat.can_insert() {
+            if !chat.ask_only
+                && chat.execution.as_ref().is_some_and(|e| {
+                    e.database == s.conn().database
+                        && !e.share
+                        && e.result.as_ref().is_some_and(|r| r.error.is_none())
+                })
+            {
                 self.tool(
-                    r(x + w / 2., y, w / 2., 30.),
-                    "file-plus.svg",
-                    t("Insert SQL", "Insertar SQL"),
-                    Cmd::Tool(Tool::Insert),
+                    r(x + 98., y, w - 98., 30.),
+                    "sparkles.svg",
+                    t("Send preview", "Enviar vista previa"),
+                    Cmd::Tool(Tool::ExplainResult),
                     BLUE,
                 );
             }
@@ -763,7 +687,7 @@ impl Canvas<'_> {
             false,
             t("Ask a question…", "Escribe una pregunta…"),
         );
-        let pending = chat.pending.is_some();
+        let pending = chat.pending.is_some() || chat.running();
         self.tool(
             r(x + w - 106., y + 104., 106., 31.),
             if pending { "square.svg" } else { "play.svg" },
@@ -772,7 +696,11 @@ impl Canvas<'_> {
             } else {
                 t("Send", "Enviar")
             },
-            Cmd::Tool(if pending { Tool::Cancel } else { Tool::Send }),
+            if chat.running() {
+                Cmd::Stop
+            } else {
+                Cmd::Tool(if pending { Tool::Cancel } else { Tool::Send })
+            },
             if pending { RED } else { BLUE },
         );
         self.text(

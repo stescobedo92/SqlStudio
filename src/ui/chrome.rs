@@ -233,6 +233,18 @@ impl Canvas<'_> {
                 Some(crate::workbench::create_title(conn.azure, t))
             }
             Cmd::Tool(Tool::Clear) => Some(t("New chat", "Nuevo chat")),
+            Cmd::Tool(Tool::CopyBlock(_)) => Some(t("Copy code block", "Copiar bloque de código")),
+            Cmd::Tool(Tool::InsertBlock(_)) => {
+                Some(t("Insert SQL into the editor", "Insertar SQL en el editor"))
+            }
+            Cmd::Tool(Tool::RunBlock(_)) => Some(t(
+                "Review SQL before execution",
+                "Revisar SQL antes de ejecutar",
+            )),
+            Cmd::Tool(Tool::ExplainResult) => Some(t(
+                "Send the SQL and result preview to the selected assistant",
+                "Enviar el SQL y la vista previa al asistente seleccionado",
+            )),
             Cmd::Report(report) => Some(report.label(t)),
             Cmd::Disconnect => Some(t("Disconnect", "Desconectar")),
             Cmd::Stop => Some(t("Cancel execution", "Cancelar ejecución")),

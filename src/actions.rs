@@ -226,6 +226,11 @@ impl Studio {
             f.error_row = shifted(f.error_row, dy, max);
             return;
         }
+        if let Some(Cmd::Tool(Work::RunBlock(id))) = self.confirm {
+            let max = ui::approval_scroll(self, id);
+            self.desk.approval.top = shifted(self.desk.approval.top, dy, max);
+            return;
+        }
         if self.desk.prompt.is_some() || self.form.is_some() || self.about || self.confirm.is_some()
         {
             return;
@@ -861,6 +866,7 @@ impl Studio {
 
     fn confirmed(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         match cmd {
+            Cmd::Tool(Work::RunBlock(id)) => self.run_approved(id, ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::Disconnect => {

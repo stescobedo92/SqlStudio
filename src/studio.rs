@@ -511,6 +511,7 @@ impl Connection {
     }
     pub fn add_tab(&mut self, mut doc: Document) {
         doc.chat.agent = self.doc().chat.agent;
+        doc.chat.ask_only = self.doc().chat.ask_only;
         self.active = self.tabs.len();
         self.tabs.push(doc);
     }
@@ -777,7 +778,16 @@ impl Studio {
         } else {
             None
         };
-        let query = creating || matches!(request, Request::Query { .. });
+        let agent_query = match &request {
+            Request::AgentQuery { .. } => self.connections[i].tabs[tab]
+                .chat
+                .execution
+                .as_ref()
+                .map(|e| e.id),
+            _ => None,
+        };
+        let query =
+            creating || matches!(request, Request::Query { .. } | Request::AgentQuery { .. });
         let session = &mut self.connections[i];
         if session.busy {
             return;
@@ -875,6 +885,24 @@ impl Studio {
             }
             let selected = reply.error.is_none();
             let d = &mut session.tabs[tab];
+            let mut share = false;
+            if let Some(id) = agent_query
+                && let Some(execution) = &mut d.chat.execution
+                && execution.id == id
+            {
+                if let Some(account) = s.desk.accounts.get_mut(d.chat.agent) {
+                    account.update_status(reply.account.as_deref());
+                }
+                execution.result = Some(crate::chat::Preview::new(&reply));
+                d.chat.layout.clear();
+                d.chat.scroll = 0;
+                share = std::mem::take(&mut execution.share)
+                    && reply.error.is_none()
+                    && !changed
+                    && s.current == i
+                    && session.active == tab
+                    && s.desk.panel == Some(crate::workbench::Panel::Chat);
+            }
             if query || reply.error.is_some() {
                 d.status = if reply.cancelled {
                     Status::Cancelled
@@ -897,7 +925,9 @@ impl Studio {
                     s.show_output = true;
                 }
             }
-            if new_query.is_some() {
+            if share {
+                s.explain_result(ctx);
+            } else if new_query.is_some() {
                 if selected {
                     s.new_tab(i);
                 }

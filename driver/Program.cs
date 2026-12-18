@@ -13,6 +13,7 @@ if (args is ["--check-auth"])
     Session.CheckAuthentication();
     await Assistant.CheckProviders();
     Subscriptions.CheckProtocol();
+    ReadQuery.Check();
     return;
 }
 
@@ -55,7 +56,7 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0,
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
-               string? Context = null);
+               string? Context = null, bool Write = false, bool Agent = false);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -182,7 +183,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         current = new Reply();
         budget = 4_000_000;
         int firstLine = 1;
-        progress = request.Progress && request.Op == "query";
+        progress = request.Progress && request.Op is "query" or "agentquery";
         watch.Restart();
         try
         {
@@ -238,6 +239,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     break;
                 case "create" when db is SqlConnection server:
                     await CreateDatabase(server, request, token);
+                    break;
+                case "agentquery" when db != null:
+                    await RunApprovedQuery(request, token);
                     break;
                 case "query" when db != null:
                     foreach (var batch in request.Batches ?? [])

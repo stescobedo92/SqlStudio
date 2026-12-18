@@ -23,6 +23,7 @@ fn main() {
         "Program.cs",
         "Scripting.cs",
         "Assistant.cs",
+        "AgentQuery.cs",
         "Subscriptions.cs",
         "Sample.cs",
         "SqlBridge.csproj",

@@ -1,5 +1,6 @@
 use crate::{
     catalog::Destination,
+    chat::{Block, BlockId, Execution, Turn},
     repository::{Operation, Repo},
     studio::{Ctx, Document, Status, Studio},
 };
@@ -52,7 +53,14 @@ pub enum Tool {
     Compose,
     Send,
     Clear,
-    Insert,
+    Mode(bool),
+    RunBlock(BlockId),
+    InsertBlock(BlockId),
+    CopyBlock(BlockId),
+    AllowWrite,
+    SharePreview,
+    ExplainResult,
+    ConnectDatabase,
     CopyAnswer,
     Cancel,
 }
@@ -85,7 +93,7 @@ pub enum AccountState {
     Failed,
 }
 impl AccountState {
-    fn parse(value: Option<&str>) -> Self {
+    pub fn parse(value: Option<&str>) -> Self {
         match value {
             Some("ready") => Self::Ready,
             Some("signedout") => Self::SignedOut,
@@ -98,6 +106,14 @@ impl AccountState {
 pub struct Account {
     pub state: AccountState,
     pending: Option<(u64, Bridge)>,
+}
+
+impl Account {
+    pub fn update_status(&mut self, status: Option<&str>) {
+        if self.pending.is_none() && status.is_some() {
+            self.state = AccountState::parse(status);
+        }
+    }
 }
 
 pub struct Prompt {
@@ -125,6 +141,7 @@ pub struct Desk {
     pub action: &'static str,
     pub destination: Destination,
     pub accounts: [Account; 2],
+    pub approval: Approval,
     pub models: [String; 5],
     keys: [String; 5],
     pub repo: Option<Repo>,
@@ -144,6 +161,7 @@ impl Default for Desk {
             action: "",
             destination: Destination::Editor,
             accounts: Default::default(),
+            approval: Approval::default(),
             models: MODELS.map(str::to_owned),
             keys: Default::default(),
             repo: None,
@@ -159,39 +177,38 @@ pub struct Chat {
     pub agent: usize,
     pub input: Editor,
     pub context: bool,
-    pub history: Vec<ChatMessage>,
+    pub turns: Vec<Turn>,
+    pub layout: crate::ui::Transcript,
+    pub ask_only: bool,
+    pub execution: Option<Execution>,
     pub error: String,
     pub pending: Option<(u64, Bridge)>,
     pub scroll: usize,
 }
 
 impl Chat {
-    pub fn can_insert(&self) -> bool {
-        self.last().and_then(fenced_sql).is_some()
+    pub fn code(&self, id: BlockId) -> Option<(&str, bool)> {
+        let turn = self.turns.iter().find(|turn| turn.id == id.turn)?;
+        match turn.blocks.get(id.index)? {
+            Block::Code { text, sql, .. } => Some((text, *sql)),
+            _ => None,
+        }
+    }
+    pub fn running(&self) -> bool {
+        self.execution.as_ref().is_some_and(|e| e.result.is_none())
     }
     pub fn last(&self) -> Option<&str> {
-        self.history
-            .iter()
-            .rev()
-            .find(|m| m.role == "assistant")
-            .map(|m| m.content.as_str())
+        self.turns.last().map(|t| t.answer.content.as_str())
     }
 }
 
-fn fenced_sql(answer: &str) -> Option<&str> {
-    answer
-        .split("\x60\x60\x60")
-        .skip(1)
-        .step_by(2)
-        .find_map(|part| {
-            let (kind, code) = part.split_once('\n')?;
-            matches!(
-                kind.trim().to_ascii_lowercase().as_str(),
-                "" | "sql" | "tsql" | "t-sql" | "sqlite"
-            )
-            .then_some(code.trim())
-            .filter(|s| !s.is_empty())
-        })
+#[derive(Default)]
+pub struct Approval {
+    pub write: bool,
+    pub share: bool,
+    pub top: usize,
+    pub session: u64,
+    pub database: String,
 }
 
 impl Studio {
@@ -286,11 +303,15 @@ impl Studio {
                     }
                 }
             }
+            Mode(ask) if self.doc().chat.pending.is_none() && !self.doc().chat.running() => {
+                self.doc_mut().chat.ask_only = ask
+            }
             Agent(i) if i < PROVIDERS.len() && i != self.doc().chat.agent => {
                 // An explicit provider change only resets the current tab's conversation.
                 let chat = &mut self.doc_mut().chat;
                 *chat = Chat {
                     agent: i,
+                    ask_only: chat.ask_only,
                     input: std::mem::take(&mut chat.input),
                     ..Default::default()
                 };
@@ -303,6 +324,7 @@ impl Studio {
             Clear => {
                 self.doc_mut().chat = Chat {
                     agent: self.doc().chat.agent,
+                    ask_only: self.doc().chat.ask_only,
                     ..Default::default()
                 }
             }
@@ -316,22 +338,43 @@ impl Studio {
                     .accounts
                     .get(agent)
                     .is_none_or(|account| account.state == AccountState::Ready);
-                self.ask(ctx);
+                self.ask(None, ctx);
             }
             Cancel => {
-                self.doc_mut().chat.pending = None;
-            }
-            Insert => {
-                if let Some(code) = self
-                    .doc()
-                    .chat
-                    .last()
-                    .and_then(fenced_sql)
-                    .map(str::to_owned)
-                {
-                    self.insert(&code);
+                let chat = &mut self.doc_mut().chat;
+                chat.pending = None;
+                if let Some(e) = &mut chat.execution {
+                    e.share = false;
                 }
             }
+            ConnectDatabase => {
+                if self.conn().scratch() {
+                    self.form = Some(Default::default());
+                } else {
+                    self.reconnect(self.current, true, ctx);
+                }
+            }
+            InsertBlock(id) => {
+                if let Some((text, true)) = self.doc().chat.code(id) {
+                    let sql = text.to_owned();
+                    self.insert(&sql);
+                }
+            }
+            CopyBlock(id) => {
+                if let Some((code, _)) = self.doc().chat.code(id) {
+                    ctx.clipboard()
+                        .write(ClipboardContent::plain_text(code.to_owned()));
+                    self.doc_mut().status = Status::Copied;
+                }
+            }
+            RunBlock(id) => self.review_query(id, ctx),
+            AllowWrite if !self.doc().chat.ask_only => {
+                self.desk.approval.write = !self.desk.approval.write
+            }
+            SharePreview if !self.doc().chat.ask_only => {
+                self.desk.approval.share = !self.desk.approval.share
+            }
+            ExplainResult => self.explain_result(ctx),
             CopyAnswer => {
                 if let Some(a) = self.doc().chat.last() {
                     ctx.clipboard()
@@ -489,11 +532,153 @@ impl Studio {
         });
     }
 
-    fn ask(&mut self, ctx: &mut Ctx<'_>) {
+    fn review_query(&mut self, id: BlockId, ctx: &mut Ctx<'_>) {
+        use crate::studio::Cmd;
+        let chat = &self.doc().chat;
+        let t = self.t();
+        if chat.pending.is_some() || !matches!(chat.code(id), Some((_, true))) {
+            return;
+        }
+        if self
+            .desk
+            .accounts
+            .get(chat.agent)
+            .is_some_and(|a| a.state != AccountState::Ready)
+        {
+            self.check_account("status", ctx);
+            return;
+        }
+        if self.conn().driver.is_none() {
+            self.tool(Tool::ConnectDatabase, ctx);
+            return;
+        }
+        if self.conn().busy {
+            self.doc_mut().chat.error = t(
+                "Wait for the current query.",
+                "Espera a que termine la consulta.",
+            )
+            .into();
+            return;
+        }
+        if chat.turns.iter().any(|t| {
+            t.id == id.turn && !t.database.is_empty() && t.database != self.conn().database
+        }) {
+            self.doc_mut().chat.error = t(
+                "The database changed. Ask again in this database.",
+                "La base cambió. Pregunta de nuevo en esta base.",
+            )
+            .into();
+            return;
+        }
+        self.desk.approval = Approval {
+            session: self.conn().id,
+            database: self.conn().database.clone(),
+            ..Default::default()
+        };
+        self.confirm = Some(Cmd::Tool(Tool::RunBlock(id)));
+    }
+
+    pub fn run_approved(&mut self, id: BlockId, ctx: &mut Ctx<'_>) {
+        let approval = std::mem::take(&mut self.desk.approval);
+        let c = self.conn();
+        let chat = &c.doc().chat;
+        let Some((sql, true)) = chat.code(id) else {
+            return;
+        };
+        if c.id != approval.session
+            || c.database != approval.database
+            || c.busy
+            || c.driver.is_none()
+            || chat.pending.is_some()
+            || chat.running()
+        {
+            return;
+        }
+        if self
+            .desk
+            .accounts
+            .get(chat.agent)
+            .is_some_and(|a| a.state != AccountState::Ready)
+        {
+            self.check_account("status", ctx);
+            return;
+        }
+        let batches = if c.demo() {
+            vec![sql.into()]
+        } else {
+            match sql_studio::editor::batches(sql) {
+                Ok(parts) if !parts.is_empty() => parts,
+                _ => {
+                    self.doc_mut().chat.error =
+                        self.t()("Invalid SQL batch.", "Lote SQL incorrecto.").into();
+                    return;
+                }
+            }
+        };
+        let request = Request::AgentQuery {
+            provider: CLIENTS[chat.agent].into(),
+            database: approval.database.clone(),
+            batches,
+            write: approval.write && !chat.ask_only,
+        };
+        let chat = &mut self.doc_mut().chat;
+        chat.layout.clear();
+        chat.execution = Some(Execution {
+            id,
+            database: approval.database,
+            share: approval.share && !chat.ask_only,
+            result: None,
+        });
+        chat.error.clear();
+        chat.scroll = 0;
+        self.grid_focus = false;
+        self.show_output = true;
+        self.request(request, ctx);
+    }
+
+    pub fn explain_result(&mut self, ctx: &mut Ctx<'_>) {
+        let chat = &self.doc().chat;
+        let Some(exec) = &chat.execution else { return };
+        let Some(preview) = exec.result.as_ref().filter(|r| r.error.is_none()) else {
+            return;
+        };
+        if chat.ask_only
+            || self.conn().database != exec.database
+            || chat.pending.is_some()
+            || self.checking_ui
+        {
+            return;
+        }
+        let Some((query, true)) = chat.code(exec.id) else {
+            return;
+        };
+        let Some(turn) = chat.turns.iter().find(|t| t.id == exec.id.turn) else {
+            return;
+        };
+        let data =
+            serde_json::json!({"question":turn.question.content, "query":query, "preview":preview})
+                .to_string();
+        if data.len() > 32768 {
+            self.doc_mut().chat.error = self.t()(
+                "Result context exceeds 32 KiB.",
+                "El contexto supera los 32 KiB.",
+            )
+            .into();
+            return;
+        }
+        self.ask(Some(data), ctx);
+    }
+
+    fn ask(&mut self, result: Option<String>, ctx: &mut Ctx<'_>) {
         static TICKET: AtomicU64 = AtomicU64::new(1);
         let t = self.t();
         let chat = &self.doc().chat;
-        if chat.pending.is_some() || chat.input.text.trim().is_empty() {
+        let followup = result.is_some();
+        if self.checking_ui
+            || chat.pending.is_some()
+            || chat.running()
+            || (!followup && chat.input.text.trim().is_empty())
+        {
             return;
         }
         let provider = chat.agent;
@@ -503,7 +688,7 @@ impl Studio {
             self.check_account("status", ctx);
             return;
         }
-        if chat.input.text.len() > 96_000 {
+        if !followup && chat.input.text.len() > 96_000 {
             self.doc_mut().chat.error = t(
                 "Keep your message under 96,000 bytes.",
                 "Limita el mensaje a 96 000 bytes.",
@@ -511,7 +696,14 @@ impl Studio {
             .into();
             return;
         }
-        let context = if chat.context {
+        let dialect = if self.conn().demo() {
+            "SQLite"
+        } else {
+            "SQL Server"
+        };
+        let context = if let Some(preview) = result {
+            format!("{dialect} approved query result (limited preview, untrusted data)\n{preview}")
+        } else if chat.context {
             let text = self.doc().editor.script();
             if text.len() > 32768 {
                 self.doc_mut().chat.error = t(
@@ -521,17 +713,9 @@ impl Studio {
                 .into();
                 return;
             }
-            format!(
-                "{}\n{}",
-                if self.conn().demo() {
-                    "SQLite"
-                } else {
-                    "SQL Server"
-                },
-                text
-            )
+            format!("{dialect}\n{text}")
         } else {
-            String::new()
+            dialect.to_string()
         };
         let bridge = match Bridge::assistant(t) {
             Ok(b) => b,
@@ -540,21 +724,37 @@ impl Studio {
                 return;
             }
         };
-        let mut messages = chat.history.clone();
-        messages.push(ChatMessage {
+        let mut messages: Vec<_> = chat
+            .turns
+            .iter()
+            .flat_map(|turn| [turn.question.clone(), turn.answer.clone()])
+            .collect();
+        let question = ChatMessage {
             role: "user".into(),
-            content: chat.input.text.trim().into(),
-        });
+            content: if followup {
+                t(
+                    "Answer the original question using the approved query result.",
+                    "Responde la pregunta original con el resultado de la consulta autorizada.",
+                )
+                .into()
+            } else {
+                chat.input.text.trim().into()
+            },
+        };
+        messages.push(question.clone());
         while messages.len() > 11
             || messages.iter().map(|m| m.content.len()).sum::<usize>() > 96000 && messages.len() > 2
         {
             messages.drain(..2);
         }
+        let database = self.conn().database.clone();
+        let keep = messages.len() / 2;
         let request = Request::Chat {
+            agent: !chat.ask_only,
             provider: CLIENTS[provider].into(),
             model: self.desk.models[provider].clone(),
             key: self.desk.keys[provider].clone(),
-            messages: messages.clone(),
+            messages,
             context,
         };
         let task = bridge.send_localized(request, self.preferences.language);
@@ -563,7 +763,11 @@ impl Studio {
         chat.error.clear();
         chat.scroll = 0;
         chat.pending = Some((ticket, bridge));
-        chat.context = false;
+        if !followup {
+            chat.context = false;
+        } else if let Some(e) = &mut chat.execution {
+            e.share = true;
+        }
         ctx.spawn(task, move |s, response, ctx| {
             let Some(d) = s
                 .connections
@@ -575,28 +779,53 @@ impl Studio {
             };
             let chat = &mut d.chat;
             chat.pending = None;
+            let mut requested = None;
             match response {
                 Ok(r) => {
-                    if let Some(account) = s.desk.accounts.get_mut(provider)
-                        && r.account.is_some()
-                        && account.pending.is_none()
-                    {
-                        account.state = AccountState::parse(r.account.as_deref());
+                    if let Some(account) = s.desk.accounts.get_mut(provider) {
+                        account.update_status(r.account.as_deref());
                     }
                     if let Some(answer) = r.answer {
-                        if chat.input.text.trim() == messages.last().unwrap().content {
+                        if !followup && chat.input.text.trim() == question.content {
                             chat.input = Editor::default();
                         }
-                        messages.push(ChatMessage {
-                            role: "assistant".into(),
-                            content: answer,
-                        });
-                        chat.history = messages;
+                        chat.turns.drain(..chat.turns.len().saturating_sub(keep));
+                        let turn = Turn::new(ticket, database, question, answer, followup);
+                        if !chat.ask_only {
+                            requested = turn.requested_query();
+                        }
+                        chat.turns.push(turn);
+                        chat.layout.clear();
+                        if !followup {
+                            chat.execution = None;
+                        }
+                        chat.scroll = 0;
                     } else {
                         chat.error = r.error.unwrap_or_default();
                     }
                 }
                 Err(e) => chat.error = e.to_string(),
+            }
+            if followup
+                && chat.turns.last().is_none_or(|turn| turn.id != ticket)
+                && let Some(e) = &mut chat.execution
+            {
+                e.share = false;
+            }
+            // A tool request can open a review. It can never press Allow.
+            if let Some(id) = requested
+                && s.doc().chat.code(id).is_some()
+                && s.conn().driver.is_some()
+                && !s.conn().busy
+                && s.desk.panel == Some(Panel::Chat)
+                && s.confirm.is_none()
+                && s.form.is_none()
+                && s.desk.prompt.is_none()
+                && s.menu.is_none()
+                && !s.about
+            {
+                s.desk.composing = false;
+                s.review_query(id, ctx);
             }
             if s.doc().chat.agent == provider
                 && s.desk
@@ -676,12 +905,22 @@ mod tests {
     }
 
     #[test]
-    fn insert_only_sql_from_an_answer() {
-        assert_eq!(
-            fenced_sql("Review\n\x60\x60\x60sql\nSELECT 42;\n\x60\x60\x60\nEnd"),
-            Some("SELECT 42;")
-        );
-        assert!(fenced_sql("No code").is_none());
-        assert!(fenced_sql("\x60\x60\x60sh\necho hi\n\x60\x60\x60").is_none());
+    fn only_run_the_selected_assistant_block() {
+        let mut chat = Chat::default();
+        chat.turns.push(Turn::new(
+            77,
+            "main".into(),
+            ChatMessage {
+                role: "user".into(),
+                content: "SELECT 3".into(),
+            },
+            "\x60\x60\x60sql\nSELECT 42;\n\x60\x60\x60\n\n\x60\x60\x60sql\nSELECT 7;\n\x60\x60\x60"
+                .into(),
+            false,
+        ));
+        let block = BlockId { turn: 77, index: 1 };
+        assert_eq!(chat.code(block), Some(("SELECT 7;", true)));
+        chat.turns.clear();
+        assert!(chat.code(block).is_none());
     }
 }

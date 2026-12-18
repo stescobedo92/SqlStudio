@@ -492,6 +492,10 @@ impl Canvas<'_> {
             self.prompt(s);
             return;
         }
+        if let Some(Cmd::Tool(Tool::RunBlock(id))) = s.confirm {
+            self.review_sql(s, id);
+            return;
+        }
         if let Some(confirm) = s.confirm {
             let x = (m.w - 440.) / 2.;
             let y = (m.h - 166.) / 2.;

@@ -11,7 +11,8 @@ use crate::catalog::Report;
 use crate::workbench::{Dialog, Panel, Tool};
 pub(crate) use explorer::tree_len;
 pub(crate) use popup::items;
-pub(crate) use side::chat_lines;
+mod transcript;
+pub(crate) use transcript::{Transcript, approval_scroll, chat_lines};
 
 use crate::{
     Fonts,
@@ -63,7 +64,7 @@ impl Metrics {
         ((self.end - TOP - 256.) / TREE_ROW).max(1.) as usize
     }
     pub fn chat_rows(&self) -> usize {
-        ((self.end - TOP - 264.) / 21.).max(1.) as usize
+        ((self.end - TOP - 296.) / 22.).max(1.) as usize
     }
     pub fn json_rows(&self) -> usize {
         ((self.end - self.split - 48.) / LINE).max(1.) as usize

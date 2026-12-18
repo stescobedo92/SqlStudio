@@ -221,11 +221,12 @@ static class Subscriptions
                 r.Messages.Any(m => m.Role is not ("user" or "assistant")) ||
                 r.Messages.Sum(m => (long)m.Content.Length) > 96_000 || r.Context?.Length > 32_800)
                 throw new InvalidDataException();
-            string prompt = Assistant.Instructions + "\nDo not invoke tools or access files. Respond to the last user message in this JSON.\n" +
+            string prompt = Assistant.Instructions(r.Agent) + "\nDo not invoke tools or access files. Respond to the last user message in this JSON.\n" +
                 JsonSerializer.Serialize(new { conversation = r.Messages, sqlContext = r.Context });
             var response = await Run(path, Arguments(codex, r.Model), prompt, 180, token);
             string? answer = Answer(codex, response);
             if (!string.IsNullOrWhiteSpace(answer) && answer.Length <= 128_000) return (Ready, answer);
+            if (!await Check(path, codex, token)) return (SignedOut, null);
         }
         catch (Exception) when (!token.IsCancellationRequested) { /* Never expose vendor stderr or account data. */ }
         throw new InvalidOperationException(r.Language == "es"

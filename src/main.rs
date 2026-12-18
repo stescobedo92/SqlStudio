@@ -2,6 +2,7 @@
 
 mod actions;
 mod catalog;
+mod chat;
 mod json_view;
 mod repository;
 mod studio;
@@ -80,6 +81,7 @@ struct Fonts {
     ui: FamilyId,
     mono: FamilyId,
     advance: f32,
+    prose_widths: &'static [f32; 256],
 }
 impl Fonts {
     fn load(ctx: &mut AppContext) -> Result<Self> {
@@ -104,7 +106,25 @@ impl Fonts {
                 .glyph_for_char(font, '0', false)
                 .and_then(|(id, _)| cache.glyph_advance(font, ui::CODE_SIZE, id).ok())
                 .map_or(9., |v| v.x());
-            Ok(Self { mono, ui, advance })
+            static WIDTHS: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+            let prose_widths = WIDTHS.get_or_init(|| {
+                let font = cache.select_font(ui, Default::default());
+                std::array::from_fn(|i| {
+                    if i < 32 {
+                        return 0.;
+                    }
+                    cache
+                        .glyph_for_char(font, i as u8 as char, false)
+                        .and_then(|(id, _)| cache.glyph_advance(font, 14., id).ok())
+                        .map_or(9., |v| v.x().max(2.))
+                })
+            });
+            Ok(Self {
+                mono,
+                ui,
+                advance,
+                prose_widths,
+            })
         })
     }
 }

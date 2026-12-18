@@ -50,6 +50,12 @@ pub enum Request {
     Query {
         batches: Vec<crate::editor::Batch>,
     },
+    AgentQuery {
+        provider: String,
+        database: String,
+        batches: Vec<crate::editor::Batch>,
+        write: bool,
+    },
     Catalog {
         database: String,
     },
@@ -70,6 +76,7 @@ pub enum Request {
         action: String,
     },
     Chat {
+        agent: bool,
         provider: String,
         model: String,
         key: String,
@@ -482,6 +489,50 @@ mod tests {
     }
 
     #[test]
+    fn approved_queries_respect_the_active_database_and_reset_sqlite_permissions() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        let db = block_on(session.send(Request::demo()))?.database;
+        let query = |sql: &str, write: bool, database: &str| {
+            block_on(session.send(Request::AgentQuery {
+                provider: "ollama".into(),
+                database: database.into(),
+                write,
+                batches: vec![sql.into()],
+            }))
+        };
+        let count = "SELECT COUNT(*) AS total FROM Sales;";
+        let result = query(count, false, &db)?;
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert_eq!(result.sets[0].rows[0][0].as_deref(), Some("60"));
+        assert!(query(count, false, "other")?.error.is_some());
+        for sql in [
+            "DELETE FROM Orders;",
+            "SELECT 1; UPDATE Orders SET OrderId=2;",
+            "ATTACH DATABASE ':memory:' AS extra;",
+            "PRAGMA query_only=OFF;",
+        ] {
+            assert!(query(sql, false, &db)?.error.is_some(), "{sql}");
+        }
+        assert_eq!(
+            query(count, false, &db)?.sets[0].rows[0][0].as_deref(),
+            Some("60")
+        );
+        assert!(
+            query("CREATE TEMP TABLE fixture(id INTEGER);", true, &db)?
+                .error
+                .is_none()
+        );
+        assert!(
+            block_on(session.send(Request::Query {
+                batches: vec!["DROP TABLE fixture;".into()]
+            }))?
+            .error
+            .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn progressive_grid_does_not_lose_later_statements_or_responses() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
         block_on(session.send(Request::demo()))?;
@@ -622,6 +673,24 @@ mod tests {
         }))?;
         assert!(reply.connected && reply.error.is_none(), "{reply:?}");
         assert!(reply.databases.iter().any(|name| name == "master"));
+        let approved = |sql: &str| {
+            block_on(session.send(Request::AgentQuery {
+                provider: "ollama".into(),
+                database: "master".into(),
+                batches: vec![sql.into()],
+                write: false,
+            }))
+        };
+        let rows = approved("SELECT COUNT_BIG(*) AS total FROM [sys].[objects];")?;
+        assert_eq!(rows.error, None);
+        assert!(rows.sets[0].rows[0][0].as_ref().unwrap().parse::<usize>()? > 0);
+        for sql in [
+            "SELECT 1; SELECT 2;",
+            "SELECT 1 AS a INTO #example;",
+            "EXEC sp_help;",
+        ] {
+            assert!(approved(sql)?.error.is_some());
+        }
         let view = DbObject {
             schema: "sys".into(),
             name: "objects".into(),

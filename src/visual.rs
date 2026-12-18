@@ -77,6 +77,84 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::Settings)));
             ensure!(s.desk.prompt.as_ref().unwrap().count(1) == 1);
         }
+        "chat-markdown" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+            press(s, ctx, Cmd::Tool(Tool::Clear));
+            s.desk.width = 423.;
+            let db = s.conn().database.clone();
+            let turn=crate::chat::Turn::new(401,db,sql_studio::db::ChatMessage{
+                role:"user".into(),content:"How many rows does the Sales view contain?".into()
+            },"### Row count\n\nUse **COUNT(*)** to count every row in `Sales`.\n\n```sql\nSELECT COUNT(*) AS total_rows\nFROM Sales;\n```\n\n- Includes rows with missing values.\n- Ignores the preview limit.".into(),false);
+            s.doc_mut().chat.turns.push(turn);
+            s.doc_mut().chat.layout.clear();
+            press(s, ctx, Cmd::Tool(Tool::Mode(true)));
+            press(
+                s,
+                ctx,
+                Cmd::Tool(Tool::RunBlock(crate::chat::BlockId {
+                    turn: 401,
+                    index: 2,
+                })),
+            );
+            ensure!(s.confirm.is_some());
+            press(s, ctx, Cmd::Tool(Tool::AllowWrite));
+            ensure!(!s.desk.approval.write);
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(s.doc().grid().unwrap().rows.len() == 60);
+            press(s, ctx, Cmd::Tool(Tool::Mode(false)));
+        }
+        "chat-approval" => {
+            press(
+                s,
+                ctx,
+                Cmd::Tool(Tool::RunBlock(crate::chat::BlockId {
+                    turn: 401,
+                    index: 2,
+                })),
+            );
+            ensure!(s.confirm.is_some() && !s.desk.approval.write && !s.desk.approval.share);
+        }
+        "chat-run" => {
+            press(s, ctx, Cmd::Confirm);
+            ensure!(s.conn().busy);
+        }
+        "chat-result" | "chat-result-es" => {
+            ensure!(s.doc().editor.text == sql_studio::editor::DEMO_QUERY && !s.doc().dirty);
+            ensure!(s.doc().grid().unwrap().rows[0][0].as_deref() == Some("60"));
+            let p = s
+                .doc()
+                .chat
+                .execution
+                .as_ref()
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap();
+            ensure!(p.rows[0][0].as_deref() == Some("60") && s.doc().chat.pending.is_none());
+            if stage == "chat-result-es" {
+                press(s, ctx, Cmd::SetTheme(Theme::Dark));
+                press(s, ctx, Cmd::SetLanguage(Language::Es));
+            }
+        }
+        "chat-locked" => {
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+            s.desk.width = 348.;
+            s.doc_mut().chat.agent = 1;
+            s.desk.accounts[1].state = crate::workbench::AccountState::SignedOut;
+            press(
+                s,
+                ctx,
+                Cmd::Tool(Tool::RunBlock(crate::chat::BlockId {
+                    turn: 401,
+                    index: 2,
+                })),
+            );
+            ensure!(s.confirm.is_none() && !s.conn().busy);
+            press(s, ctx, Cmd::Tool(Tool::Clear));
+            execute(s, ctx);
+        }
         "git-panel" => {
             press(s, ctx, Cmd::Dismiss);
             press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Git)));
@@ -292,6 +370,12 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "agent-menu",
                 "sign-in",
                 "agent-settings",
+                "chat-markdown",
+                "chat-approval",
+                "chat-run",
+                "chat-result",
+                "chat-result-es",
+                "chat-locked",
                 "git-panel",
                 "object-menu",
                 "scripts",
