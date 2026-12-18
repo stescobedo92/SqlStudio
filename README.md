@@ -33,7 +33,7 @@ shasum -a 256 ~/Downloads/sql-studio-v*-macos-*.dmg
 
 A matching digest confirms that the file matches the published download. SQL Studio uses an ad hoc signature and has no Apple Developer ID signature or notarization. Gatekeeper may still say Apple could not verify the app.
 
-If you trust the source and the digest matches, try to open the installed copy in **Applications**. After a verification alert, dismiss it and immediately check **System Settings → Privacy & Security → Security** for **Open Anyway** next to SQL Studio. [Apple documents this exception](https://support.apple.com/guide/mac-help/mh40616/mac) and the roughly one-hour window after a launch attempt.
+If you trust the source and the digest matches, try to open the installed copy in **Applications**. After a verification alert, dismiss it and immediately check **System Settings → Privacy & Security → Security** for **Open** next to SQL Studio, then **Open Anyway**. Some versions show **Open Anyway** directly. [Apple documents this exception](https://support.apple.com/guide/mac-help/mh40616/mac) and the roughly one-hour window after a launch attempt.
 
 If the button is missing after a fresh attempt on a managed Mac, ask your administrator whether exceptions are allowed. Stop if the digest differs, the app is damaged or macOS says it will harm your computer. [Apple describes the different alerts and restrictions](https://support.apple.com/en-us/102445).
 
@@ -79,7 +79,18 @@ Choose **Connect**, select a sign-in method and enter the server and database. C
 
 For **Azure SQL Database**, your client must be able to reach the SQL endpoint and your identity must have access to the selected database. Open another connection to work in a different database. Azure SQL Database [does not switch databases with USE](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/use-transact-sql).
 
-SQL Studio requests encrypted connections and validates server certificates by default. **Trust server certificate** skips validation for a known test instance. Entra connections always validate the certificate. SQL Studio passes the SQL password through a private pipe to the driver and clears the field on submission. Its settings file contains only language and theme. Microsoft sign-in services may maintain their own session state.
+SQL Studio requests encrypted connections and validates server certificates by default. **Trust server certificate** skips validation for a known test instance. Entra connections always validate the certificate. SQL Studio passes the SQL password through a private pipe to the driver and clears the field on submission. Microsoft sign-in services may maintain their own session state.
+
+### Manage saved connections
+
+SQL Studio remembers each successful connection on this computer. At startup it restores the list and tries to open fresh sessions in the background. It never replays scripts from a previous session. Windows authentication uses your current identity. Entra ID and Azure SQL can request sign-in or MFA again.
+
+- **Double-click** a disconnected server to reconnect. A single click selects the profile or expands its databases.
+- **Right-click → New Query** on a server or database to open a blank editor. For a different database, SQL Studio waits for the switch to succeed. All tabs on that connection share the selected database.
+- **Disconnect** ends the session and keeps its profile and open tabs. **Delete connection** asks for confirmation before removing the local profile, saved SQL password and tabs. It leaves the remote server and databases untouched.
+- After deleting the sample, choose **Connection → Open local sample** to bring it back.
+
+The local `connections.json` file contains server, database, account and connection options. **Remember password** is checked by default for SQL authentication and uses Windows Credential Manager, macOS Keychain or a Linux Secret Service provider. Passwords and Entra tokens are excluded from the profile file. If you clear that option or the secure store is unavailable, double-click the profile and enter the password when prompted. Profiles created before this feature must be connected once to be saved.
 
 ### Troubleshoot sign-in
 
@@ -107,6 +118,14 @@ If sign-in fails, open **Details** to read the driver message. Remove identifyin
 
 Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. The CSV writer quotes fields, represents nulls as `NULL` and prefixes formula-like text with an apostrophe.
 
+### Copy query results as JSON
+
+Select **JSON** beside **Results** to view the loaded rows as an array of objects. Choose **Copy JSON** or press **Ctrl+C** (**⌘C** on Mac) with the JSON pane focused. Scroll with the wheel or arrow keys. Use **Shift + wheel** for long lines. The result-set arrows also work in JSON view.
+
+![SQL Studio showing typed query results and the Copy JSON action](docs/json.png)
+
+SQL numbers, booleans and nulls retain their types. Dates and binary values use their display strings. Repeated column names receive unique suffixes such as `id_2`. Only the current result set is copied. Check the row limit before exporting. JSON previews are limited to 32 MiB.
+
 ### Limits
 
 The editor accepts files up to 4 MiB. Each SQL command has a 60-second timeout. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
@@ -131,14 +150,14 @@ cargo test --locked --all-targets
 | --- | --- |
 | Window and layout | [WarpUI entry point](src/main.rs) and [pane metrics](src/ui/mod.rs) |
 | Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs) and [input routing](src/actions.rs) |
-| Session management | [Connection state](src/studio.rs) and [driver protocol](src/db.rs) |
+| Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs) |
 | Editor | [Text editing and batch parsing](src/editor.rs) and [query tabs](src/ui/query.rs) |
-| Results | [Grid](src/ui/results.rs) and [CSV export](src/actions/files.rs) |
+| Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 
 ### Optional verification
 
-Set `SQLSTUDIO_TEST_SERVER` to a **test** SQL Server instance accessible through integrated authentication. Run `cargo test --locked --all-targets -- --include-ignored`. The integration test uses temporary tables, executes transactions and changes the session database to `tempdb`. It trusts the local certificate for LocalDB only.
+Set `SQLSTUDIO_TEST_SERVER` to a **test** SQL Server instance accessible through integrated authentication. Run `cargo test --locked --all-targets -- --include-ignored`. The integration test uses temporary tables, executes transactions and changes the session database to `tempdb`. It trusts the local certificate for LocalDB only. The optional credential test creates, reads and deletes a temporary entry in the OS credential store.
 
 Use `cargo run --locked --features visual-test -- --check-ui` to exercise the window and save sample screenshots under `target/frames`. This requires a graphics backend that supports surface copies, such as Vulkan on the test machine. For Windows use a developer shell with C headers and libclang. With a LocalDB test server, the visual test also checks Windows authentication after taking the screenshots. Set `SQLSTUDIO_TEST_LOCAL_USER` and `SQLSTUDIO_TEST_LOCAL_PASSWORD` only for a disposable local SQL account.
 
