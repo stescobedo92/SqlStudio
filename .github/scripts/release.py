@@ -31,7 +31,7 @@ def version():
 
 def copy_docs(destination):
     for path in [
-        "README.md", ICON, ICON.with_suffix(".svg"), "docs/studio.png", "docs/dark.png", "docs/json.png",
+        "README.md", ICON, ICON.with_suffix(".svg"), "docs/studio.png", "docs/dark.png", "docs/json.png", "docs/assistant.png",
         "docs/WarpUI-LICENSE-MIT.txt", "assets/icons/LICENSE",
     ]:
         (destination / path).parent.mkdir(exist_ok=True, parents=True)

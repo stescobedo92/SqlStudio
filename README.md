@@ -96,6 +96,34 @@ The local `connections.json` file contains server, database, account and connect
 
 If sign-in fails, open **Details** to read the driver message. Remove identifying information before sharing diagnostics. On Windows, interactive sign-in uses [Web Account Manager](https://github.com/dotnet/SqlClient/blob/v7.1.2/src/Microsoft.Data.SqlClient.Extensions/Azure/src/PackageReadme.md#interactive-authentication-in-windowless-windows-hosts) with the SQL Studio window as its parent. On other platforms, follow the browser prompt.
 
+## Explore and manage databases
+
+Right-click a connected server, **Databases** or a database to choose **New Query** or **New Database**. Azure SQL Database connections show **New Database Azure**. Check the server in the dialog before choosing **Create**. The Azure action uses a connection to `master`, requires database creation permissions and can incur charges at Azure's default service level. Open the new Azure database from the database selector. The SQLite sample cannot create server databases.
+
+- Click a table or view name to preview rows. Use the arrow beside it to load columns, keys and indexes. **Properties** opens a read-only metadata query.
+- Right-click an object and pick **Script Table as** or **Script View as**. Choose the desired action and send the generated script to a new tab, the clipboard or a file. Review it before execution. SQL Server Management Objects produces the schema scripts. Table alterations and DML are templates. Replace placeholders and review the conditions, especially the `WHERE 1 = 0` guard on updates and deletes.
+- Filter names with the funnel button. Inspect object details, running requests, stored procedures, functions, synonyms, external resources, Query Store, files and database permissions from the explorer. The diagram reports list saved diagrams and foreign keys. XEvent reports read existing sessions, targets and recent ring-buffer events on demand. Run a report again to refresh it. Available data depends on server capabilities and permissions.
+
+## Work with Git
+
+Install Git and configure its identity and credential helper. Choose **Select Repository** in the status bar or open the **Git** menu. Open a trusted checkout, clone an HTTPS URL into a parent folder or initialize a folder and connect an HTTPS remote as `origin`. Keep credentials out of URLs.
+
+The right panel lists SQL files and Git status. Open a file to review it, save the tab in the repository, then use **Commit tab** to commit that file alone. **Pull** uses fast-forward only. Reopen scripts after pulling to see changes on disk. **Push** sends the current branch and its commits to `origin` after confirmation.
+
+## Ask an AI assistant
+
+Open **AI Chat** and choose a provider in the right panel. **Settings** accepts a model ID and, for hosted providers, an API key for this session. You can also supply the key through the environment before starting the app.
+
+| Provider | Setup |
+| --- | --- |
+| OpenAI | Enter an API key or set `OPENAI_API_KEY`. Choose a model that supports Chat Completions. |
+| Claude | Enter an Anthropic API key or set `ANTHROPIC_API_KEY`. Choose a model that supports the Messages API. |
+| Ollama | Run Ollama on `127.0.0.1:11434` and set the name of an installed model. |
+
+A conversation belongs to its query tab. **Send** shares the prompt and recent chat history with the selected provider. **Attach current tab** adds the editor text for one request, or just the selected SQL when a selection exists. Review the text for sensitive data first. SQL Studio never attaches connection settings or result rows automatically. The assistant runs in a separate process without a database session. Use **Copy** or **Insert SQL** to review a proposal. Only the editor's execute command runs it. The plus button clears the conversation. Changing providers resets the current tab's chat.
+
+![SQL Studio with the local AI assistant and a sample query](docs/assistant.png)
+
 ## Execute scripts
 
 **F5** and **Ctrl+Enter** execute the selection if present, otherwise the whole script. SQL Studio passes statements to the connected database engine. Supported syntax depends on the engine, its version and your permissions. Syntax highlighting is independent of execution.
@@ -104,7 +132,8 @@ If sign-in fails, open **Details** to read the driver message. Remove identifyin
 - The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
 - Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
 - **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
-- Click a table or view in **Object Explorer** to see up to 100 rows immediately. Click again to refresh the preview. Editing the SQL keeps that tab separate. Stored procedures open as scripts for manual review and execution.
+- Click a table or view to preview 100 rows by default. **Query** lets you choose 20, 100 or 1,000 rows. A new preview can cancel a previous automatic preview. User scripts continue running. Editing preview SQL preserves the tab.
+- SQL Studio displays the first rows while the rest of a query runs. With **Query → Limit simple SELECT \*** enabled, a standalone SQL Server `SELECT * FROM schema.object` fetches at most 1,001 rows, including one to detect truncation. Turn it off when exact execution of that statement matters. Filters, joins, explicitly bounded queries and multi-statement batches retain their original SQL. Expensive views can still take time to return their first row.
 - Use **Connection → Refresh catalog** after schema changes. Drag the pane dividers to resize the workspace.
 
 | Shortcut | Action |
@@ -128,7 +157,7 @@ SQL numbers, booleans and nulls retain their types. Dates and binary values use 
 
 ### Limits
 
-The editor accepts files up to 4 MiB. Each SQL command has a 60-second timeout. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
+The editor accepts files up to 4 MiB. Editor commands have a 60-second timeout. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
 
 ## Build from source
 
@@ -151,13 +180,14 @@ cargo test --locked --all-targets
 | Window and layout | [WarpUI entry point](src/main.rs) and [pane metrics](src/ui/mod.rs) |
 | Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs) and [input routing](src/actions.rs) |
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs) and [driver protocol](src/db.rs) |
-| Object Explorer | [Visible tree rows](src/ui/explorer.rs) |
+| Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
+| Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs) and [query tabs](src/ui/query.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 
 ### Optional verification
 
-Set `SQLSTUDIO_TEST_SERVER` to a **test** SQL Server instance accessible through integrated authentication. Run `cargo test --locked --all-targets -- --include-ignored`. The integration test uses temporary tables, executes transactions and changes the session database to `tempdb`. It trusts the local certificate for LocalDB only. The optional credential test creates, reads and deletes a temporary entry in the OS credential store.
+Set `SQLSTUDIO_TEST_SERVER` to a **test** SQL Server instance accessible through integrated authentication. Run `cargo test --locked --all-targets -- --include-ignored`. The integration test uses temporary tables, executes transactions and changes the session database to `tempdb`. It trusts the local certificate for LocalDB only. The optional credential test creates, reads and deletes a temporary entry in the OS credential store. The Git integration test uses your configured Git identity and two temporary local repositories. The provider checks use simulated responses and require no API credentials.
 
 Use `cargo run --locked --features visual-test -- --check-ui` to exercise the window and save sample screenshots under `target/frames`. This requires a graphics backend that supports surface copies, such as Vulkan on the test machine. For Windows use a developer shell with C headers and libclang. With a LocalDB test server, the visual test also checks Windows authentication after taking the screenshots. Set `SQLSTUDIO_TEST_LOCAL_USER` and `SQLSTUDIO_TEST_LOCAL_PASSWORD` only for a disposable local SQL account.
 
