@@ -86,12 +86,13 @@ jobs:
         run: |
           cargo build --release --locked
           cargo test --release --locked --all-targets
-      - name: Assemble and verify archive
+      - name: Assemble and verify package
+        id: package
         run: python .github/scripts/release.py package ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sql-studio-${{ matrix.target }}
-          path: target/dist/*
+          path: ${{ steps.package.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
@@ -118,7 +119,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           cd dist
-          files=("sql-studio-$TAG-linux-x64.tar.gz" "sql-studio-$TAG-macos-arm64.zip" "sql-studio-$TAG-macos-x64.zip" "sql-studio-$TAG-windows-x64.zip")
+          files=("sql-studio-$TAG-linux-x64.tar.gz" "sql-studio-$TAG-macos-arm64.dmg" "sql-studio-$TAG-macos-x64.dmg" "sql-studio-$TAG-windows-x64.zip")
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS

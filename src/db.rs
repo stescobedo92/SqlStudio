@@ -146,12 +146,21 @@ impl Bridge {
                 "Missing application folder",
                 "Falta la carpeta de la aplicación",
             ))?;
-            let resources = if cfg!(target_os = "macos") && root.ends_with("Contents/MacOS") {
-                root.with_file_name("Resources")
-            } else {
-                root.to_owned()
-            };
-            resources.join("driver").join("SqlBridge.dll")
+            // A Finder launch must use the runtime bundled with this exact copy of the app.
+            #[cfg(target_os = "macos")]
+            if root.ends_with("Contents/MacOS") {
+                let helper = root.with_file_name("Resources").join("driver/SqlBridge");
+                ensure!(
+                    helper.is_file(),
+                    "{}",
+                    t(
+                        "Missing bundled database driver. Reinstall SQL Studio.",
+                        "Falta el controlador integrado. Vuelve a instalar SQL Studio."
+                    )
+                );
+                return Ok(Command::new(helper));
+            }
+            root.join("driver").join("SqlBridge.dll")
         };
         ensure!(
             driver.is_file(),
@@ -159,19 +168,7 @@ impl Bridge {
             t("Missing database driver at", "Falta el controlador en"),
             driver.display()
         );
-        // Finder starts app bundles with a minimal PATH.
-        #[cfg(target_os = "macos")]
-        let dotnet = [
-            "/usr/local/share/dotnet/dotnet",
-            "/usr/local/bin/dotnet",
-            "/opt/homebrew/bin/dotnet",
-        ]
-        .into_iter()
-        .find(|path| std::path::Path::new(path).is_file())
-        .unwrap_or("dotnet");
-        #[cfg(not(target_os = "macos"))]
-        let dotnet = "dotnet";
-        let mut command = Command::new(dotnet);
+        let mut command = Command::new("dotnet");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -181,15 +178,56 @@ impl Bridge {
         Ok(command)
     }
 
+    /// Run the packaged client-to-driver path without a display, credentials or a server.
+    pub fn check_package() -> Result<()> {
+        use futures::executor::block_on;
+
+        let t = Language::En.translator();
+        ensure!(
+            Self::command(t)?.arg("--check-auth").status()?.success(),
+            "The packaged authentication providers failed validation"
+        );
+        let bridge = Self::open(t)?;
+        let demo = block_on(bridge.send_localized(Request::demo(), Language::En))?;
+        ensure!(
+            demo.connected && demo.error.is_none(),
+            "Sample database failed: {:?}",
+            demo.error
+        );
+        let query = Request::Query {
+            batches: vec!["SELECT COUNT(*) FROM main.Sales;".into()],
+        };
+        let reply = block_on(bridge.send_localized(query, Language::En))?;
+        let count = reply
+            .sets
+            .first()
+            .and_then(|grid| grid.rows.first())
+            .and_then(|row| row.first())
+            .and_then(Option::as_deref);
+        ensure!(
+            reply.error.is_none() && count == Some("60"),
+            "Packaged sample query failed: {:?}",
+            reply.error
+        );
+        Ok(())
+    }
+
     pub fn open(t: Translate) -> Result<Self> {
         let mut child = Self::command(t)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .context(t(
-                "Could not start .NET 10 or later",
-                "No se pudo iniciar .NET 10 o superior",
-            ))?;
+            .context(if cfg!(target_os = "macos") {
+                t(
+                    "Could not start the database driver.",
+                    "No se pudo iniciar el controlador de datos.",
+                )
+            } else {
+                t(
+                    "Could not start .NET 10 or later",
+                    "No se pudo iniciar .NET 10 o superior",
+                )
+            })?;
         let input = child
             .stdin
             .take()
@@ -256,10 +294,17 @@ impl Bridge {
                 ensure!(
                     count != 0,
                     "{}",
-                    t(
-                        "The driver stopped. Check your .NET installation.",
-                        "El controlador terminó. Comprueba la instalación de .NET."
-                    )
+                    if cfg!(target_os = "macos") {
+                        t(
+                            "The database driver stopped unexpectedly.",
+                            "El controlador se detuvo inesperadamente.",
+                        )
+                    } else {
+                        t(
+                            "The driver stopped. Check your .NET installation.",
+                            "El controlador terminó. Comprueba la instalación de .NET.",
+                        )
+                    }
                 );
                 serde_json::from_str(&response).context(t(
                     "Invalid driver response",

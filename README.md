@@ -8,34 +8,34 @@ SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Da
 
 ## Run SQL Studio
 
-1. Install the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or a newer major runtime. The SQL driver uses the `dotnet` executable.
-2. Download the archive for your system and compare its SHA-256 digest with `SHA256SUMS` on the release page. Extract the complete archive.
-3. Launch SQL Studio. The **Local sample (SQLite)** connection creates an in-memory database with 60 fictional sales. Closing the sample session discards changes.
+Download the package for your computer from [GitHub Releases](https://github.com/stescobedo92/SqlStudio/releases/latest). Compare its SHA-256 digest with the matching filename in `SHA256SUMS` on the same release.
 
-| System | Archive suffix | How to start |
+| System | Package suffix | How to start |
 | --- | --- | --- |
-| Windows x64 | `windows-x64.zip` | Open `sql-studio.exe`. Keep the adjacent `driver` directory. |
-| Linux x64 | `linux-x64.tar.gz` | Run `./sql-studio` from a graphical desktop. Keep the adjacent `driver` directory. The build targets Ubuntu 24.04. Install fontconfig and a monospace font such as DejaVu Sans Mono. |
-| macOS 14+ on Apple Silicon | `macos-arm64.zip` | Open `SQL Studio.app` with the arm64 .NET runtime installed. |
-| macOS 14+ on Intel | `macos-x64.zip` | Open `SQL Studio.app` with the x64 .NET runtime installed. |
+| macOS 14+ on Apple silicon | `macos-arm64.dmg` | Open the disk image and drag **SQL Studio** to **Applications**. |
+| macOS 14+ on Intel | `macos-x64.dmg` | Open the disk image and drag **SQL Studio** to **Applications**. |
+| Windows x64 | `windows-x64.zip` | Extract the full archive and open `sql-studio.exe`. |
+| Linux x64 | `linux-x64.tar.gz` | Extract the full archive and run `./sql-studio` from a graphical desktop. The build targets Ubuntu 24.04. Install fontconfig and a monospace font such as DejaVu Sans Mono. |
 
-Windows packages do not carry a publisher signature.
+**Windows and Linux** require the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or a newer major runtime. Keep the `driver` directory beside the executable. Windows packages do not carry a publisher signature.
+
+**macOS** packages include the database driver and .NET. Eject the disk image and launch **SQL Studio** from **Applications**. To choose the right download, open **Apple menu → About This Mac** and look for an Apple chip or an Intel processor.
+
+On every platform, **Local sample (SQLite)** creates an in-memory database with 60 fictional sales. Closing the sample session discards changes.
 
 ### First launch on macOS
 
-SQL Studio uses an ad hoc signature and has not been notarized by Apple. On first launch, Gatekeeper may say Apple could not verify that SQL Studio is free of malware.
+If you saved the disk image in Downloads, you can check its digest in Terminal before opening it.
 
-1. Download the ZIP from the [official releases](https://github.com/stescobedo92/SqlStudio/releases). If you saved it in Downloads, run the following command in Terminal.
+```sh
+shasum -a 256 ~/Downloads/sql-studio-v*-macos-*.dmg
+```
 
-   ```sh
-   shasum -a 256 ~/Downloads/sql-studio-v*-macos-*.zip
-   ```
+A matching digest confirms that the file matches the published download. SQL Studio uses an ad hoc signature and has no Apple Developer ID signature or notarization. Gatekeeper may still say Apple could not verify the app.
 
-2. Match the complete digest for your filename against `SHA256SUMS` on that same release. A match checks that the ZIP is identical to the published file. It does not establish that the software is safe.
-3. If the digest matches and you trust the source, extract the ZIP, move **SQL Studio.app** to **Applications** and try opening it. If the verification alert appears, dismiss it.
-4. Go to **System Settings → Privacy & Security**. Under **Security**, find SQL Studio, select **Open Anyway** and confirm. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) explain this app-specific exception. The button is available for about an hour after the attempt.
+If you trust the source and the digest matches, try to open the installed copy in **Applications**. After a verification alert, dismiss it and immediately check **System Settings → Privacy & Security → Security** for **Open Anyway** next to SQL Studio. [Apple documents this exception](https://support.apple.com/guide/mac-help/mh40616/mac) and the roughly one-hour window after a launch attempt.
 
-Stop if the digest differs, the app is damaged or macOS says it will harm your computer. [Apple describes the different alerts](https://support.apple.com/en-us/102445). On a managed Mac, your administrator may restrict exceptions.
+If the button is missing after a fresh attempt on a managed Mac, ask your administrator whether exceptions are allowed. Stop if the digest differs, the app is damaged or macOS says it will harm your computer. [Apple describes the different alerts and restrictions](https://support.apple.com/en-us/102445).
 
 ### Linux application menu
 
@@ -144,7 +144,7 @@ Use `cargo run --locked --features visual-test -- --check-ui` to exercise the wi
 
 ### Releases
 
-[GitHub Actions](.github/workflows/release.yml) builds and tests all four native packages on pull requests and pushes to `master`. A push of a tag matching the exact [SemVer](https://semver.org/) package version in Cargo.toml, prefixed with `v`, publishes the archives and SHA-256 checksums after all builds pass. Pre-release identifiers produce GitHub prereleases. Notes come from `docs/releases/<tag>.md` when available.
+[GitHub Actions](.github/workflows/release.yml) builds and tests all four native packages on pull requests and pushes to `master`. On each Mac runner the workflow mounts the DMG, copies the app, ejects the image, verifies the signatures and runs a sample query using the bundled driver. A push of a tag matching the exact [SemVer](https://semver.org/) package version in Cargo.toml, prefixed with `v`, publishes the packages and SHA-256 checksums after all builds pass. Pre-release identifiers produce GitHub prereleases. Notes come from `docs/releases/<tag>.md` when available.
 
 ### Application icon
 

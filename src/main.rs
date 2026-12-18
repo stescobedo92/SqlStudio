@@ -119,6 +119,12 @@ fn confirm_close(app: &mut AppContext) -> ApproveTerminateResult {
 }
 
 fn main() -> Result<()> {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--check-package")
+    {
+        return sql_studio::db::Bridge::check_package();
+    }
     let callbacks = AppCallbacks {
         on_should_terminate_app: Some(Box::new(|source, app| match source {
             TerminationRequestSource::User => confirm_close(app),
