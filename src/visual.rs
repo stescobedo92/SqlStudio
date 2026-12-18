@@ -54,7 +54,71 @@ fn execute(s: &mut Studio, ctx: &mut Ctx<'_>) {
 }
 
 fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
+    use crate::workbench::{Dialog, Panel, Tool};
     match stage {
+        "assistant" => {
+            press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
+            press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+            press(s, ctx, Cmd::Tool(Tool::Context));
+            press(s, ctx, Cmd::Tool(Tool::Compose));
+            s.handle_action(&Input::Text("Explain this SELECT".into()), ctx);
+            ensure!(s.doc().chat.input.text == "Explain this SELECT" && s.doc().chat.context);
+            ensure!(s.doc().editor.text == sql_studio::editor::DEMO_QUERY);
+        }
+        "agent-menu" => press(s, ctx, Cmd::OpenMenu(Menu::Agent)),
+        "agent-settings" => {
+            press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+            ensure!(!s.doc().chat.context);
+            press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::Settings)));
+        }
+        "git-panel" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Git)));
+        }
+        "object-menu" => {
+            press(s, ctx, Cmd::Tool(Tool::ClosePanel));
+            let i = s
+                .conn()
+                .objects
+                .iter()
+                .position(|o| o.name == "Sales")
+                .unwrap();
+            s.handle_action(&Input::Context(Cmd::Object(i), 140., 350.), ctx);
+            ensure!(s.menu == Some(Menu::Object));
+        }
+        "scripts" => {
+            press(s, ctx, Cmd::OpenMenu(Menu::Scripts));
+            ensure!(crate::ui::items(s, Menu::Scripts).len() >= 7);
+        }
+        "dest" => {
+            press(s, ctx, Cmd::Script("create"));
+            ensure!(s.menu == Some(Menu::Destination));
+        }
+        "view-script" => press(
+            s,
+            ctx,
+            Cmd::Destination(crate::catalog::Destination::Editor),
+        ),
+        "filtered" => {
+            ensure!(
+                s.doc().editor.text.to_uppercase().contains("CREATE VIEW")
+                    && s.doc().grid().is_none()
+            );
+            press(s, ctx, Cmd::Close(s.conn().active));
+            press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::Filter)));
+            s.handle_action(&Input::Text("sale".into()), ctx);
+            press(s, ctx, Cmd::Tool(Tool::Accept));
+            ensure!(s.conn().groups[1].len() == 1 && s.conn().groups[0].is_empty());
+        }
+        "clear-filter" => press(s, ctx, Cmd::Tool(Tool::ClearFilter)),
+        "columns" => {
+            press(s, ctx, Cmd::Expand(s.conn().groups[0][0]));
+        }
+        "close-columns" => {
+            let (n, columns) = s.conn().members.as_ref().unwrap();
+            ensure!(columns.len() >= 2);
+            press(s, ctx, Cmd::Expand(*n));
+        }
         "studio" => ensure!(
             s.doc().grid().is_some_and(|g| g.rows.len() == 60),
             "Fallo en la consulta inicial"
@@ -218,6 +282,18 @@ pub fn start(ctx: &mut Ctx<'_>) {
             }
             for stage in [
                 "studio",
+                "assistant",
+                "agent-menu",
+                "agent-settings",
+                "git-panel",
+                "object-menu",
+                "scripts",
+                "dest",
+                "view-script",
+                "filtered",
+                "clear-filter",
+                "columns",
+                "close-columns",
                 "json",
                 "dark",
                 "json-dark",
@@ -305,6 +381,21 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             s.doc().grid().is_none(),
                             "No ejecutar SQL automáticamente en el servidor"
                         );
+                        s.handle_action(&Input::Context(Cmd::Databases, 100., 185.), ctx);
+                        ensure!(
+                            crate::ui::items(s, Menu::Explorer)
+                                .iter()
+                                .any(|(label, _, _)| label == "New Database")
+                        );
+                        press(
+                            s,
+                            ctx,
+                            Cmd::Tool(crate::workbench::Tool::Prompt(
+                                crate::workbench::Dialog::Database,
+                            )),
+                        );
+                        ensure!(s.desk.prompt.is_some());
+                        press(s, ctx, Cmd::Dismiss);
                         execute(s, ctx);
                         Ok(())
                     })

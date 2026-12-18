@@ -53,9 +53,34 @@ pub enum Request {
     Catalog {
         database: String,
     },
+    Create {
+        database: String,
+    },
+    Members {
+        schema: String,
+        name: String,
+    },
+    Script {
+        schema: String,
+        name: String,
+        action: String,
+    },
+    Chat {
+        provider: String,
+        model: String,
+        key: String,
+        messages: Vec<ChatMessage>,
+        context: String,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
+}
+
+#[derive(Clone, Serialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
 }
 
 impl Request {
@@ -95,15 +120,16 @@ impl DbObject {
         }
     }
 
-    pub fn preview_sql(&self, demo: bool) -> Option<String> {
+    pub fn preview_sql(&self, demo: bool, rows: usize) -> Option<String> {
+        let rows = rows.clamp(1, 1000);
         if !matches!(self.kind.as_str(), "table" | "view") {
             return None;
         }
         let name = self.qualified(demo);
         Some(if demo {
-            format!("SELECT *\nFROM {name}\nLIMIT 100;")
+            format!("SELECT *\nFROM {name}\nLIMIT {rows};")
         } else {
-            format!("SELECT TOP (100) *\nFROM {name};")
+            format!("SELECT TOP ({rows}) *\nFROM {name};")
         })
     }
 }
@@ -120,6 +146,14 @@ pub struct Grid {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct Reply {
+    #[serde(default)]
+    pub partial: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default)]
+    pub azure: bool,
+    pub script: Option<String>,
+    pub answer: Option<String>,
     pub connected: bool,
     pub database: String,
     pub databases: Vec<String>,
@@ -259,7 +293,17 @@ impl Bridge {
         request: Request,
         language: Language,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(move || Ok(request), language)
+        self.send_with(move || Ok(request), language, true, None)
+    }
+
+    pub fn send_progressive(
+        &self,
+        request: Request,
+        language: Language,
+        limit_simple: bool,
+        first: oneshot::Sender<Reply>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        self.send_with(move || Ok(request), language, limit_simple, Some(first))
     }
 
     pub fn reconnect(
@@ -276,6 +320,8 @@ impl Bridge {
         )))
             },
             language,
+            true,
+            None,
         )
     }
 
@@ -283,10 +329,15 @@ impl Bridge {
         &self,
         prepare: F,
         language: Language,
+        limit_simple: bool,
+        mut first: Option<oneshot::Sender<Reply>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
         #[derive(Serialize)]
         struct Envelope<'a> {
             language: Language,
+            progress: bool,
+            #[serde(rename = "limitSimple")]
+            limit_simple: bool,
             #[serde(rename = "ownerPid")]
             owner_pid: u32,
             #[serde(flatten)]
@@ -301,6 +352,8 @@ impl Bridge {
                 let request = prepare()?;
                 let mut line = serde_json::to_vec(&Envelope {
                     language,
+                    progress: first.is_some(),
+                    limit_simple,
                     owner_pid: std::process::id(),
                     request: &request,
                 })?;
@@ -313,32 +366,38 @@ impl Bridge {
                     })?
                     .write_all(&line)?;
                 drop(line);
-                let mut response = String::new();
-                let count = output
-                    .lock()
-                    .map_err(|_| {
-                        anyhow::anyhow!("{}", t("Driver output closed", "Salida cerrada"))
-                    })?
-                    .read_line(&mut response)?;
-                ensure!(
-                    count != 0,
-                    "{}",
-                    if cfg!(target_os = "macos") {
-                        t(
-                            "The database driver stopped unexpectedly.",
-                            "El controlador se detuvo inesperadamente.",
-                        )
-                    } else {
-                        t(
-                            "The driver stopped. Check your .NET installation.",
-                            "El controlador terminó. Comprueba la instalación de .NET.",
-                        )
+                let mut output = output.lock().map_err(|_| {
+                    anyhow::anyhow!("{}", t("Driver output closed", "Salida cerrada"))
+                })?;
+                loop {
+                    let mut response = String::new();
+                    let count = output.read_line(&mut response)?;
+                    ensure!(
+                        count != 0,
+                        "{}",
+                        if cfg!(target_os = "macos") {
+                            t(
+                                "The database driver stopped unexpectedly.",
+                                "El controlador se detuvo inesperadamente.",
+                            )
+                        } else {
+                            t(
+                                "The driver stopped. Check your .NET installation.",
+                                "El controlador terminó. Comprueba la instalación de .NET.",
+                            )
+                        }
+                    );
+                    let reply: Reply = serde_json::from_str(&response).context(t(
+                        "Invalid driver response",
+                        "Respuesta no válida del controlador",
+                    ))?;
+                    if !reply.partial {
+                        return Ok(reply);
                     }
-                );
-                serde_json::from_str(&response).context(t(
-                    "Invalid driver response",
-                    "Respuesta no válida del controlador",
-                ))
+                    if let Some(sender) = first.take() {
+                        let _ = sender.send(reply);
+                    }
+                }
             })();
             let _ = sender.send(result);
         });
@@ -391,6 +450,62 @@ mod tests {
     }
 
     #[test]
+    fn progressive_grid_does_not_lose_later_statements_or_responses() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let (tx, rx) = oneshot::channel();
+        let finished = session.send_progressive(
+            Request::Query {
+                batches: vec!["SELECT * FROM Sales; SELECT 42;".into()],
+            },
+            Language::En,
+            true,
+            tx,
+        );
+        let preview = block_on(rx)?;
+        assert!(preview.partial && !preview.sets[0].rows.is_empty());
+        let reply = block_on(finished)?;
+        assert!(!reply.partial && reply.error.is_none());
+        assert_eq!(reply.sets[0].rows.len(), 60);
+        assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("42"));
+        let catalog = block_on(session.send(Request::Catalog {
+            database: String::new(),
+        }))?;
+        assert!(!catalog.objects.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn script_actions_never_execute_generated_ddl() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        for (name, kind) in [("Sales", "VIEW"), ("Orders", "TABLE")] {
+            for action in [
+                "select", "create", "drop", "recreate", "insert", "update", "delete",
+            ] {
+                let result = block_on(session.send(Request::Script {
+                    schema: "main".into(),
+                    name: name.into(),
+                    action: action.into(),
+                }))?;
+                assert!(result.error.is_none(), "{:?}", result.error);
+                let script = result.script.unwrap();
+                if action == "recreate" {
+                    assert!(script.contains(&format!("DROP {kind}")));
+                }
+                if matches!(action, "update" | "delete") {
+                    assert!(script.contains("WHERE 1 = 0"));
+                }
+            }
+        }
+        let reply = block_on(session.send(Request::Query {
+            batches: vec!["SELECT COUNT(*) FROM Sales;".into()],
+        }))?;
+        assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
     fn cancellation_keeps_the_sample_database_open() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
         block_on(session.send(Request::demo()))?;
@@ -419,7 +534,7 @@ mod tests {
             name: "items\"; DROP TABLE Orders; --".into(),
             kind: "view".into(),
         };
-        let preview = object.preview_sql(true).unwrap();
+        let preview = object.preview_sql(true, 100).unwrap();
         let reply = block_on(session.send(Request::Query {
             batches: vec![
                 create.into(),
@@ -480,7 +595,7 @@ mod tests {
             name: "objects".into(),
             kind: "view".into(),
         };
-        let preview = view.preview_sql(false).unwrap();
+        let preview = view.preview_sql(false, 100).unwrap();
         let result = block_on(session.send(Request::Query {
             batches: vec![preview.as_str().into()],
         }))?;

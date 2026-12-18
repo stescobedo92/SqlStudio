@@ -23,6 +23,7 @@ impl Connection {
         self.expanded = true;
         self.driver = Some(bridge);
         self.database = reply.database;
+        self.azure = reply.azure;
         self.set_catalog(reply.databases, reply.objects);
         let d = self.doc_mut();
         d.status = Status::Connected;

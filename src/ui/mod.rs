@@ -6,8 +6,12 @@ mod explorer;
 mod popup;
 mod query;
 mod results;
+mod side;
+use crate::catalog::Report;
+use crate::workbench::{Dialog, Panel, Tool};
 pub(crate) use explorer::tree_len;
 pub(crate) use popup::items;
+pub(crate) use side::chat_lines;
 
 use crate::{
     Fonts,
@@ -39,6 +43,7 @@ pub struct Metrics {
     pub h: f32,
     pub x: f32,
     pub end: f32,
+    pub right: f32,
     pub split: f32,
     pub text_x: f32,
     pub lines: usize,
@@ -54,6 +59,12 @@ pub struct Metrics {
     pub error_rows: usize,
 }
 impl Metrics {
+    pub fn git_rows(&self) -> usize {
+        ((self.end - TOP - 256.) / TREE_ROW).max(1.) as usize
+    }
+    pub fn chat_rows(&self) -> usize {
+        ((self.end - TOP - 264.) / 21.).max(1.) as usize
+    }
     pub fn json_rows(&self) -> usize {
         ((self.end - self.split - 48.) / LINE).max(1.) as usize
     }
@@ -61,8 +72,13 @@ impl Metrics {
     pub fn new(s: &Studio) -> Self {
         let (w, h) = s.size.get();
         let end = h - BOTTOM;
-        let x = if s.show_tree && w >= 735. {
-            s.tree_width.clamp(190., w - 460.)
+        let right = if s.desk.panel.is_some() {
+            w - s.desk.width.clamp(308., (w - 445.).max(308.)).min(w)
+        } else {
+            w
+        };
+        let x = if s.show_tree && right >= 675. {
+            s.tree_width.clamp(190., right - 460.)
         } else {
             0.
         };
@@ -74,7 +90,7 @@ impl Metrics {
         };
         let text_x = x + 65.;
         let lines = ((split - EDIT_Y - 7.) / LINE).max(1.) as usize;
-        let cols = ((w - text_x - 20.) / s.fonts.advance).max(1.) as usize;
+        let cols = ((right - text_x - 20.) / s.fonts.advance).max(1.) as usize;
         let rows = ((end - split - 69.) / ROW).max(1.) as usize;
         let tree_rows = ((end - TOP - 81.) / TREE_ROW).max(1.) as usize;
         let form_w = (w - 24.).min(510.);
@@ -83,6 +99,7 @@ impl Metrics {
         let field_chars = ((form_w - padding) / s.fonts.advance).max(1.) as usize;
         Self {
             w,
+            right,
             h,
             x,
             end,
@@ -279,8 +296,12 @@ impl Element for Surface {
             c.rect(r(0., 0., size.x(), size.y()), SURFACE);
             c.chrome(studio);
             c.explorer(studio);
+            let width = c.m.w;
+            c.m.w = c.m.right;
             c.query(studio);
             c.results(studio);
+            c.m.w = width;
+            c.side(studio);
             c.popup(studio);
         }
         for p in &mut self.parts {
@@ -328,9 +349,11 @@ impl Element for Surface {
             Event::MouseMoved { position, .. } => {
                 let target = self.target(*position);
                 let cursor = match target {
-                    Cmd::Editor | Cmd::Field(_) => Cursor::IBeam,
+                    Cmd::Editor | Cmd::Tool(Tool::Field(_) | Tool::Compose) | Cmd::Field(_) => {
+                        Cursor::IBeam
+                    }
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
-                    Cmd::SplitX => Cursor::ResizeLeftRight,
+                    Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,
                     _ => Cursor::PointingHand,
                 };

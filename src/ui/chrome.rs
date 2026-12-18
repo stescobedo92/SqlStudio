@@ -1,11 +1,18 @@
 use super::*;
 
-pub(super) fn menus(t: Translate) -> [(Menu, &'static str, f32); 6] {
+// WarpUI draws into the full NSWindow. Leave the native traffic lights and
+// their drag margin clear, including while transitioning into fullscreen.
+const TITLE_INSET: f32 = if cfg!(target_os = "macos") { 82. } else { 0. };
+pub(super) const MENU_X: f32 = 152. + TITLE_INSET;
+const RIGHT_CONTROLS: f32 = if cfg!(target_os = "macos") { 8. } else { 116. };
+
+pub(super) fn menus(t: Translate) -> [(Menu, &'static str, f32); 7] {
     [
         (Menu::File, t("File", "Archivo"), 68.),
         (Menu::Edit, t("Edit", "Editar"), 58.),
         (Menu::View, t("View", "Ver"), 57.),
         (Menu::Query, t("Query", "Consulta"), 79.),
+        (Menu::Git, "Git", 45.),
         (Menu::Connection, t("Connection", "Conexión"), 103.),
         (Menu::Help, t("Help", "Ayuda"), 63.),
     ]
@@ -35,11 +42,17 @@ impl Canvas<'_> {
         let t = s.t();
         let d = conn.doc();
         self.rect(r(0., 0., m.w, 37.), DARK);
-        self.app_icon(6., 2., 33.);
-        self.text(r(46., 8., 106., 24.), "SQL Studio", WHITE, 16., true);
-        let mut x = 152.;
+        self.app_icon(TITLE_INSET + 6., 2., 33.);
+        self.text(
+            r(TITLE_INSET + 46., 8., 106., 24.),
+            "SQL Studio",
+            WHITE,
+            16.,
+            true,
+        );
+        let mut x = MENU_X;
         for (menu, title, width) in menus(t) {
-            if x + width > m.w - 116. {
+            if x + width > m.w - RIGHT_CONTROLS {
                 break;
             }
             let a = r(x, 4., width, 29.);
@@ -51,6 +64,7 @@ impl Canvas<'_> {
             self.label(x + 10., 9., width - 12., title, WHITE);
             x += width;
         }
+        #[cfg(not(target_os = "macos"))]
         for (i, (icon, cmd)) in [
             ("minus.svg", Cmd::Minimize),
             ("maximize.svg", Cmd::Maximize),
@@ -174,6 +188,15 @@ impl Canvas<'_> {
             );
             x += 87.;
         }
+        if m.w - x > 94. {
+            let cmd = Cmd::Tool(Tool::Toggle(Panel::Chat));
+            let area = r(x, 44., 92., 31.);
+            if s.desk.panel == Some(Panel::Chat) {
+                self.round(area, PALE, 4.);
+            }
+            self.tool(area, "sparkles.svg", t("AI Chat", "Chat IA"), cmd, BLUE);
+            x += 100.;
+        }
         if m.w - x > 190. && !conn.scratch() {
             let left = x.max(m.w - 235.);
             self.round(
@@ -204,8 +227,25 @@ impl Canvas<'_> {
 
         let bottom = m.end;
         let ready = d.status.label(t, d.result.affected);
-        let status = if conn.opening.is_some() {
+        let hint = match s.hover {
+            Cmd::Tool(Tool::Prompt(Dialog::Filter)) => Some(t("Filter objects", "Filtrar objetos")),
+            Cmd::Tool(Tool::Prompt(Dialog::Database)) => {
+                Some(crate::workbench::create_title(conn.azure, t))
+            }
+            Cmd::Tool(Tool::Clear) => Some(t("New chat", "Nuevo chat")),
+            Cmd::Report(report) => Some(report.label(t)),
+            Cmd::Disconnect => Some(t("Disconnect", "Desconectar")),
+            Cmd::Stop => Some(t("Cancel execution", "Cancelar ejecución")),
+            Cmd::Refresh => Some(t("Refresh catalog", "Actualizar catálogo")),
+            Cmd::Expand(_) => Some(t("Columns, keys and indexes", "Columnas, claves e índices")),
+            _ => None,
+        };
+        let status = if let Some(hint) = hint {
+            hint
+        } else if conn.opening.is_some() {
             t("Connecting…", "Conectando…")
+        } else if conn.busy && d.result.partial {
+            t("Loading remaining rows…", "Cargando filas restantes…")
         } else if conn.busy {
             t("Working…", "Procesando…")
         } else if conn.driver.is_none() {
@@ -213,7 +253,7 @@ impl Canvas<'_> {
         } else {
             &ready
         };
-        let bg = if !conn.busy && d.result.error.is_some() {
+        let bg = if !conn.busy && d.result.error.is_some() && !d.result.cancelled {
             FAILURE
         } else {
             STATUS
@@ -224,6 +264,8 @@ impl Canvas<'_> {
             bottom + 5.,
             if conn.busy {
                 "clock.svg"
+            } else if d.result.cancelled {
+                "square.svg"
             } else if d.result.error.is_some() {
                 "x.svg"
             } else {
@@ -233,12 +275,39 @@ impl Canvas<'_> {
             16.,
         );
         self.text(
-            r(33., bottom + 4., (m.w - 398.).max(110.), 20.),
+            r(33., bottom + 4., (m.w - 585.).max(95.), 20.),
             status,
             WHITE,
             13.,
             false,
         );
+        if m.w > 755. {
+            let left = m.w - 562.;
+            let cmd = Cmd::Tool(Tool::Toggle(Panel::Git));
+            let area = r(left, bottom, 174., BOTTOM);
+            if self.hot(cmd) {
+                self.rect(area, CONTROL_HOT);
+            }
+            self.hit(area, cmd);
+            self.icon(left + 7., bottom + 5., "branch.svg", WHITE, 16.);
+            let label = s.desk.repo.as_ref().map_or_else(
+                || t("Select Repository", "Elegir repositorio").into(),
+                |repo| {
+                    format!(
+                        "{} · {}",
+                        repo.root.file_name().unwrap_or_default().to_string_lossy(),
+                        repo.branch
+                    )
+                },
+            );
+            self.text(
+                r(left + 29., bottom + 4., 142., 20.),
+                label,
+                WHITE,
+                13.,
+                false,
+            );
+        }
         let (line, col) = d.editor.location();
         if m.w > 640. {
             self.text(
@@ -267,7 +336,9 @@ impl Canvas<'_> {
                 } else {
                     t("rows", "filas")
                 },
-                if d.grid().is_some_and(|g| g.truncated) {
+                if d.result.partial {
+                    "…"
+                } else if d.grid().is_some_and(|g| g.truncated) {
                     t(" (limit)", " (límite)")
                 } else {
                     ""

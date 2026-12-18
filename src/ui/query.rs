@@ -78,7 +78,7 @@ impl Canvas<'_> {
                 continue;
             }
             let y = EDIT_Y + (idx - top) as f32 * LINE;
-            let active = idx == line && !s.grid_focus;
+            let active = idx == line && !s.grid_focus && !s.desk.composing;
             if active {
                 self.rect(r(x + 49., y - 1., m.w - x - 49., LINE), CURRENT_LINE);
             }

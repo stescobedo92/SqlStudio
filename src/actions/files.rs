@@ -55,7 +55,7 @@ impl Document {
 }
 
 impl Studio {
-    pub(super) fn files(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+    pub(crate) fn files(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         let t = self.t();
         let connection = self.conn().id;
         let tab = self.conn().active;
@@ -81,10 +81,11 @@ impl Studio {
                             });
                             match read {
                                 Ok(bytes) if bytes <= 4 * 1024 * 1024 => {
-                                    let d = Document::new(
+                                    let mut d = Document::new(
                                         file_name(&path),
                                         text.trim_start_matches('\u{feff}'),
                                     );
+                                    d.path = Some(path.into());
                                     let Some(index) = s.index_of(connection) else {
                                         return;
                                     };
@@ -133,6 +134,12 @@ impl Studio {
         } else {
             t("Results.csv", "Resultados.csv").into()
         };
+        let mut options = SaveFilePickerConfiguration::new().with_default_filename(filename);
+        if cmd == Cmd::Save
+            && let Some(repo) = &self.desk.repo
+        {
+            options = options.with_default_directory(repo.root.clone());
+        }
         ctx.open_save_file_picker(
             move |path, s, ctx| {
                 let Some(path) = path else {
@@ -148,6 +155,7 @@ impl Studio {
                         };
                         if cmd == Cmd::Save && d.editor.text == contents {
                             d.name = file_name(&path);
+                            d.path = Some((&path).into());
                             d.set_dirty(false);
                         }
                         d.status = Status::Saved;
@@ -159,7 +167,7 @@ impl Studio {
                 }
                 ctx.notify();
             },
-            SaveFilePickerConfiguration::new().with_default_filename(filename),
+            options,
         );
     }
 }

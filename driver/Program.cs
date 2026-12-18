@@ -4,12 +4,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
 if (args is ["--check-auth"])
 {
     Session.CheckAuthentication();
+    await Assistant.CheckProviders();
     return;
 }
 
@@ -18,7 +20,11 @@ Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 var output = Console.Out;
 Console.SetOut(TextWriter.Null);
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-using var session = new Session();
+using var session = new Session(reply =>
+{
+    output.WriteLine(JsonSerializer.Serialize(reply, json));
+    output.Flush();
+});
 CancellationTokenSource? cancel = null;
 Task pending = Task.CompletedTask;
 while (Console.ReadLine() is { } line)
@@ -45,12 +51,20 @@ await pending;
 cancel?.Dispose();
 
 record Request(string Op, string? Auth, string? Server, string? Database, string? User,
-               string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0);
+               string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0,
+               bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
+               string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
+               string? Context = null);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
 sealed class Reply
 {
+    public bool Azure { get; set; }
+    public string? Answer { get; set; }
+    public string? Script { get; set; }
+    public bool Partial { get; init; }
+    public bool Cancelled { get; set; }
     public string? Error { get; set; }
     public string Database { get; set; } = "";
     public List<string> Databases { get; } = [];
@@ -62,7 +76,7 @@ sealed class Reply
     public bool Connected { get; set; }
 }
 
-sealed class Session : IDisposable
+sealed partial class Session(Action<Reply> publish) : IDisposable
 {
     DbConnection? db;
     Reply current = new();
@@ -70,6 +84,9 @@ sealed class Session : IDisposable
     bool cellTruncated;
     bool spanish;
     bool azureDatabase;
+    SqlConnection? azureMaster;
+    bool progress;
+    readonly Stopwatch watch = new();
     string T(string en, string es) => spanish ? es : en;
     const int CellLimit = 8192;
     // La sesión procesa un solo lector a la vez. Reutilizar los búferes entre filas.
@@ -163,11 +180,15 @@ sealed class Session : IDisposable
         current = new Reply();
         budget = 4_000_000;
         int firstLine = 1;
-        var watch = Stopwatch.StartNew();
+        progress = request.Progress && request.Op == "query";
+        watch.Restart();
         try
         {
             switch (request.Op)
             {
+                case "chat" when db is null:
+                    current.Answer = await Assistant.Ask(request, token);
+                    break;
                 case "checkwindow" when db is SqliteConnection:
                     ConfigureInteractiveSignIn(request.OwnerPid);
                     break;
@@ -185,6 +206,14 @@ sealed class Session : IDisposable
                         seed.CommandText = Sample.Data;
                         await seed.ExecuteNonQueryAsync(token);
                     }
+                    if (db is SqlConnection sqlDb)
+                    {
+                        using var edition = sqlDb.CreateCommand();
+                        edition.CommandText = "SELECT CAST(SERVERPROPERTY('EngineEdition') AS int)";
+                        azureDatabase = (int)(await edition.ExecuteScalarAsync(token))! == 5;
+                        if (azureDatabase && !db.Database.Equals("master", StringComparison.OrdinalIgnoreCase))
+                            azureMaster = SqlServer(request with { Database = "master" });
+                    }
                     await Catalog(db, token);
                     break;
                 case "catalog" when db != null:
@@ -193,6 +222,15 @@ sealed class Session : IDisposable
                         await db.ChangeDatabaseAsync(request.Database, token);
                     await Catalog(db, token);
                     break;
+                case "script" when db != null:
+                    current.Script = await Scripting.Generate(db, request, token);
+                    break;
+                case "members" when db != null:
+                    await Scripting.Members(db, request, current.Objects, token);
+                    break;
+                case "create" when db is SqlConnection server:
+                    await CreateDatabase(server, request, token);
+                    break;
                 case "query" when db != null:
                     foreach (var batch in request.Batches ?? [])
                     {
@@ -200,7 +238,7 @@ sealed class Session : IDisposable
                         for (int i = 0; i < batch.Count; i++)
                         {
                             token.ThrowIfCancellationRequested();
-                            await Execute(db, batch.Text, token);
+                            await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token);
                         }
                     }
                     break;
@@ -208,8 +246,12 @@ sealed class Session : IDisposable
                     throw new InvalidOperationException(T("No open connection.", "No hay una sesión abierta."));
             }
         }
-        catch (Exception) when (token.IsCancellationRequested) { current.Error = T("Operation cancelled.", "Operación cancelada."); }
-        catch (OperationCanceledException) { current.Error = T("Operation cancelled.", "Operación cancelada."); }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            current.Cancelled = true;
+            current.Error = T("Operation cancelled.", "Operación cancelada.");
+        }
+        catch (OperationCanceledException e) { current.Error = Describe(e); }
         catch (SqlException e)
         {
             var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
@@ -217,8 +259,11 @@ sealed class Session : IDisposable
             current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
         }
         catch (Exception e) { current.Error = Describe(e); }
+        if (current.Error != null && !string.IsNullOrEmpty(request.Key))
+            current.Error = current.Error.Replace(request.Key, "••••", StringComparison.Ordinal);
         if (current.Error != null && !string.IsNullOrEmpty(request.Password))
             current.Error = current.Error.Replace(request.Password, "••••", StringComparison.Ordinal);
+        current.Azure = azureDatabase;
         current.Elapsed = watch.ElapsedMilliseconds;
         current.Connected = db?.State == ConnectionState.Open;
         if (current.Connected) current.Database = db!.Database;
@@ -264,8 +309,10 @@ sealed class Session : IDisposable
             ? "SELECT 'main', name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
             : """
               SELECT SCHEMA_NAME(schema_id), name,
-              CASE type WHEN 'U' THEN 'table' WHEN 'V' THEN 'view' ELSE 'proc' END
-              FROM sys.objects WHERE type IN ('U','V','P') AND is_ms_shipped = 0
+              CASE type WHEN 'U' THEN 'table' WHEN 'V' THEN 'view' WHEN 'P' THEN 'proc'
+                        WHEN 'SN' THEN 'synonym' WHEN 'SO' THEN 'sequence' WHEN 'TR' THEN 'trigger'
+                        ELSE 'function' END
+              FROM sys.objects WHERE type IN ('U','V','P','SN','SO','FN','IF','TF','TR','FS','FT') AND is_ms_shipped = 0
               ORDER BY 1, 2
               """;
         using var reader = await cmd.ExecuteReaderAsync(token);
@@ -273,7 +320,14 @@ sealed class Session : IDisposable
             current.Objects.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
     }
 
-    async Task Execute(DbConnection conn, string batch, CancellationToken token)
+    // Only a complete, plain SELECT * over one identifier is eligible. Do not
+    // change statements with predicates, hints, joins, comments or further SQL.
+    // One extra row lets the UI distinguish exactly 1000 from a truncated set.
+    [GeneratedRegex(@"\A\s*SELECT\s+\*\s+FROM\s+(?:[a-z_][a-z_0-9]*|\[(?:[^\]]|\]\])+\])(?:\s*\.\s*(?:[a-z_][a-z_0-9]*|\[(?:[^\]]|\]\])+\])){0,2}\s*;?\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex PlainSelect();
+
+    async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token)
     {
         using var interrupt = conn is SqliteConnection { Handle: { } handle }
             ? token.Register(() => SQLitePCL.raw.sqlite3_interrupt(handle))
@@ -281,8 +335,12 @@ sealed class Session : IDisposable
         token.ThrowIfCancellationRequested();
         using var command = conn.CreateCommand();
         command.CommandTimeout = 60;
-        command.CommandText = batch;
+        bool limited = singleStatement && conn is SqlConnection && batch.Length <= 1024 && PlainSelect().IsMatch(batch);
+        command.CommandText = limited ? batch.Insert(batch.IndexOf('*'), "TOP (1001) ") : batch;
         using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token);
+        // This worker owns a background thread. Keep cancellation independent of
+        // synchronous, sequential reads without creating a Task for every cell.
+        using var cancellation = conn is SqlConnection ? token.Register(command.Cancel) : default;
         do
         {
             if (reader.FieldCount == 0) continue;
@@ -299,17 +357,33 @@ sealed class Session : IDisposable
             var types = new char[columns];
             cellTruncated = false;
             bool truncated = columns < reader.FieldCount;
-            while (await reader.ReadAsync(token))
+            var sqlTypes = reader is SqlDataReader
+                ? Enumerable.Range(0, columns).Select(reader.GetDataTypeName).ToArray() : null;
+            while (reader.Read())
             {
-                if (rows.Count == 1000 || budget <= 0) { truncated = true; break; }
+                token.ThrowIfCancellationRequested();
+                if (rows.Count == 1000 || budget <= 0)
+                {
+                    truncated = true;
+                    if (limited) Message(T("Simple SELECT limited by SQL Studio. See Query → Limit simple SELECT *.",
+                        "SQL Studio limitó la consulta. Consulta → Limitar SELECT * simple."));
+                    break;
+                }
                 var row = new string?[columns];
                 for (int i = 0; i < columns; ++i)
                 {
-                    row[i] = await ReadCell(reader, i, types, token);
+                    row[i] = ReadCell(reader, i, types, sqlTypes?[i]);
                     budget -= (row[i]?.Length ?? 0) + 16;
                 }
                 rows.Add(row);
                 kinds.Add(new string(types));
+                if (progress && current.Sets.Count == 0 && (rows.Count == 16 || watch.ElapsedMilliseconds >= 150))
+                {
+                    progress = false;
+                    // Serialize synchronously before reusing the row buffers.
+                    publish(new Reply { Partial = true, Connected = true, Database = conn.Database,
+                        Elapsed = watch.ElapsedMilliseconds, Sets = { new(names, rows, kinds, true) } });
+                }
             }
             if (cellTruncated) Message(T("Long values were shortened in result ", "Se acortaron valores largos en el resultado ") + (current.Sets.Count + 1) + ".");
             current.Sets.Add(new(names, rows, kinds, truncated || cellTruncated));
@@ -317,26 +391,23 @@ sealed class Session : IDisposable
         current.Affected += Math.Max(0, reader.RecordsAffected);
     }
 
-    async Task<string?> ReadCell(DbDataReader reader, int i, char[] types, CancellationToken token)
+    string? ReadCell(DbDataReader reader, int i, char[] types, string? type)
     {
         types[i] = 's';
-        if (await reader.IsDBNullAsync(i, token)) return null;
+        if (reader.IsDBNull(i)) return null;
         const int limit = CellLimit;
         if (reader is SqlDataReader sql)
         {
-            string type = sql.GetDataTypeName(i);
             if (type is "char" or "nchar" or "text" or "ntext" or "varchar" or "nvarchar")
             {
-                using var text = sql.GetTextReader(i);
                 var buffer = textBuffer;
-                int count = await text.ReadBlockAsync(buffer, token);
+                int count = (int)sql.GetChars(i, 0, buffer, 0, buffer.Length);
                 return count > limit ? Shorten(buffer) : new string(buffer, 0, count);
             }
             if (type is "binary" or "varbinary" or "image" or "timestamp")
             {
-                using var stream = sql.GetStream(i);
                 var bytes = binaryBuffer;
-                int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
+                int count = (int)sql.GetBytes(i, 0, bytes, 0, bytes.Length);
                 return Binary(bytes.AsSpan(0, count));
             }
             if (type is "decimal" or "numeric")
@@ -376,5 +447,30 @@ sealed class Session : IDisposable
         return "0x" + Convert.ToHexString(value[..(CellLimit / 2)]) + "…";
     }
 
-    public void Dispose() => db?.Dispose();
+    async Task CreateDatabase(SqlConnection server, Request request, CancellationToken token)
+    {
+        var name = request.Database?.Trim() ?? "";
+        if (name.Length is 0 or > 128 || name.Any(char.IsControl))
+            throw new ArgumentException(T("Invalid database name.", "Nombre de base de datos no válido."));
+        var master = azureMaster ?? server;
+        try
+        {
+            if (master != server) await master.OpenAsync(token);
+            using var command = master.CreateCommand();
+            command.CommandTimeout = 180;
+            command.CommandText = "CREATE DATABASE " + Scripting.Quote(name);
+            await command.ExecuteNonQueryAsync(token);
+            Message(T("Database created", "Base de datos creada") + " · " + name);
+        }
+        finally
+        {
+            if (azureMaster != null) await azureMaster.CloseAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        azureMaster?.Dispose();
+        db?.Dispose();
+    }
 }

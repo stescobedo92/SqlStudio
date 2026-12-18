@@ -70,21 +70,48 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
             if !current {
                 continue;
             }
-            for (j, (title, icon)) in [
-                (t("Tables", "Tablas"), "table-2.svg"),
-                (t("Views", "Vistas"), "panels-top-left.svg"),
-                (t("Stored procedures", "Procedimientos"), "braces.svg"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if conn.demo() && j == 2 {
+            use Report::*;
+            let folders: &[(usize, usize, &str, &[Report])] = &[
+                (
+                    8,
+                    3,
+                    t("Database Diagrams", "Diagramas de base de datos"),
+                    &[Diagrams, Relations],
+                ),
+                (0, 3, t("Tables", "Tablas"), &[]),
+                (1, 3, t("Views", "Vistas"), &[]),
+                (
+                    9,
+                    3,
+                    t("External Resources", "Recursos externos"),
+                    &[External, ExternalTables],
+                ),
+                (3, 3, t("Synonyms", "Sinónimos"), &[]),
+                (7, 3, t("Programmability", "Programación"), &[]),
+                (2, 4, t("Stored procedures", "Procedimientos"), &[]),
+                (4, 4, t("Functions", "Funciones"), &[]),
+                (5, 4, t("Sequences", "Secuencias"), &[]),
+                (6, 4, t("Triggers", "Desencadenadores"), &[]),
+                (15, 4, t("Types", "Tipos"), &[Types]),
+                (10, 3, "Query Store", &[Store, Slow]),
+                (11, 3, t("Extended Events", "Eventos extendidos"), &[Events]),
+                (12, 3, "XEvent Profiler", &[RecentEvents, Profiler]),
+                (13, 3, t("Storage", "Almacenamiento"), &[Files, Partitions]),
+                (
+                    14,
+                    3,
+                    t("Security", "Seguridad"),
+                    &[Users, Roles, Schemas, Permissions],
+                ),
+            ];
+            for &(j, level, title, reports) in folders {
+                if conn.demo() && j >= 2 || level == 4 && !conn.folders[7] {
                     continue;
                 }
                 let expanded = conn.folders[j];
-                let group = &conn.groups[j];
+                let group = conn.groups.get(j);
                 append(1, &|_| Entry {
-                    level: 3,
+                    level,
                     arrow: Some(expanded),
                     icon: if expanded {
                         "folder-open.svg"
@@ -92,18 +119,52 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
                         "folder.svg"
                     },
                     color: GOLD,
-                    title: format!("{title} ({})", group.len()),
+                    title: group
+                        .map_or_else(|| title.to_owned(), |g| format!("{title} ({})", g.len())),
                     cmd: Cmd::Folder(j),
                     selected: false,
                 });
-                if expanded {
-                    append(group.len(), &|row| {
-                        let n = group[row];
+                if !expanded {
+                    continue;
+                }
+                if let Some(group) = group {
+                    let expanded = conn
+                        .members
+                        .as_ref()
+                        .and_then(|(n, items)| group.binary_search(n).ok().map(|at| (at, items)));
+                    let count = expanded.map_or(0, |(_, items)| items.len());
+                    append(group.len() + count, &|row| {
+                        let mut offset = row;
+                        if let Some((at, items)) = expanded
+                            && row > at
+                        {
+                            if let Some(member) = items.get(row - at - 1) {
+                                return Entry {
+                                    level: level + 2,
+                                    arrow: None,
+                                    icon: if member.kind == "PK" {
+                                        "lock.svg"
+                                    } else {
+                                        "rows-3.svg"
+                                    },
+                                    color: if member.kind == "PK" { GOLD } else { DIM },
+                                    title: format!("{} · {}", member.name, member.schema),
+                                    cmd: Cmd::Inspect(group[at]),
+                                    selected: false,
+                                };
+                            }
+                            offset -= count;
+                        }
+                        let n = group[offset];
                         let obj = &conn.objects[n];
                         Entry {
-                            level: 4,
-                            arrow: None,
-                            icon,
+                            level: level + 1,
+                            arrow: (j <= 1).then_some(expanded.is_some_and(|(at, _)| at == offset)),
+                            icon: match j {
+                                0 => "table-2.svg",
+                                1 => "panels-top-left.svg",
+                                _ => "braces.svg",
+                            },
                             color: DIM,
                             title: format!("{}.{}", obj.schema, obj.name),
                             cmd: Cmd::Object(n),
@@ -111,6 +172,18 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
                         }
                     });
                 }
+                append(reports.len(), &|row| {
+                    let report = reports[row];
+                    Entry {
+                        level: level + 1,
+                        arrow: None,
+                        icon: "file-code.svg",
+                        color: DIM,
+                        title: report.label(t).into(),
+                        cmd: Cmd::Report(report),
+                        selected: false,
+                    }
+                });
             }
         }
     }
@@ -132,7 +205,11 @@ impl Canvas<'_> {
         self.rect(r(0., TOP, m.x - 1., 34.), TREE_HEADER);
         self.text(
             r(12., TOP + 8., m.x - 42., 22.),
-            t("Object Explorer", "Explorador de objetos"),
+            if s.conn().filter.is_empty() {
+                t("Object Explorer", "Explorador de objetos").to_owned()
+            } else {
+                format!("{} · {}", t("Filter", "Filtro"), s.conn().filter)
+            },
             INK,
             14.,
             true,
@@ -144,35 +221,64 @@ impl Canvas<'_> {
             Cmd::ToggleTree,
             DIM,
         );
+        let c = s.conn();
+        let ready = c.driver.is_some() && !c.busy;
+        let wide = m.x >= 295.;
+        let width = if wide { 100. } else { 32. };
         self.tool(
-            r(6., TOP + 38., 101., 30.),
+            r(6., TOP + 38., width, 30.),
             "plug.svg",
-            t("Connect", "Conectar"),
+            if wide { t("Connect", "Conectar") } else { "" },
             Cmd::Connect,
             BLUE,
         );
-        self.tool(
-            r(m.x - 73., TOP + 38., 30., 30.),
-            "unplug.svg",
-            "",
-            if s.conn().driver.is_some() || s.conn().opening.is_some() {
-                Cmd::Disconnect
-            } else {
-                Cmd::Nothing
-            },
-            DIM,
-        );
-        self.tool(
-            r(m.x - 39., TOP + 38., 30., 30.),
-            "refresh-cw.svg",
-            "",
-            if s.conn().driver.is_some() {
-                Cmd::Refresh
-            } else {
-                Cmd::Nothing
-            },
-            BLUE,
-        );
+        let mut x = width + 8.;
+        for (icon, cmd, color, enabled) in [
+            (
+                "unplug.svg",
+                Cmd::Disconnect,
+                DIM,
+                c.driver.is_some() || c.opening.is_some(),
+            ),
+            ("square.svg", Cmd::Stop, RED, c.busy),
+            (
+                "filter.svg",
+                Cmd::Tool(Tool::Prompt(Dialog::Filter)),
+                if c.filter.is_empty() { DIM } else { BLUE },
+                ready,
+            ),
+            ("refresh-cw.svg", Cmd::Refresh, BLUE, ready),
+            (
+                "panels-top-left.svg",
+                Cmd::Report(Report::Details),
+                DIM,
+                ready,
+            ),
+            (
+                "activity.svg",
+                Cmd::Report(Report::Activity),
+                GREEN,
+                ready && !c.demo(),
+            ),
+            (
+                "database.svg",
+                Cmd::Tool(Tool::Prompt(Dialog::Database)),
+                BLUE,
+                ready && !c.demo(),
+            ),
+        ] {
+            if x + 26. > m.x - 4. {
+                break;
+            }
+            self.tool(
+                r(x, TOP + 38., 26., 30.),
+                icon,
+                "",
+                if enabled { cmd } else { Cmd::Nothing },
+                if enabled { color } else { GRAY },
+            );
+            x += 26.;
+        }
         self.rect(r(0., TOP + 72., m.x, 1.), EDGE);
         let total = tree_len(s);
         if total == 0 {
@@ -195,6 +301,9 @@ impl Canvas<'_> {
                 self.rect(area, if item.selected { SELECTED } else { TREE_HOT });
             }
             if let Some(expanded) = item.arrow {
+                if let Cmd::Object(i) = item.cmd {
+                    self.hit(r(x - 3., y, 20., TREE_ROW), Cmd::Expand(i));
+                }
                 self.icon(
                     x,
                     y + 6.,

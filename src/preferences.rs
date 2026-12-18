@@ -30,11 +30,23 @@ pub enum Theme {
     Dark,
 }
 
-#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub language: Language,
     pub theme: Theme,
+    pub preview_rows: usize,
+    pub limit_simple: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: Language::En,
+            theme: Theme::Light,
+            preview_rows: 100,
+            limit_simple: true,
+        }
+    }
 }
 
 impl Preferences {
@@ -81,12 +93,19 @@ mod tests {
         let settings = Preferences {
             language: Language::Es,
             theme: Theme::Dark,
+            preview_rows: 20,
+            limit_simple: false,
         };
         settings.write(dir)?;
         assert_eq!(Preferences::read(dir), settings);
         let path = dir.join("settings.json");
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
-        assert_eq!(json, serde_json::json!({"language":"es", "theme":"dark"}));
+        assert_eq!(
+            json,
+            serde_json::json!({"language":"es", "theme":"dark","preview_rows":20,"limit_simple":false})
+        );
+        fs::write(&path, r#"{"language":"es","theme":"dark"}"#)?;
+        assert_eq!(Preferences::read(dir).preview_rows, 100);
         Preferences::default().write(dir)?;
         assert_eq!(Preferences::read(dir), Preferences::default());
         fs::write(path, "{")?;

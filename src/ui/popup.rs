@@ -2,6 +2,8 @@ use super::*;
 use sql_studio::db::Auth;
 
 pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> {
+    use crate::catalog::{Destination as Dest, Report as R};
+    use crate::workbench::Tool as W;
     use Cmd::*;
     let t = s.t();
     let mark = |selected| if selected { "✓" } else { "" };
@@ -26,6 +28,26 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Select all", "Seleccionar todo"), "Ctrl+A", SelectAll),
         ],
         Menu::View => vec![
+            (
+                t("AI chat", "Chat de IA"),
+                mark(s.desk.panel == Some(Panel::Chat)),
+                Tool(W::Toggle(Panel::Chat)),
+            ),
+            (
+                t("Git repository", "Repositorio Git"),
+                mark(s.desk.panel == Some(Panel::Git)),
+                Tool(W::Toggle(Panel::Git)),
+            ),
+            (R::Details.label(t), "", Report(R::Details)),
+            (
+                R::Activity.label(t),
+                "",
+                if s.conn().demo() {
+                    Nothing
+                } else {
+                    Report(R::Activity)
+                },
+            ),
             (
                 t("Object Explorer", "Explorador de objetos"),
                 "F8",
@@ -63,23 +85,198 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         Menu::Query => vec![
             (t("Execute", "Ejecutar"), "F5", Run),
             (t("Cancel execution", "Detener"), "Esc", Stop),
+            (
+                t("Limit simple SELECT *", "Limitar SELECT * simple"),
+                mark(s.preferences.limit_simple),
+                ToggleLimit,
+            ),
             (t("Copy results", "Copiar resultados"), "", CopyGrid),
             (t("Export to CSV…", "Exportar a CSV…"), "", Export),
+            (
+                t("Preview 20 rows", "Vista previa de 20 filas"),
+                mark(s.preferences.preview_rows == 20),
+                PreviewRows(20),
+            ),
+            (
+                t("Preview 100 rows", "Vista previa de 100 filas"),
+                mark(s.preferences.preview_rows == 100),
+                PreviewRows(100),
+            ),
+            (
+                t("Preview 1,000 rows", "Vista previa de 1000 filas"),
+                mark(s.preferences.preview_rows == 1000),
+                PreviewRows(1000),
+            ),
         ],
-        Menu::Explorer if s.context_database.is_some() => vec![(
-            t("New Query", "Nueva consulta"),
-            "",
-            if s.conn().busy { Nothing } else { NewHere },
-        )],
-        Menu::Explorer => vec![
-            (t("New Query", "Nueva consulta"), "", NewHere),
-            if s.conn().driver.is_some() || s.conn().opening.is_some() {
-                (t("Disconnect", "Desconectar"), "", Disconnect)
-            } else {
-                (t("Connect", "Conectar"), "", Reconnect)
-            },
-            (t("Delete connection…", "Eliminar conexión…"), "", Remove),
+        Menu::Explorer => {
+            let c = s.conn();
+            let mut entries = vec![(
+                t("New Query", "Nueva consulta"),
+                "",
+                if c.busy { Nothing } else { NewHere },
+            )];
+            if !c.demo() && !c.scratch() {
+                entries.push((
+                    crate::workbench::create_title(c.azure, t),
+                    "",
+                    if c.busy || c.driver.is_none() {
+                        Nothing
+                    } else {
+                        Tool(W::Prompt(Dialog::Database))
+                    },
+                ));
+            }
+            if c.driver.is_some() {
+                entries.push((t("Refresh", "Actualizar"), "", Refresh));
+                entries.push((
+                    t("Filter objects…", "Filtrar objetos…"),
+                    "",
+                    Tool(W::Prompt(Dialog::Filter)),
+                ));
+                if !c.filter.is_empty() {
+                    entries.push((t("Clear filter", "Quitar filtro"), "", Tool(W::ClearFilter)));
+                }
+            }
+            if s.context_database.is_none() {
+                entries.push(if c.driver.is_some() || c.opening.is_some() {
+                    (t("Disconnect", "Desconectar"), "", Disconnect)
+                } else {
+                    (t("Connect", "Conectar"), "", Reconnect)
+                });
+                entries.push((t("Delete connection…", "Eliminar conexión…"), "", Remove));
+            }
+            entries
+        }
+        Menu::Object | Menu::Scripts => {
+            let Some(obj) = &s.desk.object else {
+                return vec![];
+            };
+            let Some(i) = s.conn().objects.iter().position(|o| o == obj) else {
+                return vec![];
+            };
+            let mut entries = vec![(t("Properties", "Propiedades"), "", Inspect(i))];
+            if matches!(obj.kind.as_str(), "table" | "view") {
+                entries.insert(
+                    0,
+                    (t("Preview data", "Vista previa de datos"), "", Object(i)),
+                );
+                if menu == Menu::Object {
+                    let label = if obj.kind == "table" {
+                        t("Script Table as", "Generar script de tabla")
+                    } else {
+                        t("Script View as", "Generar script de vista")
+                    };
+                    entries.insert(1, (label, "›", OpenMenu(Menu::Scripts)));
+                    return entries
+                        .into_iter()
+                        .map(|(a, b, c)| (a.into(), b, c))
+                        .collect();
+                }
+                entries.clear();
+                for (key, label) in [
+                    ("select", "SELECT TOP (1000)"),
+                    ("create", "CREATE"),
+                    ("alter", "ALTER"),
+                    ("drop", "DROP"),
+                    ("recreate", "DROP AND CREATE"),
+                    ("insert", "INSERT"),
+                    ("update", "UPDATE"),
+                    ("delete", "DELETE"),
+                ] {
+                    if s.conn().demo() && obj.kind == "view" && key == "alter" {
+                        continue;
+                    }
+                    entries.push((
+                        if s.conn().demo() && key == "select" {
+                            "SELECT LIMIT 1000"
+                        } else {
+                            label
+                        },
+                        "›",
+                        Script(key),
+                    ));
+                }
+            }
+            entries
+        }
+        Menu::Destination => vec![
+            (
+                t("New Query Editor Window", "Nueva ventana de consulta"),
+                "",
+                Destination(Dest::Editor),
+            ),
+            (
+                t("Clipboard", "Portapapeles"),
+                "",
+                Destination(Dest::Clipboard),
+            ),
+            (t("File…", "Archivo…"), "", Destination(Dest::File)),
         ],
+        Menu::Git => {
+            let connected = s.desk.repo.is_some() && !s.desk.git_busy;
+            let enabled = |w| if connected { Tool(w) } else { Nothing };
+            vec![
+                (
+                    t("Select Repository…", "Seleccionar repositorio…"),
+                    "",
+                    Tool(W::ChooseRepo),
+                ),
+                (
+                    t("Clone Repository…", "Clonar repositorio…"),
+                    "",
+                    Tool(W::Prompt(Dialog::Clone)),
+                ),
+                (
+                    t("Create Git Repository…", "Crear repositorio Git…"),
+                    "",
+                    Tool(W::Prompt(Dialog::Init)),
+                ),
+                (
+                    t("SQL files", "Archivos SQL"),
+                    "",
+                    Tool(W::Toggle(Panel::Git)),
+                ),
+                (
+                    t("Connect remote…", "Conectar remoto…"),
+                    "",
+                    enabled(W::Prompt(Dialog::Attach)),
+                ),
+                (
+                    t("Refresh status", "Actualizar estado"),
+                    "",
+                    enabled(W::RefreshRepo),
+                ),
+                (
+                    t("Commit current script…", "Confirmar script actual…"),
+                    "",
+                    enabled(W::Prompt(Dialog::Commit)),
+                ),
+                ("Pull (fast-forward)…", "", enabled(W::Prompt(Dialog::Pull))),
+                ("Push…", "", enabled(W::Prompt(Dialog::Push))),
+                (
+                    t("Close repository", "Cerrar repositorio"),
+                    "",
+                    enabled(W::CloseRepo),
+                ),
+            ]
+        }
+        Menu::Agent => {
+            return crate::workbench::PROVIDERS
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    (
+                        if i == 2 {
+                            format!("{name} · local")
+                        } else {
+                            name.to_string()
+                        },
+                        mark(s.doc().chat.agent == i),
+                        Tool(W::Agent(i)),
+                    )
+                })
+                .collect();
+        }
         Menu::Connection => vec![
             (
                 t("Connect to SQL Server…", "Conectar a SQL Server…"),
@@ -134,7 +331,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                     )
                 })
                 .collect();
-            if s.conn().profile.auth == sql_studio::db::Auth::Azure {
+            if s.conn().azure {
                 options.push((
                     t("Open another database…", "Abrir otra base de datos…").into(),
                     "",
@@ -159,12 +356,12 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
 }
 
 impl Canvas<'_> {
-    fn panel(&mut self, a: Area) {
+    pub(super) fn panel(&mut self, a: Area) {
         self.round(r(a.x - 3., a.y - 1., a.w + 6., a.h + 6.), BORDER, 8.);
         self.round(a, SURFACE, 6.);
         self.hit(a, Cmd::Nothing);
     }
-    fn button(&mut self, a: Area, title: &str, cmd: Cmd, main: bool) {
+    pub(super) fn button(&mut self, a: Area, title: &str, cmd: Cmd, main: bool) {
         let hot = self.hot(cmd);
         self.round(
             a,
@@ -204,7 +401,12 @@ impl Canvas<'_> {
             );
             return;
         }
-        if s.menu.is_none() && s.form.is_none() && s.confirm.is_none() && !s.about {
+        if s.desk.prompt.is_none()
+            && s.menu.is_none()
+            && s.form.is_none()
+            && s.confirm.is_none()
+            && !s.about
+        {
             return;
         }
         let t = s.t();
@@ -213,31 +415,29 @@ impl Canvas<'_> {
         self.surface.hits.clear();
         self.hit(r(0., 0., m.w, m.h), Cmd::Dismiss);
         if let Some(menu) = s.menu {
+            let entries = items(s, menu);
             let (mut x, y) = match menu {
-                Menu::Explorer => {
-                    let height = if s.context_database.is_some() {
-                        38.
-                    } else {
-                        98.
-                    };
+                Menu::Agent => (m.right + 14., TOP + 86.),
+                Menu::Explorer | Menu::Object | Menu::Scripts | Menu::Destination => {
+                    let height = entries.len() as f32 * 30. + 8.;
                     (
                         s.context_at.0,
                         s.context_at.1.min(m.h - height - 10.).max(6.),
                     )
                 }
                 Menu::Databases => (if m.w < 890. { 160. } else { 345. }, 76.),
-                Menu::Tabs => (m.w - 278., TOP + 34.),
+                Menu::Tabs => (m.right - 278., TOP + 34.),
                 _ => (
-                    152. + chrome::menus(t)
-                        .iter()
-                        .take_while(|(k, _, _)| *k != menu)
-                        .map(|(_, _, w)| w)
-                        .sum::<f32>(),
+                    chrome::MENU_X
+                        + chrome::menus(t)
+                            .iter()
+                            .take_while(|(k, _, _)| *k != menu)
+                            .map(|(_, _, w)| w)
+                            .sum::<f32>(),
                     36.,
                 ),
             };
             x = x.min(m.w - 278.);
-            let entries = items(s, menu);
             let page = ((m.h - y - 14.) / 30.).max(1.) as usize;
             let first = s.menu_top.min(entries.len().saturating_sub(page));
             let h = (entries.len().clamp(1, page) * 30 + 8) as f32;
@@ -269,7 +469,9 @@ impl Canvas<'_> {
                         _ => INK,
                     },
                 );
-                if *shortcut == "✓" {
+                if *shortcut == "›" {
+                    self.icon(x + 233., top + 7., "chevron-right.svg", DIM, 16.);
+                } else if *shortcut == "✓" {
                     self.icon(x + 233., top + 7., "check.svg", BLUE, 16.);
                 } else {
                     self.text(r(x + 192., top + 7., 73., 19.), *shortcut, DIM, 12.5, false);
@@ -286,6 +488,10 @@ impl Canvas<'_> {
                 .finish(),
         );
         self.hit(r(0., 0., m.w, m.h), Cmd::Nothing);
+        if s.desk.prompt.is_some() {
+            self.prompt(s);
+            return;
+        }
         if let Some(confirm) = s.confirm {
             let x = (m.w - 440.) / 2.;
             let y = (m.h - 166.) / 2.;

@@ -1,4 +1,6 @@
+use crate::catalog::{self, Report};
 use crate::json_view::JsonView;
+use crate::workbench::{Chat, Desk, Tool};
 use sql_studio::db::{Auth, Bridge, DbObject, Grid, Reply, Request};
 use sql_studio::editor::{DEMO_QUERY, Editor, FIRST_QUERY, batches};
 use sql_studio::preferences::{Language, Preferences, Theme, Translate};
@@ -27,12 +29,26 @@ pub enum Menu {
     Databases,
     Tabs,
     Explorer,
+    Git,
+    Object,
+    Scripts,
+    Destination,
+    Agent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     Nothing,
+    Tool(Tool),
+    Report(Report),
+    Script(&'static str),
+    Destination(catalog::Destination),
+    Inspect(usize),
+    Expand(usize),
+    PanelSplit,
+    #[cfg(not(target_os = "macos"))]
     Minimize,
+    #[cfg(not(target_os = "macos"))]
     Maximize,
     Exit,
     Dismiss,
@@ -81,6 +97,8 @@ pub enum Cmd {
     Cell(usize, usize),
     CopyGrid,
     Export,
+    PreviewRows(usize),
+    ToggleLimit,
     SetTheme(Theme),
     SetLanguage(Language),
     ToggleTree,
@@ -229,6 +247,7 @@ pub enum Status {
     Executing,
     Done,
     Failed,
+    Cancelled,
     Cancelling,
     Saved,
     Copied,
@@ -248,6 +267,7 @@ impl Status {
                 "Consulta ejecutada correctamente",
             ),
             Self::Failed => t("Operation failed", "Error en la operación"),
+            Self::Cancelled => t("Query cancelled", "Consulta cancelada"),
             Self::Cancelling => t("Cancelling…", "Cancelando…"),
             Self::Saved => t("File saved", "Archivo guardado"),
             Self::Copied => t("Copied to clipboard", "Copiado al portapapeles"),
@@ -275,6 +295,8 @@ pub enum Output {
 }
 
 pub struct Document {
+    pub chat: Chat,
+    pub path: Option<std::path::PathBuf>,
     pub name: String,
     pub editor: Editor,
     pub dirty: bool,
@@ -292,6 +314,8 @@ impl Document {
     pub fn new(name: String, sql: &str) -> Self {
         Self {
             name,
+            chat: Chat::default(),
+            path: None,
             editor: Editor::new(sql),
             dirty: false,
             preview: None,
@@ -345,7 +369,9 @@ impl Document {
 
     pub fn result_messages(&self, t: Translate) -> String {
         let mut lines = self.result.messages.clone();
-        if let Some(msg) = &self.result.error {
+        if !self.result.cancelled
+            && let Some(msg) = &self.result.error
+        {
             lines.push(msg.clone());
         }
         lines.push(self.status.label(t, self.result.affected));
@@ -361,20 +387,27 @@ pub struct Connection {
     pub database: String,
     pub databases: Vec<String>,
     pub objects: Vec<DbObject>,
-    pub groups: [Vec<usize>; 3],
+    pub members: Option<(usize, Vec<DbObject>)>,
+    pub groups: [Vec<usize>; 7],
+    pub azure: bool,
+    pub filter: String,
+    before_filter: Option<[bool; 16]>,
     pub expanded: bool,
     pub databases_open: bool,
-    pub folders: [bool; 3],
+    pub folders: [bool; 16],
     pub tabs: Vec<Document>,
     pub active: usize,
     pub busy: bool,
     pub cancelling: bool,
+    running_preview: bool,
+    generation: u64,
     pending_preview: Option<(usize, DbObject)>,
 }
 impl Connection {
     fn new(profile: Profile, t: Translate) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let demo = profile.auth == Auth::Demo;
+        let profile_is_azure = profile.auth == Auth::Azure || azure_host(&profile.server);
         let doc = if demo {
             Document::new("Sales.sql".into(), DEMO_QUERY)
         } else {
@@ -388,14 +421,20 @@ impl Connection {
             driver: None,
             databases: vec![],
             objects: vec![],
+            members: None,
             groups: Default::default(),
             expanded: true,
             databases_open: true,
-            folders: [true, true, false],
+            azure: profile_is_azure,
+            filter: String::new(),
+            before_filter: None,
+            folders: std::array::from_fn(|i| demo && i < 2),
             tabs: vec![doc],
             active: 0,
             busy: false,
             cancelling: false,
+            running_preview: false,
+            generation: 0,
             pending_preview: None,
         }
     }
@@ -419,17 +458,50 @@ impl Connection {
     }
     fn set_catalog(&mut self, databases: Vec<String>, objects: Vec<DbObject>) {
         self.databases = databases;
+        self.objects = objects;
+        self.members = None;
+        self.apply_filter();
+    }
+
+    pub fn filter_objects(&mut self, text: String) {
+        self.filter = text;
+        self.apply_filter();
+        if self.filter.is_empty() {
+            if let Some(before) = self.before_filter.take() {
+                self.folders = before;
+            }
+        } else {
+            self.before_filter.get_or_insert(self.folders);
+            for (i, group) in self.groups.iter().enumerate() {
+                self.folders[i] = !group.is_empty();
+            }
+            self.folders[7] = [2, 4, 5, 6].iter().any(|i| self.folders[*i]);
+        }
+    }
+
+    fn apply_filter(&mut self) {
         self.groups = Default::default();
-        for (i, item) in objects.iter().enumerate() {
+        let pattern = self.filter.trim().to_lowercase();
+        for (i, item) in self.objects.iter().enumerate() {
+            if !pattern.is_empty()
+                && !format!("{}.{}", item.schema, item.name)
+                    .to_lowercase()
+                    .contains(&pattern)
+            {
+                continue;
+            }
             let group = match item.kind.as_str() {
                 "table" => 0,
                 "view" => 1,
                 "proc" => 2,
+                "synonym" => 3,
+                "function" => 4,
+                "sequence" => 5,
+                "trigger" => 6,
                 _ => continue,
             };
             self.groups[group].push(i);
         }
-        self.objects = objects;
     }
     pub fn doc(&self) -> &Document {
         &self.tabs[self.active]
@@ -437,7 +509,8 @@ impl Connection {
     pub fn doc_mut(&mut self) -> &mut Document {
         &mut self.tabs[self.active]
     }
-    pub fn add_tab(&mut self, doc: Document) {
+    pub fn add_tab(&mut self, mut doc: Document) {
+        doc.chat.agent = self.doc().chat.agent;
         self.active = self.tabs.len();
         self.tabs.push(doc);
     }
@@ -445,7 +518,7 @@ impl Connection {
         self.pending_preview = None;
     }
 
-    fn open_object(&mut self, index: usize, t: Translate) -> Option<Request> {
+    fn open_object(&mut self, index: usize, t: Translate, rows: usize) -> Option<Request> {
         let object = self.objects.get(index)?;
         self.pending_preview = None;
         let title = format!("{}.sql", object.name);
@@ -458,7 +531,7 @@ impl Connection {
             self.add_tab(Document::new(title, &sql));
             return None;
         }
-        let sql = object.preview_sql(self.demo())?;
+        let sql = object.preview_sql(self.demo(), rows)?;
         if self.busy {
             // One reader per session. Keep only the last click, never interrupt a running script.
             if !self.cancelling
@@ -477,6 +550,7 @@ impl Connection {
             .iter()
             .position(|d| d.previews(&self.database, object))
         {
+            doc.chat = std::mem::take(&mut self.tabs[tab].chat);
             self.tabs[tab] = doc;
             self.active = tab;
         } else {
@@ -490,6 +564,7 @@ impl Connection {
 }
 
 pub struct Studio {
+    pub desk: Desk,
     pub preferences: Preferences,
     pub checking_ui: bool,
     store: profiles::Store,
@@ -540,6 +615,7 @@ impl Studio {
             store
         };
         let mut s = Self {
+            desk: Desk::default(),
             preferences,
             checking_ui,
             store,
@@ -561,7 +637,7 @@ impl Studio {
             about: false,
             hover: Cmd::Nothing,
             drag: Cmd::Nothing,
-            tree_width: 277.,
+            tree_width: 316.,
             split: 0.45,
             show_tree: true,
             show_output: true,
@@ -620,9 +696,17 @@ impl Studio {
     pub fn open_object(&mut self, index: usize, ctx: &mut Ctx<'_>) {
         self.grid_focus = false;
         let t = self.t();
-        if let Some(request) = self.conn_mut().open_object(index, t) {
+        let rows = self.preferences.preview_rows;
+        if let Some(request) = self.conn_mut().open_object(index, t, rows) {
             self.show_output = true;
+            self.conn_mut().running_preview = true;
             self.request(request, ctx);
+        } else if self.conn().running_preview
+            && self.conn().pending_preview.is_some()
+            && let Some(driver) = self.conn().driver.as_ref()
+        {
+            // Only replace an automatically generated SELECT, never a user's batch.
+            let _ = driver.cancel(t);
         }
     }
 
@@ -669,7 +753,31 @@ impl Studio {
         new_query: Option<String>,
         ctx: &mut Ctx<'_>,
     ) {
-        let query = matches!(request, Request::Query { .. });
+        let creating = matches!(request, Request::Create { .. });
+        let catalog = matches!(request, Request::Catalog { .. });
+        let members = if let Request::Members {
+            ref schema,
+            ref name,
+        } = request
+        {
+            self.connections[i]
+                .objects
+                .iter()
+                .position(|o| &o.schema == schema && &o.name == name)
+        } else {
+            None
+        };
+        let script = if let Request::Script {
+            ref name,
+            ref action,
+            ..
+        } = request
+        {
+            Some((format!("{name}-{action}.sql"), self.desk.destination))
+        } else {
+            None
+        };
+        let query = creating || matches!(request, Request::Query { .. });
         let session = &mut self.connections[i];
         if session.busy {
             return;
@@ -681,10 +789,34 @@ impl Studio {
             ));
         };
         let id = session.id;
-        let task = driver.send_localized(request, self.preferences.language);
+        session.generation += 1;
+        let generation = session.generation;
+        let (first, preview) = futures::channel::oneshot::channel();
+        let task = driver.send_progressive(
+            request,
+            self.preferences.language,
+            self.preferences.limit_simple,
+            first,
+        );
         session.busy = true;
         if query {
             session.tabs[tab].status = Status::Executing;
+            session.tabs[tab].result = Reply::default();
+            session.tabs[tab].output = Output::Table;
+            ctx.spawn(preview, move |s, reply, ctx| {
+                if let Ok(reply) = reply
+                    && let Some(i) = s.index_of(id)
+                {
+                    let c = &mut s.connections[i];
+                    if c.busy && c.generation == generation && !c.cancelling {
+                        let d = &mut c.tabs[tab];
+                        d.result = reply;
+                        d.set = 0;
+                        d.reset_grid();
+                        ctx.notify();
+                    }
+                }
+            });
         }
         ctx.spawn(task, move |s, result, ctx| {
             let Some(i) = s.index_of(id) else {
@@ -692,6 +824,7 @@ impl Studio {
             };
             let session = &mut s.connections[i];
             session.busy = false;
+            session.running_preview = false;
             session.cancelling = false;
             let pending = session.pending_preview.take();
             let mut reply = result.unwrap_or_else(|e| Reply {
@@ -704,10 +837,25 @@ impl Studio {
             let changed = reply.connected && reply.database != session.database;
             if changed {
                 session.database = reply.database.clone();
+                session.members = None;
                 session.objects.clear();
                 session.groups = Default::default();
             }
-            if !query && reply.error.is_none() {
+            if let Some(index) = members
+                && !changed
+                && reply.error.is_none()
+            {
+                session.members = Some((index, std::mem::take(&mut reply.objects)));
+            }
+            if let Some((filename, dest)) = script
+                && let Some(text) = reply.script.take()
+            {
+                s.script_ready(i, filename, text, dest, ctx);
+                ctx.notify();
+                return;
+            }
+            if catalog && reply.error.is_none() {
+                session.azure = reply.azure;
                 session.set_catalog(
                     std::mem::take(&mut reply.databases),
                     std::mem::take(&mut reply.objects),
@@ -728,7 +876,9 @@ impl Studio {
             let selected = reply.error.is_none();
             let d = &mut session.tabs[tab];
             if query || reply.error.is_some() {
-                d.status = if reply.error.is_some() {
+                d.status = if reply.cancelled {
+                    Status::Cancelled
+                } else if reply.error.is_some() {
                     Status::Failed
                 } else if reply.sets.is_empty() {
                     Status::Affected
@@ -751,7 +901,10 @@ impl Studio {
                 if selected {
                     s.new_tab(i);
                 }
-            } else if query && changed && session.driver.is_some() {
+            } else if query
+                && (changed || creating && selected && !session.azure)
+                && session.driver.is_some()
+            {
                 s.request_at(
                     i,
                     tab,
@@ -762,6 +915,8 @@ impl Studio {
                     ctx,
                 );
             } else if !changed
+                && s.desk.prompt.is_none()
+                && !s.desk.composing
                 && s.current == i
                 && s.form.is_none()
                 && s.confirm.is_none()
@@ -906,7 +1061,7 @@ mod tests {
         session.set_catalog(Vec::new(), objects.into());
         session.database = "one".into();
         for index in [0, 0, 1] {
-            let Some(Request::Query { batches }) = session.open_object(index, t) else {
+            let Some(Request::Query { batches }) = session.open_object(index, t, 100) else {
                 panic!("expected an automatic preview");
             };
             assert_eq!(batches.len(), 1);
@@ -920,14 +1075,14 @@ mod tests {
         let edited = session.active;
         session.doc_mut().editor = Editor::new("DELETE FROM important;");
         session.doc_mut().set_dirty(true);
-        assert!(session.open_object(1, t).is_some());
+        assert!(session.open_object(1, t, 100).is_some());
         assert_ne!(session.active, edited);
         assert_eq!(session.tabs[edited].editor.text, "DELETE FROM important;");
         assert!(session.tabs[edited].dirty);
         session.database = "two".into();
-        assert!(session.open_object(0, t).is_some());
+        assert!(session.open_object(0, t, 100).is_some());
         assert_eq!(session.tabs.len(), 5);
-        assert!(session.open_object(2, t).is_none());
+        assert!(session.open_object(2, t, 100).is_none());
         assert!(
             session
                 .doc()
@@ -935,8 +1090,8 @@ mod tests {
                 .text
                 .starts_with("-- Review parameters")
         );
-        assert!(session.open_object(3, t).is_none());
-        assert!(session.open_object(999, t).is_none());
+        assert!(session.open_object(3, t, 100).is_none());
+        assert!(session.open_object(999, t, 100).is_none());
         assert_eq!(session.tabs.len(), 6);
     }
 
@@ -956,7 +1111,14 @@ mod tests {
             kind: kind.into(),
         });
         session.set_catalog(vec!["ejemplo".into()], items.into());
-        assert_eq!(session.groups, [vec![1, 3], vec![0], vec![2]]);
+        let initial = session.folders;
+        session.filter_objects("xyz".into());
+        assert!(session.groups.iter().all(Vec::is_empty));
+        session.filter_objects("VENTAS".into());
+        assert!(session.folders[0] && session.folders[7]);
+        session.filter_objects(String::new());
+        assert_eq!(session.folders, initial);
+        assert_eq!(session.groups[..3], [vec![1, 3], vec![0], vec![2]]);
         assert_eq!(
             session.objects[0].qualified(false),
             "[ventas]]].[Precios ]] 2026]"

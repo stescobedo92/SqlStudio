@@ -1,4 +1,5 @@
 mod files;
+use crate::workbench::{Panel, Tool as Work};
 use crate::{studio::*, ui};
 use sql_studio::db::Request;
 use std::fmt;
@@ -51,7 +52,16 @@ impl TypedActionView for Studio {
                 self.drag = Cmd::Nothing;
                 self.last_session_click = None;
                 self.conn_mut().clear_pending_preview();
+                self.desk.composing = false;
+                self.desk.object = None;
                 self.context_database = match *cmd {
+                    Cmd::Databases => None,
+                    Cmd::Object(i) | Cmd::Inspect(i) | Cmd::Expand(i)
+                        if i < self.conn().objects.len() =>
+                    {
+                        self.desk.object = Some(self.conn().objects[i].clone());
+                        None
+                    }
                     Cmd::Session(i) if i < self.connections.len() => {
                         self.current = i;
                         None
@@ -66,7 +76,11 @@ impl TypedActionView for Studio {
                     }
                 };
                 self.grid_focus = false;
-                self.menu = Some(Menu::Explorer);
+                self.menu = Some(if self.desk.object.is_some() {
+                    Menu::Object
+                } else {
+                    Menu::Explorer
+                });
                 self.menu_top = 0;
                 self.context_at = (*x, *y);
             }
@@ -88,7 +102,13 @@ impl TypedActionView for Studio {
                 } else {
                     *cmd
                 };
+                self.desk.composing = false;
                 match target {
+                    Cmd::Tool(Work::Compose | Work::Field(_)) => {
+                        self.command(target, ctx);
+                        self.drag = target;
+                        self.point(*x, *y, *shift, *count);
+                    }
                     Cmd::Session(i) if i < self.connections.len() => {
                         if *count == 2 {
                             self.current = i;
@@ -99,7 +119,7 @@ impl TypedActionView for Studio {
                             self.command(target, ctx);
                         }
                     }
-                    Cmd::Editor | Cmd::Field(_) | Cmd::SplitX | Cmd::SplitY => {
+                    Cmd::Editor | Cmd::Field(_) | Cmd::SplitX | Cmd::SplitY | Cmd::PanelSplit => {
                         self.drag = *cmd;
                         self.point(*x, *y, *shift, *count);
                     }
@@ -143,6 +163,23 @@ impl Studio {
         let m = self.metrics();
         let step = self.fonts.advance;
         match self.drag {
+            Cmd::PanelSplit => self.desk.width = (m.w - x).clamp(308., (m.w - 445.).max(308.)),
+            Cmd::Tool(Work::Compose | Work::Field(_)) => {
+                let left = if self.desk.prompt.is_some() {
+                    m.form_x + 32.
+                } else {
+                    m.right + 24.
+                };
+                let cols = self.extra_cols();
+                if let Some(field) = self.extra_editor() {
+                    let col = field.left + ((x - left) / step).round() as usize;
+                    field.click(0, col, shift);
+                    if count == 2 {
+                        field.word();
+                    }
+                    field.reveal(1, cols);
+                }
+            }
             Cmd::SplitX => self.tree_width = x.clamp(190., (m.w - 460.).max(190.)),
             Cmd::SplitY => {
                 self.split = ((y - ui::EDIT_Y) / (m.end - ui::EDIT_Y).max(1.)).clamp(0.1, 0.9)
@@ -189,7 +226,8 @@ impl Studio {
             f.error_row = shifted(f.error_row, dy, max);
             return;
         }
-        if self.form.is_some() || self.about || self.confirm.is_some() {
+        if self.desk.prompt.is_some() || self.form.is_some() || self.about || self.confirm.is_some()
+        {
             return;
         }
         if let Some(menu) = self.menu {
@@ -201,6 +239,19 @@ impl Studio {
             };
             let page = ((m.h - y - 14.) / 30.).max(1.) as usize;
             self.menu_top = shifted(self.menu_top, dy, count.saturating_sub(page));
+        } else if x >= m.right && self.desk.panel.is_some() {
+            if self.desk.panel == Some(Panel::Git) {
+                let max = self
+                    .desk
+                    .repo
+                    .as_ref()
+                    .map_or(0, |r| r.files.len().saturating_sub(m.git_rows()));
+                self.desk.git_top = shifted(self.desk.git_top, dy, max);
+            } else {
+                let max = ui::chat_lines(self).len().saturating_sub(m.chat_rows());
+                let chat = &mut self.doc_mut().chat;
+                chat.scroll = shifted(chat.scroll.min(max), -dy, max);
+            }
         } else if x < m.x {
             self.tree_top = shifted(
                 self.tree_top,
@@ -213,7 +264,7 @@ impl Studio {
             let d = self.doc_mut();
             if let Some(json) = d.json() {
                 if shift || dx.abs() > dy.abs() {
-                    let cols = ((m.w - m.x - 40.) / step).max(1.) as usize;
+                    let cols = ((m.right - m.x - 40.) / step).max(1.) as usize;
                     d.col = shifted(
                         d.col,
                         if shift { dy } else { dx },
@@ -223,7 +274,7 @@ impl Studio {
                     d.row = shifted(d.row, dy, json.len().saturating_sub(m.json_rows()));
                 }
             } else if matches!(d.output, Output::Messages) {
-                let chars = ((m.w - m.x - 34.) / self.fonts.advance).max(1.) as usize;
+                let chars = ((m.right - m.x - 34.) / self.fonts.advance).max(1.) as usize;
                 let d = self.doc_mut();
                 let lines: usize = d
                     .result_messages(t)
@@ -260,9 +311,20 @@ impl Studio {
         }
     }
 
-    fn insert(&mut self, text: &str) {
+    pub(crate) fn insert(&mut self, text: &str) {
         let t = self.t();
         let m = self.metrics();
+        if self.desk.prompt.is_some() || self.desk.composing {
+            let cols = self.extra_cols();
+            if let Some(e) = self.extra_editor()
+                && !text.contains(['\n', '\r', '\0'])
+                && e.text.len() - e.selection().len() + text.len() <= 8192
+            {
+                e.replace(text, false);
+                e.reveal(1, cols);
+            }
+            return;
+        }
         if let Some(f) = &mut self.form {
             if self.pending.is_some() {
                 return;
@@ -299,6 +361,21 @@ impl Studio {
     }
 
     fn clipboard(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        if self.desk.prompt.is_some() || self.desk.composing {
+            if cmd == Cmd::Paste {
+                self.insert(&ctx.clipboard().read().plain_text);
+            } else if !self.desk.prompt.as_ref().is_some_and(|p| p.focus == 1)
+                && let Some(e) = self.extra_editor()
+                && !e.selected().is_empty()
+            {
+                ctx.clipboard()
+                    .write(ClipboardContent::plain_text(e.selected().into()));
+                if cmd == Cmd::Cut {
+                    self.insert("");
+                }
+            }
+            return;
+        }
         if self.grid_focus && self.form.is_none() && self.doc().json().is_some() {
             if cmd == Cmd::Copy {
                 self.files(Cmd::CopyGrid, ctx);
@@ -345,8 +422,15 @@ impl Studio {
         let key = key.as_str();
         let ctrl = k.ctrl || k.cmd;
         if key == "escape" {
-            if self.menu.is_some() || self.form.is_some() || self.about || self.confirm.is_some() {
+            if self.menu.is_some()
+                || self.desk.prompt.is_some()
+                || self.form.is_some()
+                || self.about
+                || self.confirm.is_some()
+            {
                 self.command(Cmd::Dismiss, ctx);
+            } else if self.desk.composing {
+                self.desk.composing = false;
             } else if self.conn().busy {
                 self.command(Cmd::Stop, ctx);
             } else {
@@ -381,6 +465,31 @@ impl Studio {
             );
             return;
         }
+        if self.desk.prompt.is_some() || self.desk.composing {
+            if key == "enter" {
+                self.tool(
+                    if self.desk.prompt.is_some() {
+                        Work::Accept
+                    } else {
+                        Work::Send
+                    },
+                    ctx,
+                );
+            } else if key == "tab"
+                && let Some(p) = &mut self.desk.prompt
+            {
+                p.focus = (p.focus + 1)
+                    % p.count(self.connections[self.current].doc().chat.agent)
+                        .max(1);
+            } else {
+                let cols = self.extra_cols();
+                if let Some(e) = self.extra_editor() {
+                    e.key(key, ctrl, k.shift, false);
+                    e.reveal(1, cols);
+                }
+            }
+            return;
+        }
         let m = self.metrics();
         if let Some(f) = &mut self.form {
             if self.pending.is_some() {
@@ -401,7 +510,7 @@ impl Studio {
             return;
         }
         if self.grid_focus && self.doc().json().is_some() && !ctrl {
-            let cols = ((m.w - m.x - 40.) / self.fonts.advance).max(1.) as usize;
+            let cols = ((m.right - m.x - 40.) / self.fonts.advance).max(1.) as usize;
             let doc = self.doc_mut();
             let view = doc.json().unwrap();
             let page = m.json_rows();
@@ -456,7 +565,7 @@ impl Studio {
                 j = j.min(g.columns.len().saturating_sub(1));
                 d.selected = Some((i, j));
                 d.row = d.row.min(i).max((i + 1).saturating_sub(m.rows));
-                if j < d.col || j >= d.col + ((m.w - m.x - 53.) / 320.).max(1.) as usize {
+                if j < d.col || j >= d.col + ((m.right - m.x - 53.) / 320.).max(1.) as usize {
                     d.col = j;
                 }
             }
@@ -491,7 +600,37 @@ impl Studio {
         let menu = self.menu.take();
         let t = self.t();
         match cmd {
+            Tool(tool) => self.tool(tool, ctx),
+            Report(report) => self.report(report, ctx),
+            Inspect(i) => self.inspect(i, ctx),
+            Expand(i) => {
+                if self
+                    .conn()
+                    .members
+                    .as_ref()
+                    .is_some_and(|(index, _)| *index == i)
+                {
+                    self.conn_mut().members = None;
+                } else if let Some(obj) = self.conn().objects.get(i) {
+                    self.request(
+                        Request::Members {
+                            schema: obj.schema.clone(),
+                            name: obj.name.clone(),
+                        },
+                        ctx,
+                    );
+                }
+            }
+            Script(action) => {
+                self.desk.action = action;
+                self.menu = Some(Menu::Destination);
+                self.menu_top = 0;
+            }
+            Destination(dest) => self.get_script(dest, ctx),
             Dismiss => {
+                if self.desk.prompt.take().is_some() {
+                    return;
+                }
                 if self.confirm.take().is_none() {
                     if let Some(f) = &mut self.form
                         && f.details
@@ -524,7 +663,9 @@ impl Studio {
                     self.confirmed(cmd, ctx);
                 }
             }
+            #[cfg(not(target_os = "macos"))]
             Minimize => ctx.minimize_window(),
+            #[cfg(not(target_os = "macos"))]
             Maximize => ctx.toggle_maximized_window(),
             OpenMenu(kind) => {
                 if menu != Some(kind) {
@@ -603,6 +744,15 @@ impl Studio {
                 }
             }
             Folder(i) => self.conn_mut().folders[i] = !self.conn().folders[i],
+            Object(i)
+                if self
+                    .conn()
+                    .objects
+                    .get(i)
+                    .is_some_and(|o| !matches!(o.kind.as_str(), "table" | "view" | "proc")) =>
+            {
+                self.inspect(i, ctx)
+            }
             Object(i) => self.open_object(i, ctx),
             Run => self.run(ctx),
             Stop if self.conn().busy => {
@@ -620,10 +770,12 @@ impl Studio {
                     }
                 }
             }
-            SetLanguage(_) | SetTheme(_) => {
+            SetLanguage(_) | SetTheme(_) | PreviewRows(_) | ToggleLimit => {
                 match cmd {
                     SetLanguage(lang) => self.preferences.language = lang,
                     SetTheme(theme) => self.preferences.theme = theme,
+                    PreviewRows(rows) => self.preferences.preview_rows = rows,
+                    ToggleLimit => self.preferences.limit_simple = !self.preferences.limit_simple,
                     _ => unreachable!(),
                 }
                 if !self.checking_ui

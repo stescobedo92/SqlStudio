@@ -21,6 +21,8 @@ fn main() {
     let mut inputs = DefaultHasher::new();
     for file in [
         "Program.cs",
+        "Scripting.cs",
+        "Assistant.cs",
         "Sample.cs",
         "SqlBridge.csproj",
         "packages.lock.json",

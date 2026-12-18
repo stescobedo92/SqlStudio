@@ -1,11 +1,14 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod actions;
+mod catalog;
 mod json_view;
+mod repository;
 mod studio;
 mod ui;
 #[cfg(feature = "visual-test")]
 mod visual;
+mod workbench;
 
 use anyhow::{Result, bail};
 use std::borrow::Cow;
@@ -34,6 +37,10 @@ impl AssetProvider for Icons {
         }
         Ok(Cow::Borrowed(icons!(
             "braces",
+            "branch",
+            "sparkles",
+            "filter",
+            "activity",
             "check",
             "chevron-down",
             "chevron-left",
