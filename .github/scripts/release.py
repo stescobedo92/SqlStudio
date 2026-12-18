@@ -1,5 +1,6 @@
 """Validate the Cargo version and assemble native archives on their target hosts."""
 
+import errno
 import json
 import os
 import platform
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -92,6 +94,18 @@ def build_mac_app(root, binary, arch, value):
     return app
 
 
+def detach_dmg(mount):
+    # The read-only volume can stay busy briefly after ditto finishes.
+    # Never force an eject or hide a persistent detach failure.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        result = subprocess.run(["hdiutil", "detach", mount])
+        if result.returncode != errno.EBUSY:
+            break
+    result.check_returncode()
+
+
 def macos_dmg(root, binary, arch, value, archive):
     app = build_mac_app(root, binary, arch, value)
     source = app.parent
@@ -115,7 +129,7 @@ def macos_dmg(root, binary, arch, value, archive):
             raise SystemExit("The disk image is missing the Applications shortcut")
         subprocess.run(["ditto", mount / app.name, installed], check=True)
     finally:
-        subprocess.run(["hdiutil", "detach", mount], check=True)
+        detach_dmg(mount)
 
     subprocess.run(["codesign", "--verify", "--deep", "--strict", installed], check=True)
     helper = installed / "Contents/Resources/driver/SqlBridge"
