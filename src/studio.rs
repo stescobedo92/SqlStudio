@@ -1,0 +1,541 @@
+use sql_studio::db::{Auth, Bridge, DbObject, Grid, Reply, Request};
+use sql_studio::editor::{DEMO_QUERY, Editor, FIRST_QUERY, batches};
+use std::cell::Cell;
+use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
+
+use crate::{
+    Fonts,
+    ui::{Metrics, Surface},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Menu {
+    File,
+    Edit,
+    View,
+    Query,
+    Connection,
+    Help,
+    Databases,
+    Tabs,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cmd {
+    Nothing,
+    Minimize,
+    Maximize,
+    Exit,
+    Dismiss,
+    Confirm,
+    OpenMenu(Menu),
+    About,
+    Connect,
+    Submit,
+    Auth(Auth),
+    Trust,
+    Field(usize),
+    Disconnect,
+    Refresh,
+    Session(usize),
+    Databases,
+    Database(usize),
+    Folder(usize),
+    Object(usize),
+    New,
+    Open,
+    Save,
+    Close(usize),
+    Tab(usize),
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Editor,
+    Run,
+    Stop,
+    Results,
+    Messages,
+    Set(usize),
+    Cell(usize, usize),
+    CopyGrid,
+    Export,
+    ToggleTree,
+    ToggleOutput,
+    SplitX,
+    SplitY,
+    NextCols,
+    PrevCols,
+}
+
+#[derive(Default)]
+pub struct Form {
+    pub auth: Auth,
+    pub reconnect: bool,
+    pub fields: [Editor; 4],
+    pub focus: usize,
+    pub trust: bool,
+    pub error: String,
+}
+
+impl Form {
+    pub fn fields_count(&self) -> usize {
+        match self.auth {
+            Auth::Sql => 4,
+            Auth::Entra => 3,
+            _ => 2,
+        }
+    }
+    fn request(&mut self) -> Result<Request, &'static str> {
+        let server = self.fields[0].text.trim().to_string();
+        if server.is_empty() {
+            self.focus = 0;
+            return Err("Escribe el nombre del servidor.");
+        }
+        let user = self.fields[2].text.trim().to_string();
+        if self.auth == Auth::Sql && user.is_empty() {
+            self.focus = 2;
+            return Err("Escribe el usuario de SQL Server.");
+        }
+        Ok(Request::Connect {
+            server,
+            auth: self.auth,
+            database: self.fields[1].text.trim().into(),
+            user,
+            password: std::mem::take(&mut self.fields[3]).text,
+            trust: self.trust,
+        })
+    }
+}
+
+pub struct Document {
+    pub name: String,
+    pub editor: Editor,
+    pub dirty: bool,
+    pub result: Reply,
+    pub set: usize,
+    pub messages: bool,
+    pub row: usize,
+    pub col: usize,
+    pub selected: Option<(usize, usize)>,
+    pub status: String,
+}
+
+impl Document {
+    pub fn new(name: String, sql: &str) -> Self {
+        Self {
+            name,
+            editor: Editor::new(sql),
+            dirty: false,
+            result: Reply::default(),
+            set: 0,
+            messages: false,
+            row: 0,
+            col: 0,
+            selected: None,
+            status: "Listo".into(),
+        }
+    }
+    pub fn grid(&self) -> Option<&Grid> {
+        self.result.sets.get(self.set)
+    }
+    pub fn reset_grid(&mut self) {
+        self.row = 0;
+        self.col = 0;
+        self.selected = None;
+    }
+    pub fn result_messages(&self) -> String {
+        let mut lines = self.result.messages.clone();
+        if let Some(msg) = &self.result.error {
+            lines.push(msg.clone());
+        }
+        lines.push(self.status.clone());
+        lines.join("\n")
+    }
+}
+
+pub struct Connection {
+    pub name: String,
+    pub auth: Auth,
+    pub driver: Option<Bridge>,
+    pub database: String,
+    pub databases: Vec<String>,
+    pub objects: Vec<DbObject>,
+    pub groups: [Vec<usize>; 3],
+    pub expanded: bool,
+    pub databases_open: bool,
+    pub folders: [bool; 3],
+    pub tabs: Vec<Document>,
+    pub active: usize,
+    pub busy: bool,
+    pub cancelling: bool,
+}
+impl Connection {
+    fn new(name: String, auth: Auth) -> Self {
+        let demo = auth == Auth::Demo;
+        let doc = if demo {
+            Document::new("Ventas.sql".into(), DEMO_QUERY)
+        } else {
+            Document::new("Consulta1.sql".into(), FIRST_QUERY)
+        };
+        Self {
+            name,
+            auth,
+            driver: None,
+            database: String::new(),
+            databases: vec![],
+            objects: vec![],
+            groups: Default::default(),
+            expanded: true,
+            databases_open: true,
+            folders: [true, true, false],
+            tabs: vec![doc],
+            active: 0,
+            busy: false,
+            cancelling: false,
+        }
+    }
+    pub fn demo(&self) -> bool {
+        self.auth == Auth::Demo
+    }
+    fn set_catalog(&mut self, databases: Vec<String>, objects: Vec<DbObject>) {
+        self.databases = databases;
+        self.groups = Default::default();
+        for (i, item) in objects.iter().enumerate() {
+            let group = match item.kind.as_str() {
+                "table" => 0,
+                "view" => 1,
+                "proc" => 2,
+                _ => continue,
+            };
+            self.groups[group].push(i);
+        }
+        self.objects = objects;
+    }
+    pub fn doc(&self) -> &Document {
+        &self.tabs[self.active]
+    }
+    pub fn doc_mut(&mut self) -> &mut Document {
+        &mut self.tabs[self.active]
+    }
+    pub fn add_tab(&mut self, doc: Document) {
+        self.active = self.tabs.len();
+        self.tabs.push(doc);
+    }
+}
+
+pub struct Studio {
+    pub window: WindowId,
+    pub fonts: Fonts,
+    pub size: Cell<(f32, f32)>,
+    pub connections: Vec<Connection>,
+    pub current: usize,
+    pub pending: Option<Bridge>,
+    pub attempt: u64,
+    pub form: Option<Form>,
+    pub menu: Option<Menu>,
+    pub confirm: Option<Cmd>,
+    pub about: bool,
+    pub hover: Cmd,
+    pub drag: Cmd,
+    pub tree_width: f32,
+    pub split: f32,
+    pub show_tree: bool,
+    pub show_output: bool,
+    pub tree_top: usize,
+    pub menu_top: usize,
+    pub next_tab: usize,
+    pub grid_focus: bool,
+}
+
+pub type Ctx<'a> = ViewContext<'a, Studio>;
+
+impl Studio {
+    pub fn new(fonts: Fonts, ctx: &mut Ctx<'_>) -> Self {
+        let mut s = Self {
+            window: ctx.window_id(),
+            fonts,
+            size: Cell::new((1240., 790.)),
+            connections: vec![Connection::new("Ejemplo local".into(), Auth::Demo)],
+            current: 0,
+            pending: None,
+            attempt: 0,
+            form: None,
+            menu: None,
+            confirm: None,
+            about: false,
+            hover: Cmd::Nothing,
+            drag: Cmd::Nothing,
+            tree_width: 277.,
+            split: 0.45,
+            show_tree: true,
+            show_output: true,
+            tree_top: 0,
+            menu_top: 0,
+            next_tab: 2,
+            grid_focus: false,
+        };
+        s.connect(ctx);
+        #[cfg(feature = "visual-test")]
+        if std::env::args().any(|a| a == "--check-ui") {
+            crate::visual::start(ctx);
+        }
+        s
+    }
+    pub fn conn(&self) -> &Connection {
+        &self.connections[self.current]
+    }
+    pub fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.connections[self.current]
+    }
+    pub fn doc(&self) -> &Document {
+        self.conn().doc()
+    }
+    pub fn doc_mut(&mut self) -> &mut Document {
+        self.conn_mut().doc_mut()
+    }
+    pub fn metrics(&self) -> Metrics {
+        Metrics::new(self)
+    }
+    pub fn needs_confirmation(&self) -> bool {
+        self.connections
+            .iter()
+            .any(|s| s.busy || s.tabs.iter().any(|d| d.dirty))
+    }
+    pub fn error(&mut self, msg: impl Into<String>) {
+        let msg = msg.into();
+        if let Some(f) = self.form.as_mut() {
+            f.error = msg;
+        } else {
+            self.show_output = true;
+            let d = self.doc_mut();
+            d.status = "Error".into();
+            d.result.error = Some(msg);
+            d.messages = true;
+            d.row = 0;
+        }
+    }
+
+    pub fn connect(&mut self, ctx: &mut Ctx<'_>) {
+        if self.pending.is_some() {
+            return;
+        }
+        let (name, auth, request) = match self.form.as_mut() {
+            Some(f) => match f.request() {
+                Ok(req) => (f.fields[0].text.trim().to_owned(), f.auth, req),
+                Err(e) => return self.error(e),
+            },
+            None => ("Ejemplo local".into(), Auth::Demo, Request::demo()),
+        };
+        let reuse = self.form.as_ref().is_none_or(|f| f.reconnect)
+            && self.conn().name == name
+            && self.conn().auth == auth;
+        let previous = self.current;
+        let driver = match Bridge::open() {
+            Ok(d) => d,
+            Err(e) => return self.error(e.to_string()),
+        };
+        let task = driver.send(request);
+        self.pending = Some(driver);
+        self.attempt += 1;
+        let attempt = self.attempt;
+        ctx.spawn(task, move |s, reply, ctx| {
+            if attempt != s.attempt {
+                return;
+            }
+            let Some(bridge) = s.pending.take() else {
+                return;
+            };
+            match reply {
+                Ok(r) if r.connected && r.error.is_none() => {
+                    if reuse {
+                        s.current = previous;
+                    } else {
+                        s.connections.push(Connection::new(name, auth));
+                        s.current = s.connections.len() - 1;
+                    }
+                    s.form = None;
+                    s.grid_focus = false;
+                    s.tree_top = 0;
+                    let session = s.conn_mut();
+                    session.expanded = true;
+                    session.driver = Some(bridge);
+                    session.database = r.database;
+                    session.set_catalog(r.databases, r.objects);
+                    session.doc_mut().status = "Conexión establecida".into();
+                    // Una edición o selección durante el arranque exige una ejecución explícita.
+                    if auth == Auth::Demo
+                        && attempt == 1
+                        && session.active == 0
+                        && !session.doc().dirty
+                        && session.doc().editor.text == DEMO_QUERY
+                        && session.doc().editor.selection().is_empty()
+                    {
+                        s.run(ctx);
+                    }
+                }
+                Ok(r) => s.error(r.error.unwrap_or("No se estableció la conexión".into())),
+                Err(e) => s.error(e.to_string()),
+            }
+            ctx.notify();
+        });
+    }
+
+    pub fn run(&mut self, ctx: &mut Ctx<'_>) {
+        let sql = self.doc().editor.script();
+        if sql.trim().is_empty() {
+            self.doc_mut().status = "No hay SQL para ejecutar".into();
+            return;
+        }
+        let batches = if self.conn().demo() {
+            vec![sql.to_owned()]
+        } else {
+            batches(sql)
+        };
+        if batches.is_empty() {
+            return;
+        }
+        self.show_output = true;
+        self.request(Request::Query { batches }, ctx);
+    }
+
+    pub fn request(&mut self, request: Request, ctx: &mut Ctx<'_>) {
+        self.request_at(self.current, self.conn().active, request, ctx);
+    }
+
+    fn request_at(&mut self, i: usize, tab: usize, request: Request, ctx: &mut Ctx<'_>) {
+        let query = matches!(request, Request::Query { .. });
+        let session = &mut self.connections[i];
+        if session.busy {
+            return;
+        }
+        let Some(driver) = &session.driver else {
+            return self.error("Abre una conexión para continuar.");
+        };
+        let task = driver.send(request);
+        session.busy = true;
+        if query {
+            session.tabs[tab].status = "Ejecutando consulta…".into();
+        }
+        ctx.spawn(task, move |s, result, ctx| {
+            let session = &mut s.connections[i];
+            session.busy = false;
+            session.cancelling = false;
+            let mut reply = result.unwrap_or_else(|e| Reply {
+                error: Some(e.to_string()),
+                ..Default::default()
+            });
+            if !reply.connected {
+                session.driver = None;
+            }
+            let changed = reply.connected && reply.database != session.database;
+            if changed {
+                session.database = reply.database.clone();
+                session.objects.clear();
+                session.groups = Default::default();
+            }
+            if !query && reply.error.is_none() {
+                session.set_catalog(
+                    std::mem::take(&mut reply.databases),
+                    std::mem::take(&mut reply.objects),
+                );
+            }
+            let d = &mut session.tabs[tab];
+            if query || reply.error.is_some() {
+                d.status = if reply.error.is_some() {
+                    "Error en la operación".into()
+                } else if reply.sets.is_empty() {
+                    if reply.affected == 1 {
+                        "Consulta completada · 1 fila afectada".into()
+                    } else {
+                        format!("Consulta completada · {} filas afectadas", reply.affected)
+                    }
+                } else {
+                    "Consulta ejecutada correctamente".into()
+                };
+                d.messages = reply.error.is_some() || reply.sets.is_empty();
+                d.result = reply;
+                d.set = 0;
+                d.reset_grid();
+                if s.current == i && session.active == tab {
+                    s.show_output = true;
+                }
+            }
+            if query && changed && session.driver.is_some() {
+                s.request_at(
+                    i,
+                    tab,
+                    Request::Catalog {
+                        database: String::new(),
+                    },
+                    ctx,
+                );
+            }
+            ctx.notify();
+        });
+    }
+}
+impl Entity for Studio {
+    type Event = ();
+}
+impl View for Studio {
+    fn ui_name() -> &'static str {
+        "SQL Studio"
+    }
+    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+        Surface::new(self.window).finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sql_login_validates_user_and_clears_password_on_submit() {
+        let mut f = Form {
+            auth: Auth::Sql,
+            ..Form::default()
+        };
+        assert!(f.request().is_err());
+        assert_eq!(f.focus, 0);
+        f.fields[0] = Editor::new("  localhost  ");
+        assert!(f.request().is_err());
+        assert_eq!(f.focus, 2);
+        f.fields[2] = Editor::new("usuario");
+        f.fields[3] = Editor::new(" prueba ;= # ");
+        let Ok(Request::Connect {
+            server,
+            user,
+            password,
+            trust,
+            ..
+        }) = f.request()
+        else {
+            panic!("Fallo al construir la conexión");
+        };
+        assert_eq!(server, "localhost");
+        assert_eq!(user, "usuario");
+        assert_eq!(password, " prueba ;= # ");
+        assert!(!trust);
+        assert!(f.fields[3].text.is_empty());
+    }
+
+    #[test]
+    fn catalog_keeps_identifiers_quoted_and_groups_by_type() {
+        let mut session = Connection::new("localhost".into(), Auth::Windows);
+        let items = ["view", "table", "proc", "table"].map(|kind| DbObject {
+            schema: "ventas]".into(),
+            name: "Precios ] 2026".into(),
+            kind: kind.into(),
+        });
+        session.set_catalog(vec!["ejemplo".into()], items.into());
+        assert_eq!(session.groups, [vec![1, 3], vec![0], vec![2]]);
+        assert_eq!(
+            session.objects[0].qualified(false),
+            "[ventas]]].[Precios ]] 2026]"
+        );
+    }
+}

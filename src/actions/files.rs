@@ -1,0 +1,159 @@
+use crate::studio::{Cmd, Ctx, Document, Studio};
+use sql_studio::db::Grid;
+use std::path::Path;
+use std::{fs, io::Read};
+use warpui::clipboard::ClipboardContent;
+use warpui::platform::{FilePickerConfiguration, SaveFilePickerConfiguration};
+
+fn table(grid: &Grid, csv: bool) -> String {
+    let mut output = String::new();
+    let mut write_cell = |index: usize, text: &str| {
+        if index > 0 {
+            output.push(if csv { ',' } else { '\t' });
+        }
+        if csv {
+            output.push('"');
+            if text.trim_start().starts_with(['=', '+', '-', '@']) && text.parse::<f64>().is_err() {
+                output.push('\'');
+            }
+            output.push_str(&text.replace('"', "\"\""));
+            output.push('"');
+        } else {
+            output.push_str(&text.replace(['\t', '\r', '\n'], " "));
+        }
+        if index + 1 == grid.columns.len() {
+            output.push_str("\r\n");
+        }
+    };
+    for (i, name) in grid.columns.iter().enumerate() {
+        write_cell(i, name);
+    }
+    for row in &grid.rows {
+        for (i, cell) in row.iter().enumerate() {
+            write_cell(i, cell.as_deref().unwrap_or("NULL"));
+        }
+    }
+    output
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+impl Studio {
+    pub(super) fn files(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        let connection = self.current;
+        let tab = self.conn().active;
+        if cmd == Cmd::Open {
+            ctx.open_file_picker(
+                move |paths, ctx| {
+                    let Some(handle) = ctx.handle().upgrade(ctx) else {
+                        return;
+                    };
+                    handle.update(ctx, |s, ctx| {
+                        let file = match paths {
+                            Ok(paths) => paths.into_iter().next(),
+                            Err(e) => {
+                                s.error(e.to_string());
+                                ctx.notify();
+                                return;
+                            }
+                        };
+                        if let Some(path) = file {
+                            let mut text = String::new();
+                            let read = fs::File::open(&path).and_then(|f| {
+                                f.take(4 * 1024 * 1024 + 1).read_to_string(&mut text)
+                            });
+                            match read {
+                                Ok(bytes) if bytes <= 4 * 1024 * 1024 => {
+                                    let d = Document::new(
+                                        file_name(&path),
+                                        text.trim_start_matches('\u{feff}'),
+                                    );
+                                    s.current = connection;
+                                    s.conn_mut().add_tab(d);
+                                    s.grid_focus = false;
+                                }
+                                Ok(_) => s.error("El archivo supera los 4 MiB."),
+                                Err(e) => s.error(format!("No se pudo leer el archivo UTF-8. {e}")),
+                            }
+                            ctx.notify();
+                        }
+                    });
+                },
+                FilePickerConfiguration::new(),
+            );
+            return;
+        }
+        let doc = self.doc();
+        let contents = if cmd == Cmd::Save {
+            doc.editor.text.clone()
+        } else if doc.messages && cmd == Cmd::CopyGrid {
+            doc.result_messages()
+        } else if let Some(g) = doc.grid() {
+            table(g, cmd == Cmd::Export)
+        } else {
+            return;
+        };
+        if cmd == Cmd::CopyGrid {
+            ctx.clipboard()
+                .write(ClipboardContent::plain_text(contents));
+            self.doc_mut().status = "Copiado al portapapeles".into();
+            return;
+        }
+        let filename = if cmd == Cmd::Save && !doc.name.contains(['\\', '/', ':']) {
+            doc.name.clone()
+        } else if cmd == Cmd::Save {
+            "Consulta.sql".into()
+        } else {
+            "Resultados.csv".into()
+        };
+        ctx.open_save_file_picker(
+            move |path, s, ctx| {
+                let Some(path) = path else {
+                    return;
+                };
+                match fs::write(&path, &contents) {
+                    Ok(()) => {
+                        let Some(d) = s.connections[connection].tabs.get_mut(tab) else {
+                            return;
+                        };
+                        if cmd == Cmd::Save && d.editor.text == contents {
+                            d.name = file_name(&path);
+                            d.dirty = false;
+                        }
+                        d.status = "Archivo guardado".into();
+                    }
+                    Err(e) => s.error(format!("No se pudo guardar. {e}")),
+                }
+                ctx.notify();
+            },
+            SaveFilePickerConfiguration::new().with_default_filename(filename),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_escapes_quotes_and_formulas() {
+        let g = Grid {
+            columns: vec!["A".into(), "B".into()],
+            rows: vec![
+                vec![Some("a,\"b\"".into()), Some("=1+1".into())],
+                vec![None, Some("-32".into())],
+            ],
+            truncated: false,
+        };
+        assert_eq!(
+            table(&g, true),
+            "\"A\",\"B\"\r\n\"a,\"\"b\"\"\",\"'=1+1\"\r\n\"NULL\",\"-32\"\r\n"
+        );
+    }
+}

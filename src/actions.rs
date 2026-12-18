@@ -1,0 +1,564 @@
+mod files;
+use crate::{studio::*, ui};
+use sql_studio::db::Request;
+use std::fmt;
+use warpui::{
+    TypedActionView, clipboard::ClipboardContent, keymap::Keystroke, platform::TerminationMode,
+};
+
+pub enum Input {
+    Hover(Cmd),
+    Press(Cmd, f32, f32, bool, u32),
+    Drag(f32, f32),
+    Release,
+    Scroll(f32, f32, f32, f32, bool),
+    Key(Keystroke),
+    Text(String),
+}
+
+// Las acciones se pueden registrar en trazas de WarpUI. No incluir texto escrito.
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StudioInput")
+    }
+}
+
+impl TypedActionView for Studio {
+    type Action = Input;
+    fn handle_action(&mut self, input: &Input, ctx: &mut Ctx<'_>) {
+        match input {
+            Input::Hover(cmd) => self.hover = *cmd,
+            Input::Release => {
+                if self.drag == Cmd::Nothing {
+                    return;
+                }
+                self.drag = Cmd::Nothing;
+            }
+            Input::Press(cmd, x, y, shift, count) => {
+                self.drag = Cmd::Nothing;
+                match *cmd {
+                    Cmd::Editor | Cmd::Field(_) | Cmd::SplitX | Cmd::SplitY => {
+                        self.drag = *cmd;
+                        self.point(*x, *y, *shift, *count);
+                    }
+                    _ => self.command(*cmd, ctx),
+                }
+            }
+            Input::Drag(x, y) => self.point(*x, *y, true, 1),
+            Input::Scroll(x, y, dx, dy, shift) => self.scroll(*x, *y, *dx, *dy, *shift),
+            Input::Key(k) => self.key(k, ctx),
+            Input::Text(text) => {
+                if self.confirm.is_none() && !self.about && self.menu.is_none() && !self.grid_focus
+                {
+                    let chars: String = text.chars().filter(|c| !c.is_control()).collect();
+                    if !chars.is_empty() {
+                        self.insert(&chars);
+                    }
+                }
+            }
+        }
+        ctx.notify();
+    }
+}
+
+fn shifted(index: usize, delta: f32, max: usize) -> usize {
+    let step = if delta > 0. {
+        -3
+    } else if delta < 0. {
+        3
+    } else {
+        0
+    };
+    index.saturating_add_signed(step).min(max)
+}
+
+impl Studio {
+    fn point(&mut self, x: f32, y: f32, shift: bool, count: u32) {
+        let m = self.metrics();
+        let step = self.fonts.advance;
+        match self.drag {
+            Cmd::SplitX => self.tree_width = x.clamp(190., (m.w - 460.).max(190.)),
+            Cmd::SplitY => {
+                self.split = ((y - ui::EDIT_Y) / (m.end - ui::EDIT_Y).max(1.)).clamp(0.1, 0.9)
+            }
+            Cmd::Editor => {
+                self.grid_focus = false;
+                let ed = &mut self.doc_mut().editor;
+                let top = ed
+                    .top
+                    .min((ed.text.matches('\n').count() + 1).saturating_sub(m.lines));
+                let row = top + ((y - ui::EDIT_Y) / ui::LINE) as usize;
+                let col = ed.left + ((x - m.text_x) / step).round() as usize;
+                ed.click(row, col, shift);
+                if count == 2 {
+                    ed.word();
+                }
+                ed.reveal(m.lines, m.cols);
+            }
+            Cmd::Field(idx) => {
+                if let Some(f) = &mut self.form {
+                    f.focus = idx;
+                    let field = &mut f.fields[idx];
+                    let padding = if m.form_h < 443. { 165. } else { 33. };
+                    let col = field.left + ((x - m.form_x - padding) / step).round() as usize;
+                    field.click(0, col, shift);
+                    if count == 2 {
+                        field.word();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool) {
+        if self.form.is_some() || self.about || self.confirm.is_some() {
+            return;
+        }
+        let m = self.metrics();
+        if let Some(menu) = self.menu {
+            let count = ui::items(self, menu).len();
+            let y = match menu {
+                Menu::Databases => 76.,
+                Menu::Tabs => ui::TOP + 34.,
+                _ => 36.,
+            };
+            let page = ((m.h - y - 14.) / 30.).max(1.) as usize;
+            self.menu_top = shifted(self.menu_top, dy, count.saturating_sub(page));
+        } else if x < m.x {
+            self.tree_top = shifted(
+                self.tree_top,
+                dy,
+                ui::tree_len(self).saturating_sub(m.tree_rows),
+            );
+        } else if y >= m.split {
+            let d = self.doc_mut();
+            if d.messages {
+                let chars = ((m.w - m.x - 34.) / self.fonts.advance).max(1.) as usize;
+                let d = self.doc_mut();
+                let lines: usize = d
+                    .result_messages()
+                    .lines()
+                    .map(|s| s.chars().count().div_ceil(chars).max(1))
+                    .sum();
+                d.row = shifted(d.row, dy, lines.saturating_sub(m.rows));
+            } else if let Some(g) = d.grid() {
+                if shift || dx.abs() > dy.abs() {
+                    d.col = shifted(
+                        d.col,
+                        if shift { dy } else { dx },
+                        g.columns.len().saturating_sub(1),
+                    );
+                } else {
+                    d.row = shifted(d.row, dy, g.rows.len().saturating_sub(m.rows));
+                }
+            }
+        } else {
+            let ed = &mut self.doc_mut().editor;
+            if shift || dx.abs() > dy.abs() {
+                let max = ed
+                    .text
+                    .lines()
+                    .map(|l| l.chars().count())
+                    .max()
+                    .unwrap_or(0)
+                    .saturating_sub(m.cols);
+                ed.left = shifted(ed.left, if shift { dy } else { dx }, max);
+            } else {
+                let total = ed.text.matches('\n').count() + 1;
+                ed.top = shifted(ed.top, dy, total.saturating_sub(m.lines));
+            }
+        }
+    }
+
+    fn insert(&mut self, text: &str) {
+        let m = self.metrics();
+        if let Some(f) = &mut self.form {
+            if self.pending.is_some() {
+                return;
+            }
+            let e = &mut f.fields[f.focus];
+            if text.contains(['\n', '\r', '\0'])
+                || text.len() + e.text.len() - e.selection().len() > 4096
+            {
+                f.error = "El campo debe caber en una línea de hasta 4096 bytes.".into();
+                return;
+            }
+            e.replace(text, false);
+            e.reveal(1, m.field_chars);
+        } else {
+            let doc = self.doc_mut();
+            let clean = text.replace("\r\n", "\n").replace('\r', "\n");
+            if doc.editor.text.len() - doc.editor.selection().len() + clean.len() > 4 * 1024 * 1024
+            {
+                self.error("El editor admite hasta 4 MiB por archivo.");
+                return;
+            }
+            doc.editor.replace(&clean, true);
+            doc.editor.reveal(m.lines, m.cols);
+            doc.dirty = true;
+            self.grid_focus = false;
+        }
+    }
+
+    fn clipboard(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        if cmd == Cmd::Paste {
+            let text = ctx.clipboard().read().plain_text;
+            if !text.is_empty() {
+                self.insert(&text);
+            }
+            return;
+        }
+        if self.grid_focus && self.form.is_none() {
+            let d = self.doc();
+            if let (Some(grid), Some((i, j))) = (d.grid(), d.selected)
+                && let Some(cell) = grid.rows.get(i).and_then(|r| r.get(j))
+            {
+                ctx.clipboard().write(ClipboardContent::plain_text(
+                    cell.as_deref().unwrap_or("NULL").into(),
+                ));
+            }
+            return;
+        }
+        let editor = if let Some(f) = &self.form {
+            if f.focus == 3 {
+                return;
+            }
+            &f.fields[f.focus]
+        } else {
+            &self.doc().editor
+        };
+        if !editor.selected().is_empty() {
+            ctx.clipboard()
+                .write(ClipboardContent::plain_text(editor.selected().into()));
+            if cmd == Cmd::Cut {
+                self.insert("");
+            }
+        }
+    }
+
+    fn key(&mut self, k: &Keystroke, ctx: &mut Ctx<'_>) {
+        let key = k.key.to_ascii_lowercase();
+        let key = key.as_str();
+        let ctrl = k.ctrl || k.cmd;
+        if key == "escape" {
+            if self.menu.is_some() || self.form.is_some() || self.about || self.confirm.is_some() {
+                self.command(Cmd::Dismiss, ctx);
+            } else if self.conn().busy {
+                self.command(Cmd::Stop, ctx);
+            } else {
+                self.grid_focus = false;
+            }
+            return;
+        }
+        if self.confirm.is_some() || self.about {
+            return;
+        }
+        if self.menu.is_some() {
+            self.menu = None;
+        }
+        if ctrl && matches!(key, "c" | "v" | "x") {
+            self.clipboard(
+                match key {
+                    "c" => Cmd::Copy,
+                    "x" => Cmd::Cut,
+                    _ => Cmd::Paste,
+                },
+                ctx,
+            );
+            return;
+        }
+        let m = self.metrics();
+        if let Some(f) = &mut self.form {
+            if self.pending.is_some() {
+                return;
+            }
+            match key {
+                "tab" => {
+                    let n = f.fields_count();
+                    f.focus = (f.focus + if k.shift { n - 1 } else { 1 }) % n;
+                }
+                "enter" => self.connect(ctx),
+                _ => {
+                    let e = &mut f.fields[f.focus];
+                    e.key(key, ctrl, k.shift, false);
+                    e.reveal(1, m.field_chars);
+                }
+            }
+            return;
+        }
+        let cmd = match (ctrl, key) {
+            (true, "n") => Cmd::New,
+            (true, "o") => Cmd::Open,
+            (true, "s") => Cmd::Save,
+            (true, "w") => Cmd::Close(self.conn().active),
+            (true, "r") => Cmd::ToggleOutput,
+            (true, "enter") | (_, "f5") => Cmd::Run,
+            (_, "f8") => Cmd::ToggleTree,
+            (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
+            _ => Cmd::Nothing,
+        };
+        if cmd != Cmd::Nothing {
+            self.command(cmd, ctx);
+            return;
+        }
+        if self.grid_focus
+            && matches!(
+                key,
+                "up" | "down" | "left" | "right" | "pageup" | "pagedown"
+            )
+        {
+            let d = self.doc_mut();
+            if let Some(g) = d.grid() {
+                let (mut i, mut j) = d.selected.unwrap_or((0, 0));
+                match key {
+                    "up" => i = i.saturating_sub(1),
+                    "down" => i += 1,
+                    "left" => j = j.saturating_sub(1),
+                    "right" => j += 1,
+                    "pageup" => i = i.saturating_sub(m.rows),
+                    "pagedown" => i += m.rows,
+                    _ => {}
+                }
+                i = i.min(g.rows.len().saturating_sub(1));
+                j = j.min(g.columns.len().saturating_sub(1));
+                d.selected = Some((i, j));
+                d.row = d.row.min(i).max((i + 1).saturating_sub(m.rows));
+                if j < d.col || j >= d.col + ((m.w - m.x - 53.) / 320.).max(1.) as usize {
+                    d.col = j;
+                }
+            }
+            return;
+        }
+        self.grid_focus = false;
+        let d = self.doc_mut();
+        if matches!(key, "pageup" | "pagedown") {
+            let (line, col) = d.editor.location();
+            d.editor.click(
+                if key == "pageup" {
+                    line.saturating_sub(m.lines)
+                } else {
+                    line + m.lines
+                },
+                col,
+                k.shift,
+            );
+        } else {
+            d.editor.key(key, ctrl, k.shift, true);
+            if matches!(key, "backspace" | "delete" | "enter" | "tab")
+                || ctrl && matches!(key, "z" | "y")
+            {
+                d.dirty = true;
+            }
+        }
+        d.editor.reveal(m.lines, m.cols);
+    }
+
+    fn command(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        use Cmd::*;
+        let menu = self.menu.take();
+        match cmd {
+            Dismiss => {
+                if self.confirm.take().is_none() {
+                    if self.form.take().is_some() {
+                        self.pending = None;
+                    }
+                    self.about = false;
+                }
+            }
+            Confirm => {
+                if let Some(c) = self.confirm.take() {
+                    self.confirmed(c, ctx);
+                }
+            }
+            Exit | Disconnect | Close(_) => {
+                let ask = match cmd {
+                    Exit => self.needs_confirmation(),
+                    Disconnect => self.conn().driver.is_some(),
+                    Close(i) => self.conn().tabs.get(i).is_some_and(|d| d.dirty),
+                    _ => false,
+                };
+                if ask {
+                    self.confirm = Some(cmd);
+                } else {
+                    self.confirmed(cmd, ctx);
+                }
+            }
+            Minimize => ctx.minimize_window(),
+            Maximize => ctx.toggle_maximized_window(),
+            OpenMenu(kind) => {
+                if menu != Some(kind) {
+                    self.menu = Some(kind);
+                    self.menu_top = 0;
+                }
+            }
+            About => self.about = true,
+            Connect if self.pending.is_none() => {
+                self.grid_focus = false;
+                self.form = Some(Form::default());
+            }
+            Submit => self.connect(ctx),
+            Auth(a) if self.pending.is_none() => {
+                if let Some(f) = &mut self.form {
+                    f.auth = a;
+                    f.focus = 0;
+                    f.error.clear();
+                    f.trust = false;
+                    f.fields[3] = Default::default();
+                }
+            }
+            Trust if self.pending.is_none() => {
+                if let Some(f) = &mut self.form {
+                    f.trust = !f.trust;
+                }
+            }
+            New => {
+                let name = format!("Consulta{}.sql", self.next_tab);
+                self.next_tab += 1;
+                self.conn_mut().add_tab(Document::new(name, ""));
+                self.grid_focus = false;
+            }
+            Tab(i) if i < self.conn().tabs.len() => {
+                self.conn_mut().active = i;
+                self.grid_focus = false;
+            }
+            Session(i) if i < self.connections.len() => {
+                self.connections[i].expanded = i != self.current || !self.connections[i].expanded;
+                self.current = i;
+                self.grid_focus = false;
+                let c = self.conn();
+                if c.driver.is_none() && !c.busy && self.pending.is_none() {
+                    if c.demo() {
+                        self.connect(ctx);
+                    } else {
+                        let mut f = Form {
+                            auth: c.auth,
+                            reconnect: true,
+                            ..Default::default()
+                        };
+                        f.fields[0] = sql_studio::editor::Editor::new(&c.name);
+                        f.fields[1] = sql_studio::editor::Editor::new(&c.database);
+                        self.form = Some(f);
+                    }
+                }
+            }
+            Refresh => self.request(
+                Request::Catalog {
+                    database: String::new(),
+                },
+                ctx,
+            ),
+            Databases => self.conn_mut().databases_open = !self.conn().databases_open,
+            Database(i) => {
+                if let Some(name) = self.conn().databases.get(i).cloned() {
+                    self.request(Request::Catalog { database: name }, ctx);
+                }
+            }
+            Folder(i) => self.conn_mut().folders[i] = !self.conn().folders[i],
+            Object(i) => {
+                if let Some(obj) = self.conn().objects.get(i) {
+                    let demo = self.conn().demo();
+                    let name = obj.qualified(demo);
+                    let sql = if obj.kind == "proc" {
+                        format!("-- Revisar los parámetros antes de ejecutar\nEXEC {name};")
+                    } else if demo {
+                        format!("SELECT *\nFROM {name}\nLIMIT 100;")
+                    } else {
+                        format!("SELECT TOP (100) *\nFROM {name};")
+                    };
+                    let tab = Document::new(format!("{}.sql", obj.name), &sql);
+                    self.conn_mut().add_tab(tab);
+                    self.grid_focus = false;
+                }
+            }
+            Run => self.run(ctx),
+            Stop if self.conn().busy => {
+                let session = self.conn_mut();
+                if session.cancelling {
+                    session.driver = None;
+                } else if let Some(driver) = &session.driver {
+                    match driver.cancel() {
+                        Ok(()) => {
+                            session.cancelling = true;
+                            session.doc_mut().status = "Cancelando…".into();
+                        }
+                        Err(e) => self.error(e.to_string()),
+                    }
+                }
+            }
+            ToggleTree => self.show_tree = !self.show_tree,
+            ToggleOutput => self.show_output = !self.show_output,
+            Messages | Results | Set(_) => {
+                self.show_output = true;
+                let doc = self.doc_mut();
+                if let Set(i) = cmd
+                    && i < doc.result.sets.len()
+                {
+                    doc.set = i;
+                }
+                doc.messages = cmd == Messages;
+                doc.reset_grid();
+                self.grid_focus = false;
+            }
+            Cell(i, j) => {
+                self.doc_mut().selected = Some((i, j));
+                self.grid_focus = true;
+            }
+            NextCols => {
+                if self
+                    .doc()
+                    .grid()
+                    .is_some_and(|g| self.doc().col + 1 < g.columns.len())
+                {
+                    self.doc_mut().col += 1;
+                }
+            }
+            PrevCols => self.doc_mut().col = self.doc().col.saturating_sub(1),
+            Paste | Cut | Copy => self.clipboard(cmd, ctx),
+            Undo | Redo | SelectAll => {
+                self.key(
+                    &Keystroke {
+                        key: match cmd {
+                            Undo => "z",
+                            Redo => "y",
+                            _ => "a",
+                        }
+                        .into(),
+                        ctrl: true,
+                        ..Default::default()
+                    },
+                    ctx,
+                );
+            }
+            CopyGrid | Export | Open | Save => self.files(cmd, ctx),
+            _ => {}
+        }
+    }
+
+    fn confirmed(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        match cmd {
+            Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
+            Cmd::Disconnect => {
+                let connection = self.conn_mut();
+                connection.driver = None;
+                connection.databases.clear();
+                connection.objects.clear();
+                connection.groups = Default::default();
+                connection.expanded = false;
+                connection.doc_mut().status = "Desconectado".into();
+            }
+            Cmd::Close(i) if !self.conn().busy && i < self.conn().tabs.len() => {
+                let c = self.conn_mut();
+                c.tabs.remove(i);
+                if c.tabs.is_empty() {
+                    c.tabs.push(Document::new("Consulta.sql".into(), ""));
+                }
+                if i < c.active || c.active == c.tabs.len() {
+                    c.active = c.active.saturating_sub(1);
+                }
+                self.grid_focus = false;
+            }
+            _ => {}
+        }
+    }
+}
