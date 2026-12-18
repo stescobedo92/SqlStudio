@@ -131,6 +131,20 @@ For local inference or separate API billing, choose one of the following options
 | OpenAI · API | In **Settings**, enter a session key or set `OPENAI_API_KEY` before launching SQL Studio. Select a model that supports Chat Completions. |
 | Claude · API | In **Settings**, enter a session key or set `ANTHROPIC_API_KEY` before launching SQL Studio. Select a model that supports the Messages API. |
 
+### Resume a conversation
+
+Open **AI Chat → History** and select a conversation for the current connection and database. The newest chats appear first, with the opening question, provider, mode and local time. A conversation that is still open takes you to its tab. Otherwise it opens in the current tab. Use **+** to start a new conversation or **×** on a history row to delete it after confirmation.
+
+SQL Studio saves completed questions and replies locally starting with v0.5.0. It keeps up to 50 conversations and 8 MiB of text in total, with up to 100 exchanges and 1 MiB per conversation. Older entries expire first. The archive is encrypted with XChaCha20-Poly1305 using a random key in the operating system's credential store. If storage is unavailable, **History** warns you that changes are in memory. Reopen it to retry before quitting.
+
+The archive excludes separate SQL attachments, result grids, approvals, account credentials and API settings. Questions and answers can still contain sensitive text or values. Loading a chat never submits a prompt or runs SQL. When you send the next message, the selected provider receives up to five recent exchanges within the message size limit.
+
+![Chat history for the current database](docs/history.png)
+
+### Follow a response
+
+Expand **Activity** to see the stages reported during the request. The footer shows the current stage and elapsed time. **Thinking** appears when a client reports that phase. Internal reasoning stays private. Claude Code, Ollama and the API providers can display public text as it arrives. ChatGPT through Codex reports activity and completed message items. SQL actions become available after a complete reply. **Stop** discards the partial reply and restores your question if the input is empty.
+
 ### Run a query from a reply
 
 Choose **Agent** for a database task or **Ask** for an explanation. Each conversation belongs to its query tab. **Send** includes the prompt, recent chat history and SQL dialect. Select **Attach current tab** to include the editor text once, or select part of the SQL to share only that selection. Switching providers starts a fresh conversation.

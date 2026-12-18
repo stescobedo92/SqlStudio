@@ -674,9 +674,11 @@ impl Studio {
         Metrics::new(self)
     }
     pub fn needs_confirmation(&self) -> bool {
-        self.connections
-            .iter()
-            .any(|s| s.busy || s.tabs.iter().any(|d| d.dirty))
+        self.desk.history.dirty
+            || self
+                .connections
+                .iter()
+                .any(|s| s.busy || s.tabs.iter().any(|d| d.dirty || d.chat.active()))
     }
     pub fn error(&mut self, msg: impl Into<String>) {
         let msg = msg.into();

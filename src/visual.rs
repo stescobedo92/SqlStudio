@@ -137,7 +137,112 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 press(s, ctx, Cmd::SetLanguage(Language::Es));
             }
         }
+        "history" => {
+            use sql_studio::history::{Change, new_id};
+            let scope = s.chat_scope();
+            let current = s.doc_mut().chat.snapshot(scope);
+            for (minutes, title, provider) in [
+                (75, "Show daily revenue by category", "claude-code"),
+                (33, "Explain the Sales view", "codex"),
+                (15, "Find the five best-selling products", "ollama"),
+            ] {
+                let mut saved = current.clone();
+                saved.id = new_id();
+                saved.updated -= minutes * 60_000;
+                saved.turns[0].question = title.into();
+                saved.ask_only = minutes == 33;
+                saved.provider = provider.into();
+                s.record_change(Change::Save(saved), ctx);
+            }
+            s.record_change(Change::Save(current), ctx);
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+            press(s, ctx, Cmd::Tool(Tool::History));
+            ensure!(s.desk.history.open && s.sessions().count() == 4);
+        }
+        "history-es" => {
+            s.desk.width = 308.;
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+        }
+        "history-restored" => {
+            let id = s.sessions().next().unwrap().id;
+            press(s, ctx, Cmd::Tool(Tool::Clear));
+            ensure!(s.doc().chat.turns.is_empty() && !s.desk.history.open);
+            press(s, ctx, Cmd::Tool(Tool::History));
+            press(s, ctx, Cmd::Tool(Tool::LoadChat(id)));
+            let chat = &s.doc().chat;
+            ensure!(
+                chat.turns.len() == 1
+                    && chat.turns[0].id != 401
+                    && chat.execution.is_none()
+                    && !chat.context
+                    && !chat.active()
+                    && !s.desk.history.open
+            );
+            ensure!(
+                !s.conn().busy && s.confirm.is_none() && s.doc().grid().unwrap().rows.len() == 1
+            );
+        }
+        "history-delete" => {
+            let id = s.sessions().nth(1).unwrap().id;
+            press(s, ctx, Cmd::Tool(Tool::History));
+            press(s, ctx, Cmd::Tool(Tool::Forget(id)));
+            ensure!(s.confirm.is_some());
+        }
+        "chat-thinking" => {
+            use crate::workbench::Live;
+            press(s, ctx, Cmd::Confirm);
+            ensure!(s.sessions().count() == 3);
+            press(s, ctx, Cmd::Tool(Tool::History));
+            press(s, ctx, Cmd::Tool(Tool::Clear));
+            s.desk.width = 400.;
+            let mut live = Live::new(
+                sql_studio::db::ChatMessage {
+                    role: "user".into(),
+                    content: "¿Cuántas ventas hay en total?".into(),
+                },
+                false,
+            );
+            live.started -= Duration::from_secs(6);
+            s.doc_mut().chat.agent = 1;
+            s.desk.accounts[1].state = crate::workbench::AccountState::Ready;
+            live.advance(
+                [
+                    "checking",
+                    "starting",
+                    "connected",
+                    "processing",
+                    "thinking",
+                ]
+                .into_iter()
+                .map(|phase| sql_studio::db::Activity {
+                    phase: phase.into(),
+                    text: None,
+                })
+                .collect(),
+            );
+            s.doc_mut().chat.live = Some(live);
+        }
+        "chat-live" => {
+            let chat = &mut s.doc_mut().chat;
+            let live = chat.live.as_mut().unwrap();
+            live.advance(vec![sql_studio::db::Activity { phase:"writing".into(),
+                text:Some("### Total de ventas\n\nPara contar **todas las ventas**, usa esta consulta.\n\n```sql\nSELECT COUNT(*) AS total\nFROM Sales;\n```".into()) }]);
+            chat.layout.clear_live();
+            ensure!(s.doc().chat.turns.is_empty() && !s.conn().busy && s.confirm.is_none());
+        }
         "chat-locked" => {
+            press(s, ctx, Cmd::Tool(Tool::Steps));
+            ensure!(s.doc().chat.live.as_ref().unwrap().show_steps());
+            press(s, ctx, Cmd::Tool(Tool::Cancel));
+            ensure!(
+                !s.doc().chat.active()
+                    && s.doc().chat.input.text == "¿Cuántas ventas hay en total?"
+            );
+            let id = s.sessions().next().unwrap().id;
+            press(s, ctx, Cmd::Tool(Tool::LoadChat(id)));
+            let restored = s.doc().chat.turns[0].id;
             press(s, ctx, Cmd::SetLanguage(Language::En));
             press(s, ctx, Cmd::SetTheme(Theme::Light));
             s.desk.width = 348.;
@@ -147,7 +252,7 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 s,
                 ctx,
                 Cmd::Tool(Tool::RunBlock(crate::chat::BlockId {
-                    turn: 401,
+                    turn: restored,
                     index: 2,
                 })),
             );
@@ -375,6 +480,12 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "chat-run",
                 "chat-result",
                 "chat-result-es",
+                "history",
+                "history-es",
+                "history-restored",
+                "history-delete",
+                "chat-thinking",
+                "chat-live",
                 "chat-locked",
                 "git-panel",
                 "object-menu",

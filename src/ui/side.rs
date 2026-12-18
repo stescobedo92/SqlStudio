@@ -76,7 +76,16 @@ impl Canvas<'_> {
             17.,
         );
         self.text(
-            r(x + 39., TOP + 8., w - 122., 21.),
+            r(
+                x + 39.,
+                TOP + 8.,
+                if panel == Panel::Git {
+                    w - 122.
+                } else {
+                    w - 216.
+                },
+                21.,
+            ),
             if panel == Panel::Git {
                 t("Git repository", "Repositorio Git")
             } else {
@@ -543,6 +552,130 @@ impl Canvas<'_> {
         }
     }
 
+    fn history_panel(&mut self, s: &Studio, x: f32, w: f32) {
+        let t = s.t();
+        let m = self.m;
+        let history = &s.desk.history;
+        let busy = s.doc().chat.active();
+        let entries: Vec<_> = s.sessions().collect();
+        let count = m.history_rows();
+        let start = history.top.min(entries.len().saturating_sub(count));
+        self.tool(
+            r(x - 6., TOP + 42., 158., 29.),
+            "chevron-left.svg",
+            t("Back to chat", "Volver al chat"),
+            Cmd::Tool(Tool::History),
+            BLUE,
+        );
+        self.text(
+            r(x, TOP + 79., w, 24.),
+            t("Previous sessions", "Sesiones anteriores"),
+            INK,
+            17.,
+            true,
+        );
+        self.icon(x, TOP + 110., "database.svg", DIM, 14.);
+        let db = if s.conn().database.is_empty() {
+            t("No database", "Sin base de datos")
+        } else {
+            &s.conn().database
+        };
+        self.text(r(x + 21., TOP + 107., w - 21., 20.), db, DIM, 13., false);
+        let top = TOP + 135.;
+        self.rect(r(x, top - 3., w, 1.), EDGE);
+        if entries.is_empty() {
+            let empty = if history.busy {
+                t("Loading chats…", "Cargando chats…")
+            } else {
+                t(
+                    "No saved chats for this database.",
+                    "No hay chats guardados en esta base.",
+                )
+            };
+            self.text(r(x, top + 16., w, 21.), empty, DIM, 13., false);
+        }
+        for (i, saved) in entries.iter().skip(start).take(count).enumerate() {
+            let y = top + i as f32 * 62.;
+            let selected = s.doc().chat.session.is_some_and(|(id, _)| id == saved.id);
+            let cmd = Cmd::Tool(Tool::LoadChat(saved.id));
+            let row = r(x - 3., y, w + 4., 58.);
+            if selected || self.hot(cmd) {
+                self.round(row, if selected { PALE } else { FAINT }, 5.);
+            }
+            if selected {
+                self.round(r(row.x, y + 7., 3., 44.), BLUE, 1.5);
+            }
+            let provider = crate::workbench::provider_name(&saved.provider);
+            let mode = if saved.ask_only {
+                t("Ask", "Preguntar")
+            } else {
+                t("Agent", "Agente")
+            };
+            let stamp = chrono::DateTime::from_timestamp_millis(saved.updated)
+                .map(|date| {
+                    date.with_timezone(&chrono::Local)
+                        .format(t("%b %d, %H:%M", "%d/%m, %H:%M"))
+                        .to_string()
+                })
+                .unwrap_or_default();
+            self.text(
+                r(x + 9., y + 6., w - 46., 22.),
+                saved.title(),
+                if selected { BLUE } else { INK },
+                14.,
+                true,
+            );
+            self.text(
+                r(x + 9., y + 30., w - 41., 20.),
+                format!("{provider} · {mode} · {stamp}"),
+                DIM,
+                12.5,
+                false,
+            );
+            if !busy {
+                self.hit(r(row.x, y, w - 30., 58.), cmd);
+                self.tool(
+                    r(x + w - 30., y + 14., 28., 28.),
+                    "x.svg",
+                    "",
+                    Cmd::Tool(Tool::Forget(saved.id)),
+                    DIM,
+                );
+            }
+        }
+        self.scroller(
+            m.w - 7.,
+            top,
+            count as f32 * 62.,
+            start,
+            count,
+            entries.len(),
+        );
+        let (label, color) = if history.temporary {
+            (
+                t(
+                    "Changes in memory only. Reopen to retry.",
+                    "Solo en memoria. Reabre para reintentar.",
+                ),
+                RED,
+            )
+        } else if busy {
+            (
+                t(
+                    "Finish the current request to switch.",
+                    "Termina la solicitud para cambiar de chat.",
+                ),
+                DIM,
+            )
+        } else if history.busy {
+            (t("Updating history…", "Actualizando historial…"), DIM)
+        } else {
+            (t("Encrypted on this device", "Cifrado en este equipo"), DIM)
+        };
+        self.rect(r(x, m.end - 37., w, 1.), EDGE);
+        self.text(r(x, m.end - 29., w, 21.), label, color, 12.5, false);
+    }
+
     fn chat_panel(&mut self, s: &Studio) {
         let t = s.t();
         let m = self.m;
@@ -550,13 +683,32 @@ impl Canvas<'_> {
         let w = m.w - x - 12.;
         let chat = &s.doc().chat;
         let agent = s.doc().chat.agent;
+        let history = r(m.w - 172., TOP + 3., 101., 28.);
+        if s.desk.history.open {
+            self.round(history, PALE, 4.);
+        }
+        self.tool(
+            history,
+            "clock.svg",
+            t("History", "Historial"),
+            Cmd::Tool(Tool::History),
+            if s.desk.history.temporary { RED } else { BLUE },
+        );
         self.tool(
             r(m.w - 67., TOP + 3., 28., 28.),
             "plus.svg",
             "",
-            Cmd::Tool(Tool::Clear),
-            DIM,
+            if chat.active() {
+                Cmd::Nothing
+            } else {
+                Cmd::Tool(Tool::Clear)
+            },
+            if chat.active() { GRAY } else { DIM },
         );
+        if s.desk.history.open {
+            self.history_panel(s, x, w);
+            return;
+        }
         let pick = r(x, TOP + 48., w - 94., 34.);
         self.round(pick, INPUT_BORDER, 5.);
         self.round(r(x + 1., pick.y + 1., pick.w - 2., 32.), SURFACE, 4.);
@@ -572,7 +724,9 @@ impl Canvas<'_> {
             true,
         );
         self.icon(x + pick.w - 25., pick.y + 9., "chevron-down.svg", DIM, 15.);
-        self.hit(pick, Cmd::OpenMenu(Menu::Agent));
+        if !chat.active() {
+            self.hit(pick, Cmd::OpenMenu(Menu::Agent));
+        }
         if let Some(account) = s.desk.accounts.get(agent)
             && account.state != AccountState::Ready
         {
@@ -625,13 +779,30 @@ impl Canvas<'_> {
                     false,
                 );
             }
-        } else if chat.pending.is_some() {
-            self.label(
-                x,
-                y + 4.,
-                w,
-                t("Waiting for the model…", "Esperando al modelo…"),
+        } else if let Some(live) = &chat.live {
+            let elapsed = live.started.elapsed();
+            let step = (elapsed.as_millis() / 240) % 3;
+            for i in 0..3 {
+                self.round(
+                    r(x + 3. + i as f32 * 7., y + 12., 5., 5.),
+                    if i == step { BLUE } else { INPUT_BORDER },
+                    2.5,
+                );
+            }
+            self.text(
+                r(x + 30., y + 4., w - 86., 21.),
+                live.label(t),
                 BLUE,
+                13.5,
+                true,
+            );
+            let secs = elapsed.as_secs();
+            self.text(
+                r(x + w - 47., y + 4., 47., 21.),
+                format!("{:02}:{:02}", secs / 60, secs % 60),
+                DIM,
+                13.,
+                false,
             );
         } else if chat.running() {
             self.label(x, y + 4., w, t("Running SQL…", "Ejecutando SQL…"), BLUE);
@@ -687,7 +858,7 @@ impl Canvas<'_> {
             false,
             t("Ask a question…", "Escribe una pregunta…"),
         );
-        let pending = chat.pending.is_some() || chat.running();
+        let pending = chat.active();
         self.tool(
             r(x + w - 106., y + 104., 106., 31.),
             if pending { "square.svg" } else { "play.svg" },

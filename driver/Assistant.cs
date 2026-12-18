@@ -23,10 +23,10 @@ static class Assistant
         result. Ask for a further step only if required. Never invent rows, totals or successful execution.
         """ : "\nYou are in Ask mode. Explain the answer and offer read-only SQL when useful.");
 
-    public static Task<string> Ask(Request r, CancellationToken token) =>
-        Send(r, new HttpClientHandler { AllowAutoRedirect = false, UseProxy = r.Provider != "ollama" }, token);
+    public static Task<string> Ask(Request r, ChatStream stream, CancellationToken token) =>
+        Send(r, new HttpClientHandler { AllowAutoRedirect = false, UseProxy = r.Provider != "ollama" }, stream, token);
 
-    static async Task<string> Send(Request r, HttpMessageHandler handler, CancellationToken token)
+    static async Task<string> Send(Request r, HttpMessageHandler handler, ChatStream stream, CancellationToken token)
     {
         using var client = new HttpClient(handler) {
             Timeout = TimeSpan.FromSeconds(120), MaxResponseContentBufferSize = 2 * 1024 * 1024
@@ -61,7 +61,7 @@ static class Assistant
         }
         if (!claude) messages.Insert(0, new("system", Instructions(r.Agent)));
         var body = new Dictionary<string, object> {
-            ["messages"] = messages, ["model"] = r.Model, ["stream"] = false
+            ["messages"] = messages, ["model"] = r.Model, ["stream"] = true
         };
         if (claude)
         {
@@ -69,17 +69,27 @@ static class Assistant
             body["max_tokens"] = 4096;
         }
         else if (!local) body["store"] = false;
-        using var response = await client.PostAsJsonAsync(endpoint, body, token);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(120));
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = JsonContent.Create(body) };
+        stream.Phase("sending");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"{r.Provider} · HTTP {(int)response.StatusCode}. " +
                 T("Check the model, key and quota.", "Revisa el modelo, la clave y la cuota."));
-        var result = await response.Content.ReadFromJsonAsync<JsonElement>(token);
-        var answer = claude
-            ? string.Join("\n", result.GetProperty("content").EnumerateArray()
-                .Where(c => c.GetProperty("type").GetString() == "text").Select(c => c.GetProperty("text").GetString()))
-            : result.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+        stream.Phase("processing");
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(deadline.Token));
+        try
+        {
+            await stream.ReadEvents(reader, claude, deadline.Token);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or InvalidDataException)
+        {
+            throw new InvalidDataException(T("Invalid response stream.", "Respuesta de transmisión inválida."));
+        }
+        var answer = stream.Answer;
         if (string.IsNullOrWhiteSpace(answer) || answer.Length > 128_000)
-            throw new InvalidDataException(T("Empty or oversized answer.", "Respuesta vacía o demasiado grande."));
+            throw new InvalidDataException(T("Incomplete, empty or oversized answer.", "Respuesta incompleta, vacía o demasiado grande."));
         return answer;
     }
 
@@ -87,12 +97,20 @@ static class Assistant
     // runtime. The test handler cannot open a network connection.
     public static async Task CheckProviders()
     {
+        var incomplete = new ChatStream(null);
+        using var reader = new StreamReader(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            """data: {"choices":[{"delta":{"content":"unfinished SQL"}}]}""" + "\n\n")));
+        await incomplete.ReadEvents(reader, false, CancellationToken.None);
+        if (incomplete.Answer != null) throw new InvalidDataException("Incomplete response accepted.");
+
         foreach (string provider in new[] { "openai", "claude", "ollama" })
         {
             var request = new Request("chat", null, null, null, null, null, false, null,
                 Provider: provider, Model: "offline-model", Key: "test-secret",
                 Messages: [new("user", "Explain")], Context: "SELECT 42");
-            if (await Send(request, new Fixture(provider), CancellationToken.None) != "OK")
+            var events = new List<ChatActivity>();
+            if (await Send(request, new Fixture(provider), new ChatStream(events.Add), CancellationToken.None) != "OK" ||
+                string.Concat(events.Select(e => e.Text)) != "OK" || events.Count(e => e.Phase == "writing") != 2)
                 throw new InvalidDataException(provider);
         }
     }
@@ -114,13 +132,27 @@ static class Assistant
                     request.Headers.Authorization?.Parameter == "test-secret" &&
                     !json.RootElement.GetProperty("store").GetBoolean()
             };
-            if (!valid || body.Contains("test-secret") || !body.Contains("SELECT 42") || !body.Contains("Explain"))
+            if (!valid || !json.RootElement.GetProperty("stream").GetBoolean() || body.Contains("test-secret") || !body.Contains("SELECT 42") || !body.Contains("Explain"))
                 throw new InvalidDataException(provider);
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
-                Content = new StringContent(provider == "claude"
-                    ? """{"content":[{"type":"text","text":"OK"}]}"""
-                    : """{"choices":[{"message":{"content":"OK"}}]}""",
-                    System.Text.Encoding.UTF8, "application/json")
+                Content = new StringContent((provider == "claude"
+                    ? """
+                      data: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}
+
+                      data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"O"}}
+
+                      data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"K"}}
+
+                      data: {"type":"message_stop"}
+                      """
+                    : """
+                      data: {"choices":[{"delta":{"content":"O","reasoning_content":"private"}}]}
+
+                      data: {"choices":[{"delta":{"content":"K"}}]}
+
+                      data: [DONE]
+                      """
+                    ) + "\n\n", System.Text.Encoding.UTF8, "text/event-stream")
             };
         }
     }

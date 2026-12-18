@@ -252,6 +252,9 @@ impl Studio {
                     .as_ref()
                     .map_or(0, |r| r.files.len().saturating_sub(m.git_rows()));
                 self.desk.git_top = shifted(self.desk.git_top, dy, max);
+            } else if self.desk.history.open {
+                let max = self.sessions().count().saturating_sub(m.history_rows());
+                self.desk.history.top = shifted(self.desk.history.top.min(max), dy, max);
             } else {
                 let max = ui::chat_lines(self).len().saturating_sub(m.chat_rows());
                 let chat = &mut self.doc_mut().chat;
@@ -867,6 +870,7 @@ impl Studio {
     fn confirmed(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         match cmd {
             Cmd::Tool(Work::RunBlock(id)) => self.run_approved(id, ctx),
+            Cmd::Tool(Work::Forget(id)) => self.delete_session(id, ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::Disconnect => {

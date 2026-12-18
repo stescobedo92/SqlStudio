@@ -1,3 +1,7 @@
+mod progress;
+mod sessions;
+pub use progress::Live;
+
 use crate::{
     catalog::Destination,
     chat::{Block, BlockId, Execution, Turn},
@@ -7,6 +11,7 @@ use crate::{
 use sql_studio::{
     db::{Bridge, ChatMessage, DbObject, Request},
     editor::Editor,
+    history::{Change, Id, Scope},
     preferences::Translate,
 };
 use std::{
@@ -53,6 +58,10 @@ pub enum Tool {
     Compose,
     Send,
     Clear,
+    History,
+    Steps,
+    LoadChat(Id),
+    Forget(Id),
     Mode(bool),
     RunBlock(BlockId),
     InsertBlock(BlockId),
@@ -73,6 +82,12 @@ pub const PROVIDERS: [&str; 5] = [
     "Claude · API",
 ];
 const CLIENTS: [&str; 5] = ["codex", "claude-code", "ollama", "openai", "claude"];
+pub fn provider_name(id: &str) -> &'static str {
+    CLIENTS
+        .iter()
+        .position(|&p| p == id)
+        .map_or("?", |i| PROVIDERS[i])
+}
 const MODELS: [&str; 5] = [
     "auto",
     "auto",
@@ -134,6 +149,7 @@ impl Prompt {
 
 pub struct Desk {
     pub panel: Option<Panel>,
+    pub history: sessions::History,
     pub width: f32,
     pub prompt: Option<Prompt>,
     pub composing: bool,
@@ -154,6 +170,7 @@ impl Default for Desk {
     fn default() -> Self {
         Self {
             panel: None,
+            history: Default::default(),
             width: 348.,
             prompt: None,
             composing: false,
@@ -172,8 +189,15 @@ impl Default for Desk {
     }
 }
 
+fn next_turn_id() -> u64 {
+    static TICKET: AtomicU64 = AtomicU64::new(1);
+    TICKET.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(Default)]
 pub struct Chat {
+    pub session: Option<(Id, Scope)>,
+    pub live: Option<Live>,
     pub agent: usize,
     pub input: Editor,
     pub context: bool,
@@ -306,7 +330,11 @@ impl Studio {
             Mode(ask) if self.doc().chat.pending.is_none() && !self.doc().chat.running() => {
                 self.doc_mut().chat.ask_only = ask
             }
-            Agent(i) if i < PROVIDERS.len() && i != self.doc().chat.agent => {
+            Agent(i)
+                if i < PROVIDERS.len()
+                    && i != self.doc().chat.agent
+                    && !self.doc().chat.active() =>
+            {
                 // An explicit provider change only resets the current tab's conversation.
                 let chat = &mut self.doc_mut().chat;
                 *chat = Chat {
@@ -321,7 +349,20 @@ impl Studio {
                 self.desk.composing = true;
                 self.grid_focus = false;
             }
-            Clear => {
+            History => self.toggle_history(ctx),
+            Steps => {
+                let chat = &mut self.doc_mut().chat;
+                if let Some(live) = &mut chat.live {
+                    live.expanded = Some(!live.show_steps());
+                    chat.layout.clear_live();
+                }
+            }
+            LoadChat(id) => self.load_session(id, ctx),
+            Forget(id) if self.sessions().any(|s| s.id == id) && !self.doc().chat.active() => {
+                self.confirm = Some(crate::studio::Cmd::Tool(tool));
+            }
+            Clear if !self.doc().chat.active() => {
+                self.desk.history.open = false;
                 self.doc_mut().chat = Chat {
                     agent: self.doc().chat.agent,
                     ask_only: self.doc().chat.ask_only,
@@ -343,6 +384,13 @@ impl Studio {
             Cancel => {
                 let chat = &mut self.doc_mut().chat;
                 chat.pending = None;
+                if let Some(live) = chat.live.take()
+                    && !live.turn.followup
+                    && chat.input.text.is_empty()
+                {
+                    chat.input = Editor::new(&live.turn.question.content);
+                }
+                chat.layout.clear_live();
                 if let Some(e) = &mut chat.execution {
                     e.share = false;
                 }
@@ -670,11 +718,12 @@ impl Studio {
     }
 
     fn ask(&mut self, result: Option<String>, ctx: &mut Ctx<'_>) {
-        static TICKET: AtomicU64 = AtomicU64::new(1);
+        let scope = self.chat_scope();
         let t = self.t();
         let chat = &self.doc().chat;
         let followup = result.is_some();
         if self.checking_ui
+            || self.desk.history.open
             || chat.pending.is_some()
             || chat.running()
             || (!followup && chat.input.text.trim().is_empty())
@@ -724,8 +773,13 @@ impl Studio {
                 return;
             }
         };
-        let mut messages: Vec<_> = chat
-            .turns
+        let different_database = chat.session.is_some_and(|(_, previous)| previous != scope);
+        let start = if different_database {
+            chat.turns.len()
+        } else {
+            chat.turns.len().saturating_sub(5)
+        };
+        let mut messages: Vec<_> = chat.turns[start..]
             .iter()
             .flat_map(|turn| [turn.question.clone(), turn.answer.clone()])
             .collect();
@@ -748,7 +802,6 @@ impl Studio {
             messages.drain(..2);
         }
         let database = self.conn().database.clone();
-        let keep = messages.len() / 2;
         let request = Request::Chat {
             agent: !chat.ask_only,
             provider: CLIENTS[provider].into(),
@@ -757,13 +810,24 @@ impl Studio {
             messages,
             context,
         };
-        let task = bridge.send_localized(request, self.preferences.language);
-        let ticket = TICKET.fetch_add(1, Ordering::Relaxed);
+        let (send, events) = std::sync::mpsc::channel();
+        let task = bridge.send_chat(request, self.preferences.language, send);
+        let ticket = next_turn_id();
         let chat = &mut self.doc_mut().chat;
+        if different_database {
+            chat.turns.clear();
+            chat.session = None;
+            chat.execution = None;
+            chat.layout.clear();
+        }
+        chat.live = Some(Live::new(question.clone(), followup));
+        chat.layout.clear_live();
+        Self::watch_chat(ticket, events, ctx);
         chat.error.clear();
         chat.scroll = 0;
         chat.pending = Some((ticket, bridge));
         if !followup {
+            chat.input = Editor::default();
             chat.context = false;
         } else if let Some(e) = &mut chat.execution {
             e.share = true;
@@ -779,6 +843,15 @@ impl Studio {
             };
             let chat = &mut d.chat;
             chat.pending = None;
+            if !followup
+                && chat.input.text.is_empty()
+                && !response.as_ref().is_ok_and(|r| r.answer.is_some())
+            {
+                chat.input = Editor::new(&question.content);
+            }
+            chat.live = None;
+            chat.layout.clear_live();
+            let mut save = None;
             let mut requested = None;
             match response {
                 Ok(r) => {
@@ -786,15 +859,12 @@ impl Studio {
                         account.update_status(r.account.as_deref());
                     }
                     if let Some(answer) = r.answer {
-                        if !followup && chat.input.text.trim() == question.content {
-                            chat.input = Editor::default();
-                        }
-                        chat.turns.drain(..chat.turns.len().saturating_sub(keep));
                         let turn = Turn::new(ticket, database, question, answer, followup);
                         if !chat.ask_only {
                             requested = turn.requested_query();
                         }
                         chat.turns.push(turn);
+                        save = Some(chat.snapshot(scope));
                         chat.layout.clear();
                         if !followup {
                             chat.execution = None;
@@ -812,12 +882,16 @@ impl Studio {
             {
                 e.share = false;
             }
+            if let Some(saved) = save {
+                s.record_change(Change::Save(saved), ctx);
+            }
             // A tool request can open a review. It can never press Allow.
             if let Some(id) = requested
                 && s.doc().chat.code(id).is_some()
                 && s.conn().driver.is_some()
                 && !s.conn().busy
                 && s.desk.panel == Some(Panel::Chat)
+                && !s.desk.history.open
                 && s.confirm.is_none()
                 && s.form.is_none()
                 && s.desk.prompt.is_none()

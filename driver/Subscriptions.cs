@@ -64,7 +64,7 @@ static class Subscriptions
         return text.ToString();
     }
 
-    static async Task<Result> Run(string path, string[] args, string? prompt, int seconds, CancellationToken token)
+    static async Task<Result> Run(string path, string[] args, string? prompt, int seconds, CancellationToken token, Action<string>? receive = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
@@ -103,7 +103,21 @@ static class Subscriptions
                 try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
             });
-            var stdout = ReadBounded(process.StandardOutput, 2_097_152, timeout);
+            async Task<string> ReadOutput()
+            {
+                if (receive is null) return await ReadBounded(process.StandardOutput, 2_097_152, timeout);
+                try
+                {
+                    await ChatStream.ReadLines(process.StandardOutput, receive, ct);
+                    return "";
+                }
+                catch
+                {
+                    timeout.Cancel();
+                    throw;
+                }
+            }
+            var stdout = ReadOutput();
             var stderr = ReadBounded(process.StandardError, 262_144, timeout);
             try
             {
@@ -171,7 +185,7 @@ static class Subscriptions
                "--disable","shell_tool","--disable","unified_exec","--disable","shell_snapshot",
                "--disable","apps","--disable","plugins","--disable","hooks",
                "--disable","computer_use","--disable","image_generation"]
-            : ["-p","--output-format","json","--tools","","--strict-mcp-config",
+            : ["-p","--output-format","stream-json","--verbose","--include-partial-messages","--tools","","--strict-mcp-config",
                "--setting-sources","","--settings","{\"disableAllHooks\":true}",
                "--disable-slash-commands","--no-session-persistence","--permission-mode","dontAsk"];
         if (!string.IsNullOrWhiteSpace(model) && model != "auto")
@@ -186,32 +200,10 @@ static class Subscriptions
         return args.ToArray();
     }
 
-    static string? Answer(bool codex, Result r)
-    {
-        if (r.Exit != 0) return null;
-        if (!codex)
-        {
-            using var json = JsonDocument.Parse(r.Output);
-            var root = json.RootElement;
-            if (root.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True) return null;
-            return root.TryGetProperty("result", out var text) ? text.GetString() : null;
-        }
-        string? answer = null;
-        foreach (string line in r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            using var message = JsonDocument.Parse(line);
-            var root = message.RootElement;
-            if (root.GetProperty("type").GetString() == "turn.failed") return null;
-            if (root.GetProperty("type").GetString() == "item.completed" &&
-                root.TryGetProperty("item", out var item) && item.GetProperty("type").GetString() == "agent_message")
-                answer = item.GetProperty("text").GetString();
-        }
-        return answer;
-    }
-
-    public static async Task<(string, string?)> Chat(Request r, CancellationToken token)
+    public static async Task<(string, string?)> Chat(Request r, ChatStream stream, CancellationToken token)
     {
         bool codex = Codex(r);
+        stream.Phase("checking");
         string? path = Locate(codex);
         if (path == null) return (Missing, null);
         try
@@ -223,8 +215,10 @@ static class Subscriptions
                 throw new InvalidDataException();
             string prompt = Assistant.Instructions(r.Agent) + "\nDo not invoke tools or access files. Respond to the last user message in this JSON.\n" +
                 JsonSerializer.Serialize(new { conversation = r.Messages, sqlContext = r.Context });
-            var response = await Run(path, Arguments(codex, r.Model), prompt, 180, token);
-            string? answer = Answer(codex, response);
+            stream.Phase("starting");
+            var response = await Run(path, Arguments(codex, r.Model), prompt, 180, token,
+                line => stream.ClientLine(codex, line));
+            string? answer = response.Exit == 0 ? stream.Answer : null;
             if (!string.IsNullOrWhiteSpace(answer) && answer.Length <= 128_000) return (Ready, answer);
             if (!await Check(path, codex, token)) return (SignedOut, null);
         }
@@ -232,6 +226,30 @@ static class Subscriptions
         throw new InvalidOperationException(r.Language == "es"
             ? "Revisa la sesión, el modelo y la cuota en el cliente oficial. No se usó una clave API."
             : "Check sign-in, model and limits in the official client. No API key was used.");
+    }
+
+    static bool CheckEvents()
+    {
+        var events = new List<ChatActivity>();
+        var codex = new ChatStream(events.Add);
+        codex.ClientLine(true, """{"type":"turn.started"}""");
+        codex.ClientLine(true, """{"type":"item.completed","item":{"type":"reasoning","text":"private"}}""");
+        codex.ClientLine(true, """{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}""");
+        if (codex.Answer != null) return false;
+        codex.ClientLine(true, """{"type":"turn.completed"}""");
+        if (codex.Answer != "OK") return false;
+        codex.ClientLine(true, """{"type":"turn.failed"}""");
+        if (codex.Answer != null) return false;
+        var claude = new ChatStream(events.Add);
+        claude.ClientLine(false, """{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking"}}}""");
+        claude.ClientLine(false, """{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}""");
+        claude.ClientLine(false, """{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"vis"}}}""");
+        if (claude.Answer != null) return false;
+        claude.ClientLine(false, """{"type":"result","is_error":false,"result":"visible"}""");
+        if (claude.Answer != "visible") return false;
+        claude.ClientLine(false, """{"type":"result","is_error":true,"result":"private"}""");
+        return claude.Answer == null && events.Select(e => e.Phase).SequenceEqual(["processing","writing","thinking","writing"])
+            && string.Concat(events.Select(e => e.Text)) == "OKvis";
     }
 
     // Offline protocol checks. Never start a user's client during package tests.
@@ -244,10 +262,7 @@ static class Subscriptions
             SignedIn(false, new(0, """{"loggedIn":true,"authMethod":"api_key"}""", "")) ||
             SignedIn(false, new(0, """{"loggedIn":false,"authMethod":"claude.ai"}""", "")) ||
             SignedIn(false, new(0, """{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}""", "")) ||
-            Answer(true, new(0, """{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}""", "")) != "OK" ||
-            Answer(true, new(0, """{"type":"turn.failed"}""", "")) != null ||
-            Answer(false, new(0, """{"is_error":false,"result":"OK"}""", "")) != "OK" ||
-            Answer(false, new(0, """{"is_error":true,"result":"error"}""", "")) != null)
+            !CheckEvents())
             throw new InvalidDataException("Invalid local client protocol.");
     }
 }

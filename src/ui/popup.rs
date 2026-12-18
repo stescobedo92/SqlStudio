@@ -501,6 +501,14 @@ impl Canvas<'_> {
             let y = (m.h - 166.) / 2.;
             self.panel(r(x, y, 440., 166.));
             let (title, info, ok) = match confirm {
+                Cmd::Tool(Tool::Forget(_)) => (
+                    t("Delete conversation?", "¿Eliminar conversación?"),
+                    t(
+                        "This removes the chat from local history.",
+                        "Se borrará el chat del historial local.",
+                    ),
+                    t("Delete", "Eliminar"),
+                ),
                 Cmd::Remove => (
                     t("Delete connection?", "¿Eliminar conexión?"),
                     t(
@@ -516,6 +524,14 @@ impl Canvas<'_> {
                         "Se cerrará la sesión. Las pestañas seguirán abiertas.",
                     ),
                     t("Disconnect", "Desconectar"),
+                ),
+                Cmd::Exit if s.desk.history.dirty => (
+                    t("Exit SQL Studio", "Salir de SQL Studio"),
+                    t(
+                        "Chat history and other edits may be lost.",
+                        "Puedes perder el historial y otros cambios.",
+                    ),
+                    t("Exit", "Salir"),
                 ),
                 Cmd::Exit => (
                     t("Exit SQL Studio", "Salir de SQL Studio"),

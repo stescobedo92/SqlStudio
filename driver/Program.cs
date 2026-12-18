@@ -63,6 +63,7 @@ record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Tru
 sealed class Reply
 {
     public bool Azure { get; set; }
+    public ChatActivity? Activity { get; init; }
     public string? Answer { get; set; }
     public string? Account { get; set; }
     public string? Script { get; set; }
@@ -184,6 +185,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         budget = 4_000_000;
         int firstLine = 1;
         progress = request.Progress && request.Op is "query" or "agentquery";
+        var chat = new ChatStream(request.Progress && request.Op == "chat"
+            ? activity => publish(new Reply { Partial = true, Activity = activity }) : null);
         watch.Restart();
         try
         {
@@ -193,10 +196,10 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     current.Account = await Subscriptions.Account(request, token);
                     break;
                 case "chat" when db is null && request.Provider is "codex" or "claude-code":
-                    (current.Account, current.Answer) = await Subscriptions.Chat(request, token);
+                    (current.Account, current.Answer) = await Subscriptions.Chat(request, chat, token);
                     break;
                 case "chat" when db is null:
-                    current.Answer = await Assistant.Ask(request, token);
+                    current.Answer = await Assistant.Ask(request, chat, token);
                     break;
                 case "checkwindow" when db is SqliteConnection:
                     ConfigureInteractiveSignIn(request.OwnerPid);

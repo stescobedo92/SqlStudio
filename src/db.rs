@@ -155,8 +155,15 @@ pub struct Grid {
     pub truncated: bool,
 }
 
+#[derive(Deserialize, Debug)]
+pub struct Activity {
+    pub phase: String,
+    pub text: Option<String>,
+}
+
 #[derive(Deserialize, Debug, Default)]
 pub struct Reply {
+    pub activity: Option<Activity>,
     #[serde(default)]
     pub partial: bool,
     #[serde(default)]
@@ -313,7 +320,16 @@ impl Bridge {
         request: Request,
         language: Language,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(move || Ok(request), language, true, None)
+        self.send_with(move || Ok(request), language, true, None, None)
+    }
+
+    pub fn send_chat(
+        &self,
+        request: Request,
+        language: Language,
+        events: std::sync::mpsc::Sender<Activity>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        self.send_with(move || Ok(request), language, true, None, Some(events))
     }
 
     pub fn send_progressive(
@@ -323,7 +339,13 @@ impl Bridge {
         limit_simple: bool,
         first: oneshot::Sender<Reply>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(move || Ok(request), language, limit_simple, Some(first))
+        self.send_with(
+            move || Ok(request),
+            language,
+            limit_simple,
+            Some(first),
+            None,
+        )
     }
 
     pub fn reconnect(
@@ -342,6 +364,7 @@ impl Bridge {
             language,
             true,
             None,
+            None,
         )
     }
 
@@ -351,6 +374,7 @@ impl Bridge {
         language: Language,
         limit_simple: bool,
         mut first: Option<oneshot::Sender<Reply>>,
+        events: Option<std::sync::mpsc::Sender<Activity>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
         #[derive(Serialize)]
         struct Envelope<'a> {
@@ -372,7 +396,7 @@ impl Bridge {
                 let request = prepare()?;
                 let mut line = serde_json::to_vec(&Envelope {
                     language,
-                    progress: first.is_some(),
+                    progress: first.is_some() || events.is_some(),
                     limit_simple,
                     owner_pid: std::process::id(),
                     request: &request,
@@ -416,6 +440,8 @@ impl Bridge {
                     }
                     if let Some(sender) = first.take() {
                         let _ = sender.send(reply);
+                    } else if let (Some(events), Some(event)) = (&events, reply.activity) {
+                        let _ = events.send(event);
                     }
                 }
             })();

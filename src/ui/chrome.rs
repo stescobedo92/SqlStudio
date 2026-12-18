@@ -232,6 +232,9 @@ impl Canvas<'_> {
             Cmd::Tool(Tool::Prompt(Dialog::Database)) => {
                 Some(crate::workbench::create_title(conn.azure, t))
             }
+            Cmd::Tool(Tool::History) => Some(t("Chat history", "Historial de chats")),
+            Cmd::Tool(Tool::LoadChat(_)) => Some(t("Resume conversation", "Retomar conversación")),
+            Cmd::Tool(Tool::Forget(_)) => Some(t("Delete conversation", "Eliminar conversación")),
             Cmd::Tool(Tool::Clear) => Some(t("New chat", "Nuevo chat")),
             Cmd::Tool(Tool::CopyBlock(_)) => Some(t("Copy code block", "Copiar bloque de código")),
             Cmd::Tool(Tool::InsertBlock(_)) => {

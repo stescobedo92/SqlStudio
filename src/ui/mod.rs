@@ -63,6 +63,9 @@ impl Metrics {
     pub fn git_rows(&self) -> usize {
         ((self.end - TOP - 256.) / TREE_ROW).max(1.) as usize
     }
+    pub fn history_rows(&self) -> usize {
+        ((self.end - TOP - 174.) / 62.).max(1.) as usize
+    }
     pub fn chat_rows(&self) -> usize {
         ((self.end - TOP - 296.) / 22.).max(1.) as usize
     }
@@ -303,6 +306,21 @@ impl Element for Surface {
             c.results(studio);
             c.m.w = width;
             c.side(studio);
+            #[cfg(feature = "visual-test")]
+            if studio.checking_ui && studio.desk.panel == Some(Panel::Chat) {
+                assert_eq!(
+                    c.surface.target(vec2f(width - 125., TOP + 17.)),
+                    Cmd::Tool(Tool::History)
+                );
+                if studio.doc().chat.live.is_some() && studio.doc().chat.turns.is_empty() {
+                    assert!(
+                        !c.surface
+                            .hits
+                            .iter()
+                            .any(|(_, cmd)| matches!(cmd, Cmd::Tool(Tool::RunBlock(_))))
+                    );
+                }
+            }
             c.popup(studio);
         }
         for p in &mut self.parts {

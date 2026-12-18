@@ -6,6 +6,8 @@ use warpui::elements::Highlight;
 
 pub(crate) enum Row {
     Author(String),
+    Activity(bool),
+    Step(&'static str, bool),
     Prose(String, Vec<Style>, bool),
     Space,
     Rule,
@@ -153,8 +155,15 @@ struct Layout {
     width: u32,
     language: Language,
     rows: Vec<Row>,
+    stable_len: usize,
+    live_dirty: bool,
 }
 impl Transcript {
+    pub(crate) fn clear_live(&mut self) {
+        if let Some(layout) = self.0.get_mut() {
+            layout.live_dirty = true;
+        }
+    }
     pub(crate) fn clear(&mut self) {
         *self.0.get_mut() = None;
     }
@@ -170,27 +179,42 @@ pub(crate) fn chat_lines(s: &Studio) -> std::cell::Ref<'_, [Row]> {
         .as_ref()
         .is_some_and(|l| l.width == width && l.language == language)
     {
+        let mut rows = Vec::new();
+        layout_rows(s, &mut rows, &s.doc().chat.turns);
         layout.replace(Some(Layout {
             width,
             language,
-            rows: layout_rows(s),
+            stable_len: rows.len(),
+            rows,
+            live_dirty: true,
         }));
+    }
+    if layout.borrow().as_ref().is_some_and(|l| l.live_dirty) {
+        let mut cache = layout.borrow_mut();
+        let l = cache.as_mut().unwrap();
+        l.rows.truncate(l.stable_len);
+        if let Some(live) = &s.doc().chat.live {
+            if !l.rows.is_empty() {
+                l.rows.push(Row::Space);
+            }
+            layout_rows(s, &mut l.rows, std::slice::from_ref(&live.turn));
+        }
+        l.live_dirty = false;
     }
     std::cell::Ref::map(layout.borrow(), |l| l.as_ref().unwrap().rows.as_slice())
 }
 
-fn layout_rows(s: &Studio) -> Vec<Row> {
+fn layout_rows(s: &Studio, rows: &mut Vec<Row>, turns: &[crate::chat::Turn]) {
     let chat = &s.doc().chat;
     let m = s.metrics();
     let w = (m.w - m.right - 42.).max(120.);
     let cols = ((w - 20.) / (s.fonts.advance * 13.5 / CODE_SIZE)).max(10.) as usize;
     let t = s.t();
-    let mut rows = vec![];
-    for turn in &chat.turns {
+    for turn in turns {
         if !turn.followup {
             rows.push(Row::Author(t("You", "Tú").into()));
             prose(
-                &mut rows,
+                rows,
                 &[(turn.question.content.clone(), Style::Body)],
                 false,
                 w,
@@ -199,9 +223,18 @@ fn layout_rows(s: &Studio) -> Vec<Row> {
             rows.push(Row::Space);
         }
         rows.push(Row::Author(PROVIDERS[chat.agent].into()));
+        if turn.id == 0
+            && let Some(live) = &chat.live
+        {
+            rows.push(Row::Activity(live.show_steps()));
+            if live.show_steps() {
+                rows.extend(live.steps(t).map(|name| Row::Step(name, true)));
+                rows.push(Row::Step(live.label(t), false));
+            }
+        }
         for (index, block) in turn.blocks.iter().enumerate() {
             match block {
-                Block::Prose(spans, head) => prose(&mut rows, spans, *head, w, s.fonts),
+                Block::Prose(spans, head) => prose(rows, spans, *head, w, s.fonts),
                 Block::Rule => rows.push(Row::Rule),
                 Block::Code {
                     language,
@@ -226,7 +259,7 @@ fn layout_rows(s: &Studio) -> Vec<Row> {
                         },
                         *sql,
                     ));
-                    code_rows(&mut rows, text, *sql, cols);
+                    code_rows(rows, text, *sql, cols);
                 }
             }
             if !matches!(block, Block::Prose(_, true)) {
@@ -237,14 +270,13 @@ fn layout_rows(s: &Studio) -> Vec<Row> {
             && exec.id.turn == turn.id
             && let Some(p) = &exec.result
         {
-            result_rows(&mut rows, p, &exec.database, t, cols);
+            result_rows(rows, p, &exec.database, t, cols);
             rows.push(Row::Space);
         }
     }
     if matches!(rows.last(), Some(Row::Space)) {
         rows.pop();
     }
-    rows
 }
 
 fn review_layout(s: &Studio, id: BlockId) -> (Area, usize, Vec<Row>) {
@@ -276,6 +308,51 @@ impl Canvas<'_> {
             Row::Space => (),
             Row::Rule => self.rect(r(x, y + 9., w, 1.), EDGE),
             Row::Author(name) => self.text(a, name, BLUE, 13., true),
+            Row::Activity(expanded) => {
+                let toggle = Cmd::Tool(Tool::Steps);
+                if self.hot(toggle) {
+                    self.round(a, FAINT, 4.);
+                }
+                self.icon(
+                    x + 1.,
+                    y + 4.,
+                    if *expanded {
+                        "chevron-down.svg"
+                    } else {
+                        "chevron-right.svg"
+                    },
+                    DIM,
+                    14.,
+                );
+                self.text(
+                    r(x + 21., y + 1., w - 24., 20.),
+                    t("Activity", "Actividad"),
+                    DIM,
+                    13.,
+                    true,
+                );
+                self.hit(a, toggle);
+            }
+            Row::Step(label, completed) => {
+                self.icon(
+                    x + 20.,
+                    y + 4.,
+                    if *completed {
+                        "check.svg"
+                    } else {
+                        "activity.svg"
+                    },
+                    if *completed { GREEN } else { BLUE },
+                    14.,
+                );
+                self.text(
+                    r(x + 42., y + 1., w - 45., 20.),
+                    *label,
+                    if *completed { DIM } else { BLUE },
+                    13.,
+                    !completed,
+                );
+            }
             Row::Prose(text, styles, head) => {
                 let mut view =
                     Text::new(text.clone(), self.fonts.ui, if *head { 16. } else { 14. })
@@ -312,6 +389,9 @@ impl Canvas<'_> {
             Row::Header(id, lang, sql) => {
                 self.rect(a, GRID_HEADER);
                 self.text(r(x + 9., y + 1., w - 155., 20.), lang, DIM, 12., true);
+                if id.turn == 0 {
+                    return;
+                }
                 self.tool(
                     r(x + w - 30., y, 28., 22.),
                     "copy.svg",

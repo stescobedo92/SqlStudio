@@ -23,6 +23,7 @@ fn main() {
         "Program.cs",
         "Scripting.cs",
         "Assistant.cs",
+        "ChatStream.cs",
         "AgentQuery.cs",
         "Subscriptions.cs",
         "Sample.cs",
