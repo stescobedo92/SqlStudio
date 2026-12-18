@@ -48,7 +48,7 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
-record Grid(string[] Columns, List<string?[]> Rows, bool Truncated);
+record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
 sealed class Reply
 {
     public string? Error { get; set; }
@@ -295,6 +295,8 @@ sealed class Session : IDisposable
             var names = Enumerable.Range(0, columns).Select(i =>
                 string.IsNullOrEmpty(reader.GetName(i)) ? $"{T("Column", "Columna")} {i + 1}" : reader.GetName(i)).ToArray();
             var rows = new List<string?[]>();
+            var kinds = new List<string>();
+            var types = new char[columns];
             cellTruncated = false;
             bool truncated = columns < reader.FieldCount;
             while (await reader.ReadAsync(token))
@@ -303,19 +305,21 @@ sealed class Session : IDisposable
                 var row = new string?[columns];
                 for (int i = 0; i < columns; ++i)
                 {
-                    row[i] = await ReadCell(reader, i, token);
+                    row[i] = await ReadCell(reader, i, types, token);
                     budget -= (row[i]?.Length ?? 0) + 16;
                 }
                 rows.Add(row);
+                kinds.Add(new string(types));
             }
             if (cellTruncated) Message(T("Long values were shortened in result ", "Se acortaron valores largos en el resultado ") + (current.Sets.Count + 1) + ".");
-            current.Sets.Add(new(names, rows, truncated || cellTruncated));
+            current.Sets.Add(new(names, rows, kinds, truncated || cellTruncated));
         } while (await reader.NextResultAsync(token));
         current.Affected += Math.Max(0, reader.RecordsAffected);
     }
 
-    async Task<string?> ReadCell(DbDataReader reader, int i, CancellationToken token)
+    async Task<string?> ReadCell(DbDataReader reader, int i, char[] types, CancellationToken token)
     {
+        types[i] = 's';
         if (await reader.IsDBNullAsync(i, token)) return null;
         const int limit = CellLimit;
         if (reader is SqlDataReader sql)
@@ -335,9 +339,19 @@ sealed class Session : IDisposable
                 int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
                 return Binary(bytes.AsSpan(0, count));
             }
-            if (type is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
+            if (type is "decimal" or "numeric")
+            {
+                types[i] = 'n';
+                return sql.GetSqlDecimal(i).ToString();
+            }
         }
         var raw = reader.GetValue(i);
+        types[i] = raw switch
+        {
+            bool => 'b',
+            byte or short or int or long or decimal or double or float => 'n',
+            _ => 's'
+        };
         if (raw is byte[] data) return Binary(data);
         string value = raw switch
         {

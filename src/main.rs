@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod actions;
+mod json_view;
 mod studio;
 mod ui;
 #[cfg(feature = "visual-test")]
@@ -106,6 +107,9 @@ fn confirm_close(app: &mut AppContext) -> ApproveTerminateResult {
         .window_ids()
         .next()
         .and_then(|id| app.root_view::<Studio>(id));
+    if root.as_ref().is_some_and(|r| r.as_ref(app).updating_vault) {
+        return ApproveTerminateResult::Cancel;
+    }
     if let Some(root) = root
         && root.as_ref(app).needs_confirmation()
     {

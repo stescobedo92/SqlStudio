@@ -58,7 +58,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev pkgconf libfontconfig-dev libfreetype-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libxkbcommon-dev libssl-dev fonts-dejavu-core desktop-file-utils
+          sudo apt-get install -y --no-install-recommends clang libclang-dev pkgconf libfontconfig-dev libfreetype-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libxkbcommon-dev libssl-dev libdbus-1-dev fonts-dejavu-core desktop-file-utils
       - name: Prepare the Apple Metal compiler
         if: runner.os == 'macOS'
         run: |

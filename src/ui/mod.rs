@@ -54,6 +54,10 @@ pub struct Metrics {
     pub error_rows: usize,
 }
 impl Metrics {
+    pub fn json_rows(&self) -> usize {
+        ((self.end - self.split - 48.) / LINE).max(1.) as usize
+    }
+
     pub fn new(s: &Studio) -> Self {
         let (w, h) = s.size.get();
         let end = h - BOTTOM;
@@ -342,6 +346,17 @@ impl Element for Surface {
                     return false;
                 }
                 Input::Hover(hover)
+            }
+            Event::RightMouseDown { position, .. } => {
+                Input::Context(self.target(*position), position.x(), position.y())
+            }
+            #[cfg(target_os = "macos")]
+            Event::LeftMouseDown {
+                position,
+                modifiers,
+                ..
+            } if modifiers.ctrl => {
+                Input::Context(self.target(*position), position.x(), position.y())
             }
             Event::LeftMouseDown {
                 position,

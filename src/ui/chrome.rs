@@ -174,7 +174,7 @@ impl Canvas<'_> {
             );
             x += 87.;
         }
-        if m.w - x > 190. {
+        if m.w - x > 190. && !conn.scratch() {
             let left = x.max(m.w - 235.);
             self.round(
                 r(left, 56., 8., 8.),
@@ -188,12 +188,12 @@ impl Canvas<'_> {
                     if conn.demo() {
                         t("Local sample", "Ejemplo local")
                     } else {
-                        &conn.name
+                        &conn.profile.server
                     },
                     if conn.demo() {
                         "SQLite"
                     } else {
-                        conn.auth.label()
+                        conn.profile.auth.label()
                     }
                 ),
                 DIM,
@@ -204,7 +204,9 @@ impl Canvas<'_> {
 
         let bottom = m.end;
         let ready = d.status.label(t, d.result.affected);
-        let status = if conn.busy {
+        let status = if conn.opening.is_some() {
+            t("Connecting…", "Conectando…")
+        } else if conn.busy {
             t("Working…", "Procesando…")
         } else if conn.driver.is_none() {
             t("Disconnected", "Sin conexión")

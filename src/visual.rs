@@ -53,6 +53,128 @@ fn execute(s: &mut Studio, ctx: &mut Ctx<'_>) {
     );
 }
 
+fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
+    match stage {
+        "studio" => ensure!(
+            s.doc().grid().is_some_and(|g| g.rows.len() == 60),
+            "Fallo en la consulta inicial"
+        ),
+        "json" | "json-dark" => {
+            press(s, ctx, Cmd::Json);
+            let rows: serde_json::Value = serde_json::from_str(&s.doc().json().unwrap().text)?;
+            ensure!(rows.as_array().unwrap().len() == 60 && rows[0]["OrderID"].is_number());
+        }
+        "dark" => {
+            press(s, ctx, Cmd::Results);
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+        }
+        "spanish" => {
+            press(s, ctx, Cmd::Results);
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            ensure!(s.t()("File", "Archivo") == "Archivo");
+            press(s, ctx, Cmd::OpenMenu(Menu::View));
+        }
+        "menu" => {
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::OpenMenu(Menu::File));
+        }
+        "about" => press(s, ctx, Cmd::About),
+        "sql" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Connect);
+            press(s, ctx, Cmd::Auth(Auth::Sql));
+        }
+        "entra" => press(s, ctx, Cmd::Auth(Auth::Entra)),
+        "azure" => press(s, ctx, Cmd::Auth(Auth::Azure)),
+        "diagnostic" => {
+            s.error("Connection failed\nExample provider error with more information than a single line can display.\nThe full error is available here.");
+            press(s, ctx, Cmd::ShowError);
+        }
+        "windows" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Auth(Auth::Windows));
+        }
+        "table" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::ToggleOutput);
+            ensure!(!s.show_output);
+            select_object(s, ctx, "Customers")?;
+        }
+        "view" => {
+            ensure!(s.show_output && matches!(s.doc().output, crate::studio::Output::Table));
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 10));
+            // Three clicks within one UI event exercise the busy-session path.
+            select_object(s, ctx, "Customers")?;
+            select_object(s, ctx, "Products")?;
+            select_object(s, ctx, "Sales")?;
+        }
+        "preview-after-edit" => {
+            ensure!(s.conn().tabs.len() == 3 && s.doc().tab_label() == "main.Sales");
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
+            ensure!(s.doc().editor.text.contains("LIMIT 100"));
+            press(s, ctx, Cmd::SelectAll);
+            s.handle_action(&Input::Text("SELECT 42;".into()), ctx);
+            select_object(s, ctx, "Sales")?;
+        }
+        "editor" => {
+            ensure!(s.conn().tabs.len() == 4 && s.conn().tabs[2].dirty);
+            ensure!(s.conn().tabs[2].editor.text == "SELECT 42;");
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
+            press(s, ctx, Cmd::New);
+            s.handle_action(
+                &Input::Text("SELECT 'México' AS Ciudad, 42 AS Valor; SELECT NULL;".into()),
+                ctx,
+            );
+            execute(s, ctx);
+        }
+        "result" => {
+            ensure!(
+                s.doc().result.sets.len() == 2,
+                "Fallo en la ejecución con F5"
+            );
+            press(s, ctx, Cmd::Set(1));
+            ensure!(
+                s.doc().grid().is_some_and(|g| g.rows[0][0].is_none()),
+                "Valor NULL incorrecto"
+            );
+        }
+        "json-set" => {
+            press(s, ctx, Cmd::Json);
+            ensure!(s.doc().json().unwrap().text.contains(": null"));
+            press(s, ctx, Cmd::Set(0));
+            let rows: serde_json::Value = serde_json::from_str(&s.doc().json().unwrap().text)?;
+            ensure!(rows[0]["Ciudad"] == "México" && rows[0]["Valor"] == 42);
+        }
+        "connection-menu" => {
+            s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
+            ensure!(s.menu == Some(Menu::Explorer));
+        }
+        "database-menu" => {
+            press(s, ctx, Cmd::NewHere);
+            ensure!(s.doc().editor.text.is_empty());
+            s.handle_action(&Input::Context(Cmd::Database(0), 97., 222.), ctx);
+            ensure!(s.context_database.as_deref() == Some("main"));
+        }
+        "delete-confirm" => {
+            let count = s.conn().tabs.len();
+            press(s, ctx, Cmd::NewHere);
+            ensure!(s.conn().tabs.len() == count + 1 && s.doc().editor.text.is_empty());
+            press(s, ctx, Cmd::Remove);
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(s.conn().driver.is_some());
+            press(s, ctx, Cmd::Remove);
+        }
+        "empty" => {
+            press(s, ctx, Cmd::Confirm);
+            s.load_connections(ctx);
+            ensure!(s.conn().scratch() && crate::ui::tree_len(s) == 0);
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
 pub fn start(ctx: &mut Ctx<'_>) {
     let ui = ctx.spawner();
     ctx.spawn(
@@ -61,7 +183,11 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 for _ in 0..200 {
                     Timer::after(Duration::from_millis(100)).await;
                     if ui
-                        .spawn(|s, _| s.pending.is_none() && !s.conn().busy)
+                        .spawn(|s, _| {
+                            s.pending.is_none()
+                                && !s.updating_vault
+                                && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
+                        })
                         .await?
                     {
                         return Ok(());
@@ -74,102 +200,70 @@ pub fn start(ctx: &mut Ctx<'_>) {
             // or requesting credentials from the person running the test.
             #[cfg(windows)]
             {
-                let reply = ui.spawn(|s,_| s.conn().driver.as_ref().unwrap().send(
-                    sql_studio::db::Request::CheckWindow)).await?.await?;
-                ensure!(reply.error.is_none(), "Windows sign-in parent: {:?}", reply.error);
+                let reply = ui
+                    .spawn(|s, _| {
+                        s.conn()
+                            .driver
+                            .as_ref()
+                            .unwrap()
+                            .send(sql_studio::db::Request::CheckWindow)
+                    })
+                    .await?
+                    .await?;
+                ensure!(
+                    reply.error.is_none(),
+                    "Windows sign-in parent: {:?}",
+                    reply.error
+                );
             }
             for stage in [
-                "studio", "dark", "spanish", "menu", "about", "sql", "entra", "azure", "diagnostic", "windows",
-                "table", "view", "preview-after-edit", "editor", "result",
+                "studio",
+                "json",
+                "dark",
+                "json-dark",
+                "spanish",
+                "menu",
+                "about",
+                "sql",
+                "entra",
+                "azure",
+                "diagnostic",
+                "windows",
+                "table",
+                "view",
+                "preview-after-edit",
+                "editor",
+                "result",
+                "json-set",
+                "connection-menu",
+                "database-menu",
+                "delete-confirm",
+                "empty",
             ] {
-                ui.spawn(move |s, ctx| -> Result<()> {
-                    match stage {
-                        "studio" => ensure!(
-                            s.doc().grid().is_some_and(|g| g.rows.len() == 60),
-                            "Fallo en la consulta inicial"
-                        ),
-                        "dark" => press(s, ctx, Cmd::SetTheme(Theme::Dark)),
-                        "spanish" => {
-                            press(s, ctx, Cmd::SetLanguage(Language::Es));
-                            ensure!(s.t()("File", "Archivo") == "Archivo");
-                            press(s, ctx, Cmd::OpenMenu(Menu::View));
-                        }
-                        "menu" => {
-                            press(s, ctx, Cmd::SetTheme(Theme::Light));
-                            press(s, ctx, Cmd::SetLanguage(Language::En));
-                            press(s, ctx, Cmd::OpenMenu(Menu::File));
-                        }
-                        "about" => press(s, ctx, Cmd::About),
-                        "sql" => {
-                            press(s, ctx, Cmd::Dismiss);
-                            press(s, ctx, Cmd::Connect);
-                            press(s, ctx, Cmd::Auth(Auth::Sql));
-                        }
-                        "entra" => press(s, ctx, Cmd::Auth(Auth::Entra)),
-                        "azure" => press(s, ctx, Cmd::Auth(Auth::Azure)),
-                        "diagnostic" => {
-                            s.error("Connection failed\nExample provider error with more information than a single line can display.\nThe full error is available here.");
-                            press(s,ctx,Cmd::ShowError);
-                        }
-                        "windows" => {
-                            press(s,ctx,Cmd::Dismiss);
-                            press(s, ctx, Cmd::Auth(Auth::Windows));
-                        }
-                        "table" => {
-                            press(s, ctx, Cmd::Dismiss);
-                            press(s, ctx, Cmd::ToggleOutput);
-                            ensure!(!s.show_output);
-                            select_object(s, ctx, "Customers")?;
-                        }
-                        "view" => {
-                            ensure!(s.show_output && !s.doc().messages);
-                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 10));
-                            // Three clicks within one UI event exercise the busy-session path.
-                            select_object(s, ctx, "Customers")?;
-                            select_object(s, ctx, "Products")?;
-                            select_object(s, ctx, "Sales")?;
-                        }
-                        "preview-after-edit" => {
-                            ensure!(s.conn().tabs.len() == 3 && s.doc().tab_label() == "main.Sales");
-                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
-                            ensure!(s.doc().editor.text.contains("LIMIT 100"));
-                            press(s, ctx, Cmd::SelectAll);
-                            s.handle_action(&Input::Text("SELECT 42;".into()), ctx);
-                            select_object(s, ctx, "Sales")?;
-                        }
-                        "editor" => {
-                            ensure!(s.conn().tabs.len() == 4 && s.conn().tabs[2].dirty);
-                            ensure!(s.conn().tabs[2].editor.text == "SELECT 42;");
-                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
-                            press(s, ctx, Cmd::New);
-                            s.handle_action(
-                                &Input::Text(
-                                    "SELECT 'México' AS Ciudad, 42 AS Valor; SELECT NULL;".into(),
-                                ),
-                                ctx,
-                            );
-                            execute(s, ctx);
-                        }
-                        _ => {
-                            ensure!(
-                                s.doc().result.sets.len() == 2,
-                                "Fallo en la ejecución con F5"
-                            );
-                            press(s, ctx, Cmd::Set(1));
-                            ensure!(
-                                s.doc().grid().is_some_and(|g| g.rows[0][0].is_none()),
-                                "Valor NULL incorrecto"
-                            );
-                        }
-                    }
-                    Ok(())
-                })
-                .await??;
+                ui.spawn(move |s, ctx| scene(stage, s, ctx)).await??;
                 idle().await?;
                 ui.spawn(move |s, ctx| capture(s, ctx, stage))
                     .await?
                     .await??;
             }
+            ui.spawn(|s, ctx| press(s, ctx, Cmd::Sample)).await?;
+            idle().await?;
+            ui.spawn(|s, ctx| -> Result<()> {
+                ensure!(s.conn().driver.is_some() && s.conn().demo());
+                press(s, ctx, Cmd::Disconnect);
+                press(s, ctx, Cmd::Confirm);
+                press(s, ctx, Cmd::Session(0));
+                ensure!(s.form.is_none() && s.conn().opening.is_none());
+                s.handle_action(&Input::Press(Cmd::Session(0), 0., 0., false, 2), ctx);
+                Ok(())
+            })
+            .await??;
+            idle().await?;
+            ui.spawn(|s, _| -> Result<()> {
+                ensure!(s.conn().driver.is_some() && s.connections.len() == 1);
+                Ok(())
+            })
+            .await??;
             if let Ok(server) = std::env::var("SQLSTUDIO_TEST_SERVER")
                 && server.to_ascii_lowercase().starts_with("(localdb)\\")
             {
@@ -202,7 +296,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                     ui.spawn(move |s, ctx| -> Result<()> {
                         ensure!(
                             s.form.is_none()
-                                && s.conn().auth == method
+                                && s.conn().profile.auth == method
                                 && s.conn().driver.is_some(),
                             "Error al conectar desde el formulario de {}",
                             method.label()
@@ -223,6 +317,25 @@ pub fn start(ctx: &mut Ctx<'_>) {
                                 .is_some_and(|g| g.rows[0][1].as_deref() == Some("master")),
                             "No se obtuvo la base de LocalDB"
                         );
+                        let index = s
+                            .conn()
+                            .databases
+                            .iter()
+                            .position(|db| db == "tempdb")
+                            .unwrap();
+                        s.handle_action(&Input::Context(Cmd::Database(index), 104., 277.), ctx);
+                        press(s, ctx, Cmd::NewHere);
+                        Ok(())
+                    })
+                    .await??;
+                    idle().await?;
+                    ui.spawn(|s, ctx| -> Result<()> {
+                        ensure!(
+                            s.conn().database == "tempdb"
+                                && s.conn().tabs.len() == 2
+                                && s.doc().editor.text.is_empty()
+                        );
+                        press(s, ctx, Cmd::Tab(0));
                         press(s, ctx, Cmd::Disconnect);
                         press(s, ctx, Cmd::Confirm);
                         ensure!(
@@ -232,6 +345,47 @@ pub fn start(ctx: &mut Ctx<'_>) {
                         Ok(())
                     })
                     .await??;
+                    if method == Auth::Windows {
+                        ui.spawn(|s, ctx| {
+                            let index = s.current;
+                            press(s, ctx, Cmd::Session(index));
+                            s.handle_action(
+                                &Input::Press(Cmd::Session(index), 0., 0., false, 2),
+                                ctx,
+                            );
+                        })
+                        .await?;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.connections.len() == 2
+                                    && s.conn().driver.is_some()
+                                    && s.conn().database == "master"
+                            );
+                            // Drop both workers, reload the isolated profile file and reconnect from scratch.
+                            s.load_connections(ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.connections.len() == 2
+                                    && s.connections.iter().all(|c| c.driver.is_some())
+                            );
+                            ensure!(
+                                s.conn().profile.auth == Auth::Windows
+                                    && s.conn().database == "master"
+                            );
+                            ensure!(s.doc().grid().is_none());
+                            press(s, ctx, Cmd::Remove);
+                            press(s, ctx, Cmd::Confirm);
+                            s.load_connections(ctx);
+                            ensure!(s.connections.len() == 1 && s.conn().demo());
+                            Ok(())
+                        })
+                        .await??;
+                    }
                 }
             }
             Ok(())

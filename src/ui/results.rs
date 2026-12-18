@@ -1,4 +1,5 @@
 use super::*;
+use crate::studio::Output;
 use sql_studio::db::Grid;
 
 fn column_widths(grid: &Grid, first: usize, available: f32) -> Vec<f32> {
@@ -44,23 +45,36 @@ impl Canvas<'_> {
         self.rect(r(x, y, m.w - x, m.end - y), SURFACE);
         self.rect(r(x, y, m.w - x, 36.), FAINT);
         self.rect(r(x, y + 35., m.w - x, 1.), EDGE);
-        let compact = m.w - x < 665.;
+        let compact = m.w - x < 680.;
+        let tiny = m.w - x < 540.;
         let mut tx = x + 4.;
         for (title, icon, cmd, active) in [
             (
                 t("Results", "Resultados"),
                 "table-2.svg",
                 Cmd::Results,
-                !doc.messages,
+                matches!(doc.output, Output::Table),
             ),
+            ("JSON", "braces.svg", Cmd::Json, doc.json().is_some()),
             (
                 t("Messages", "Mensajes"),
                 "terminal.svg",
                 Cmd::Messages,
-                doc.messages,
+                matches!(doc.output, Output::Messages),
             ),
         ] {
-            let w = if compact { 105. } else { 119. };
+            if cmd == Cmd::Json && doc.grid().is_none() {
+                continue;
+            }
+            let w = if cmd == Cmd::Json {
+                if tiny { 66. } else { 83. }
+            } else if tiny {
+                80.
+            } else if compact {
+                105.
+            } else {
+                119.
+            };
             let area = r(tx, y, w, 35.);
             if active || self.hot(cmd) {
                 self.rect(area, SURFACE);
@@ -69,9 +83,12 @@ impl Canvas<'_> {
                 self.rect(r(tx, y + 33., w, 2.), BLUE);
             }
             self.hit(area, cmd);
-            self.icon(tx + 9., y + 10., icon, if active { BLUE } else { DIM }, 15.);
+            let pad = if tiny { 6. } else { 30. };
+            if !tiny {
+                self.icon(tx + 9., y + 10., icon, if active { BLUE } else { DIM }, 15.);
+            }
             self.text(
-                r(tx + 30., y + 9., w - 31., 19.),
+                r(tx + pad, y + 9., w - pad - 1., 19.),
                 title,
                 if active { BLUE } else { DIM },
                 13.5,
@@ -103,11 +120,58 @@ impl Canvas<'_> {
                 DIM,
             );
         }
+        if let Some(view) = doc.json() {
+            let w = if tiny { 92. } else { 142. };
+            self.tool(
+                r(m.w - w - 6., y + 4., w, 28.),
+                "copy.svg",
+                if tiny {
+                    t("Copy", "Copiar")
+                } else {
+                    t("Copy JSON", "Copiar JSON")
+                },
+                Cmd::CopyGrid,
+                DIM,
+            );
+            let page = m.json_rows();
+            let top = doc.row.min(view.len().saturating_sub(page));
+            let cols = ((m.w - x - 40.) / self.fonts.advance).max(1.) as usize;
+            let left = doc.col.min(view.width.saturating_sub(cols));
+            self.hit(r(x, y + 36., m.w - x, m.end - y - 36.), Cmd::JsonBody);
+            for row in top..(top + page).min(view.len()) {
+                let py = y + 43. + (row - top) as f32 * LINE;
+                let line = view.line(row);
+                let part: String = line.chars().skip(left).take(cols).collect();
+                let base = x + 16.;
+                if left == 0
+                    && line.starts_with("    ")
+                    && let Some((key, rest)) = part.split_once(": ")
+                {
+                    let key_width = (key.chars().count() + 2) as f32 * self.fonts.advance;
+                    self.mono(base, py, key_width, format!("{key}: "), KEYWORD);
+                    self.mono(
+                        base + key_width,
+                        py,
+                        (m.w - base - key_width - 13.).max(1.),
+                        rest,
+                        if rest.starts_with('"') {
+                            LITERAL
+                        } else {
+                            NUMBER
+                        },
+                    );
+                } else {
+                    self.mono(base, py, m.w - x - 24., part, INK);
+                }
+            }
+            self.scroller(m.w - 10., y + 42., m.end - y - 48., top, page, view.len());
+            return;
+        }
         let widths = doc
             .grid()
             .map(|grid| column_widths(grid, doc.col, m.w - x - 53.))
             .unwrap_or_default();
-        if !doc.messages
+        if matches!(doc.output, Output::Table)
             && let Some(grid) = doc.grid()
         {
             let more = doc.col + widths.len() < grid.columns.len();
@@ -152,7 +216,7 @@ impl Canvas<'_> {
                 DIM,
             );
             self.grid(s, grid, &widths);
-        } else if doc.messages {
+        } else if matches!(doc.output, Output::Messages) {
             self.tool(
                 r(m.w - 38., y + 4., 31., 28.),
                 "copy.svg",

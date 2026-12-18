@@ -9,6 +9,7 @@ use warpui::{
 pub enum Input {
     Hover(Cmd),
     Press(Cmd, f32, f32, bool, u32),
+    Context(Cmd, f32, f32),
     Drag(f32, f32),
     Release,
     Scroll(f32, f32, f32, f32, bool),
@@ -26,6 +27,9 @@ impl fmt::Debug for Input {
 impl TypedActionView for Studio {
     type Action = Input;
     fn handle_action(&mut self, input: &Input, ctx: &mut Ctx<'_>) {
+        if self.updating_vault {
+            return;
+        }
         // A delayed preview must not take focus once the user resumes editing.
         if matches!(
             input,
@@ -43,9 +47,58 @@ impl TypedActionView for Studio {
                 }
                 self.drag = Cmd::Nothing;
             }
+            Input::Context(cmd, x, y) => {
+                self.drag = Cmd::Nothing;
+                self.last_session_click = None;
+                self.conn_mut().clear_pending_preview();
+                self.context_database = match *cmd {
+                    Cmd::Session(i) if i < self.connections.len() => {
+                        self.current = i;
+                        None
+                    }
+                    Cmd::Database(i) if i < self.conn().databases.len() => {
+                        Some(self.conn().databases[i].clone())
+                    }
+                    _ => {
+                        self.menu = None;
+                        ctx.notify();
+                        return;
+                    }
+                };
+                self.grid_focus = false;
+                self.menu = Some(Menu::Explorer);
+                self.menu_top = 0;
+                self.context_at = (*x, *y);
+            }
             Input::Press(cmd, x, y, shift, count) => {
                 self.drag = Cmd::Nothing;
-                match *cmd {
+                // Selecting a server can collapse the previous tree and move the clicked row.
+                let previous = self.last_session_click.take();
+                let target = if *count == 2
+                    && self.menu.is_none()
+                    && self.form.is_none()
+                    && !self.about
+                    && self.confirm.is_none()
+                    && let Some((id, px, py)) = previous
+                    && (px - x).abs() < 6.
+                    && (py - y).abs() < 6.
+                    && let Some(index) = self.index_of(id)
+                {
+                    Cmd::Session(index)
+                } else {
+                    *cmd
+                };
+                match target {
+                    Cmd::Session(i) if i < self.connections.len() => {
+                        if *count == 2 {
+                            self.current = i;
+                            self.grid_focus = false;
+                            self.reconnect(i, true, ctx);
+                        } else {
+                            self.last_session_click = Some((self.connections[i].id, *x, *y));
+                            self.command(target, ctx);
+                        }
+                    }
                     Cmd::Editor | Cmd::Field(_) | Cmd::SplitX | Cmd::SplitY => {
                         self.drag = *cmd;
                         self.point(*x, *y, *shift, *count);
@@ -156,8 +209,20 @@ impl Studio {
             );
         } else if y >= m.split {
             let t = self.t();
+            let step = self.fonts.advance;
             let d = self.doc_mut();
-            if d.messages {
+            if let Some(json) = d.json() {
+                if shift || dx.abs() > dy.abs() {
+                    let cols = ((m.w - m.x - 40.) / step).max(1.) as usize;
+                    d.col = shifted(
+                        d.col,
+                        if shift { dy } else { dx },
+                        json.width.saturating_sub(cols),
+                    );
+                } else {
+                    d.row = shifted(d.row, dy, json.len().saturating_sub(m.json_rows()));
+                }
+            } else if matches!(d.output, Output::Messages) {
                 let chars = ((m.w - m.x - 34.) / self.fonts.advance).max(1.) as usize;
                 let d = self.doc_mut();
                 let lines: usize = d
@@ -234,6 +299,12 @@ impl Studio {
     }
 
     fn clipboard(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        if self.grid_focus && self.form.is_none() && self.doc().json().is_some() {
+            if cmd == Cmd::Copy {
+                self.files(Cmd::CopyGrid, ctx);
+            }
+            return;
+        }
         if cmd == Cmd::Paste {
             let text = ctx.clipboard().read().plain_text;
             if !text.is_empty() {
@@ -329,6 +400,25 @@ impl Studio {
             }
             return;
         }
+        if self.grid_focus && self.doc().json().is_some() && !ctrl {
+            let cols = ((m.w - m.x - 40.) / self.fonts.advance).max(1.) as usize;
+            let doc = self.doc_mut();
+            let view = doc.json().unwrap();
+            let page = m.json_rows();
+            let max = view.len().saturating_sub(page);
+            match key {
+                "up" => doc.row = doc.row.saturating_sub(1),
+                "down" => doc.row = (doc.row + 1).min(max),
+                "pageup" => doc.row = doc.row.saturating_sub(page),
+                "pagedown" => doc.row = (doc.row + page).min(max),
+                "left" => doc.col = doc.col.saturating_sub(4),
+                "right" => doc.col = (doc.col + 4).min(view.width.saturating_sub(cols)),
+                "home" => doc.row = 0,
+                "end" => doc.row = max,
+                _ => {}
+            }
+            return;
+        }
         let cmd = match (ctrl, key) {
             (true, "n") => Cmd::New,
             (true, "o") => Cmd::Open,
@@ -420,10 +510,11 @@ impl Studio {
                     self.confirmed(c, ctx);
                 }
             }
-            Exit | Disconnect | Close(_) => {
+            Exit | Disconnect | Remove | Close(_) => {
                 let ask = match cmd {
                     Exit => self.needs_confirmation(),
-                    Disconnect => self.conn().driver.is_some(),
+                    Disconnect => self.conn().driver.is_some() || self.conn().opening.is_some(),
+                    Remove => !self.conn().scratch(),
                     Close(i) => self.conn().tabs.get(i).is_some_and(|d| d.dirty),
                     _ => false,
                 };
@@ -442,17 +533,22 @@ impl Studio {
                 }
             }
             About => self.about = true,
+            Sample => self.sample(ctx),
+            Reconnect => self.reconnect(self.current, true, ctx),
+            NewHere => self.new_here(ctx),
+            RememberPassword if self.pending.is_none() => {
+                if let Some(f) = &mut self.form {
+                    f.forget_password = !f.forget_password;
+                }
+            }
             Connect if self.pending.is_none() => {
                 self.grid_focus = false;
                 self.form = Some(Form::default());
             }
             AnotherDatabase if self.pending.is_none() => {
-                let mut f = Form {
-                    auth: self.conn().auth,
-                    focus: 1,
-                    ..Default::default()
-                };
-                f.fields[0] = sql_studio::editor::Editor::new(&self.conn().name);
+                let mut f = Form::for_profile(&self.conn().profile);
+                f.fields[1] = Default::default();
+                f.focus = 1;
                 self.grid_focus = false;
                 self.form = Some(f);
             }
@@ -484,12 +580,7 @@ impl Studio {
                     f.trust = !f.trust;
                 }
             }
-            New => {
-                let name = format!("{}{}.sql", t("Query", "Consulta"), self.next_tab);
-                self.next_tab += 1;
-                self.conn_mut().add_tab(Document::new(name, ""));
-                self.grid_focus = false;
-            }
+            New => self.new_tab(self.current),
             Tab(i) if i < self.conn().tabs.len() => {
                 self.conn_mut().active = i;
                 self.grid_focus = false;
@@ -498,21 +589,6 @@ impl Studio {
                 self.connections[i].expanded = i != self.current || !self.connections[i].expanded;
                 self.current = i;
                 self.grid_focus = false;
-                let c = self.conn();
-                if c.driver.is_none() && !c.busy && self.pending.is_none() {
-                    if c.demo() {
-                        self.connect(ctx);
-                    } else {
-                        let mut f = Form {
-                            auth: c.auth,
-                            reconnect: true,
-                            ..Default::default()
-                        };
-                        f.fields[0] = sql_studio::editor::Editor::new(&c.name);
-                        f.fields[1] = sql_studio::editor::Editor::new(&c.database);
-                        self.form = Some(f);
-                    }
-                }
             }
             Refresh => self.request(
                 Request::Catalog {
@@ -564,7 +640,8 @@ impl Studio {
             }
             ToggleTree => self.show_tree = !self.show_tree,
             ToggleOutput => self.show_output = !self.show_output,
-            Messages | Results | Set(_) => {
+            JsonBody => self.grid_focus = true,
+            Messages | Results | Json | Set(_) => {
                 self.show_output = true;
                 let doc = self.doc_mut();
                 if let Set(i) = cmd
@@ -572,9 +649,22 @@ impl Studio {
                 {
                     doc.set = i;
                 }
-                doc.messages = cmd == Messages;
+                let json = cmd == Json || matches!(cmd, Set(_)) && doc.json().is_some();
+                doc.output = if json && let Some(grid) = doc.grid() {
+                    let Some(view) = crate::json_view::JsonView::from_grid(grid) else {
+                        return self.error(t(
+                            "This JSON exceeds 32 MiB. Select fewer rows.",
+                            "El JSON supera 32 MiB. Selecciona menos filas.",
+                        ));
+                    };
+                    Output::Json(view)
+                } else if cmd == Messages {
+                    Output::Messages
+                } else {
+                    Output::Table
+                };
                 doc.reset_grid();
-                self.grid_focus = false;
+                self.grid_focus = doc.json().is_some();
             }
             Cell(i, j) => {
                 self.doc_mut().selected = Some((i, j));
@@ -614,15 +704,10 @@ impl Studio {
     fn confirmed(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         match cmd {
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
+            Cmd::Remove => self.remove_connection(ctx),
             Cmd::Disconnect => {
-                let connection = self.conn_mut();
-                connection.clear_pending_preview();
-                connection.driver = None;
-                connection.databases.clear();
-                connection.objects.clear();
-                connection.groups = Default::default();
-                connection.expanded = false;
-                connection.doc_mut().status = Status::Disconnected;
+                self.conn_mut().disconnect();
+                self.restore_next(ctx);
             }
             Cmd::Close(i) if !self.conn().busy && i < self.conn().tabs.len() => {
                 let t = self.t();

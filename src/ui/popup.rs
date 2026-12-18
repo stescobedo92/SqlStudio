@@ -37,6 +37,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 ToggleOutput,
             ),
             (t("Results", "Resultados"), "", Results),
+            ("JSON", "", Json),
             (t("Messages", "Mensajes"), "", Messages),
             (
                 t("Light theme", "Tema claro"),
@@ -65,14 +66,54 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Copy results", "Copiar resultados"), "", CopyGrid),
             (t("Export to CSV…", "Exportar a CSV…"), "", Export),
         ],
+        Menu::Explorer if s.context_database.is_some() => vec![(
+            t("New Query", "Nueva consulta"),
+            "",
+            if s.conn().busy { Nothing } else { NewHere },
+        )],
+        Menu::Explorer => vec![
+            (t("New Query", "Nueva consulta"), "", NewHere),
+            if s.conn().driver.is_some() || s.conn().opening.is_some() {
+                (t("Disconnect", "Desconectar"), "", Disconnect)
+            } else {
+                (t("Connect", "Conectar"), "", Reconnect)
+            },
+            (t("Delete connection…", "Eliminar conexión…"), "", Remove),
+        ],
         Menu::Connection => vec![
             (
                 t("Connect to SQL Server…", "Conectar a SQL Server…"),
                 "",
                 Connect,
             ),
-            (t("Refresh catalog", "Actualizar catálogo"), "", Refresh),
-            (t("Disconnect", "Desconectar"), "", Disconnect),
+            (
+                t("Refresh catalog", "Actualizar catálogo"),
+                "",
+                if s.conn().driver.is_some() {
+                    Refresh
+                } else {
+                    Nothing
+                },
+            ),
+            if s.conn().driver.is_some() || s.conn().opening.is_some() {
+                (t("Disconnect", "Desconectar"), "", Disconnect)
+            } else {
+                (
+                    t("Reconnect", "Reconectar"),
+                    "",
+                    if s.conn().scratch() {
+                        Nothing
+                    } else {
+                        Reconnect
+                    },
+                )
+            },
+            (
+                t("Delete connection…", "Eliminar conexión…"),
+                "",
+                if s.conn().scratch() { Nothing } else { Remove },
+            ),
+            (t("Open local sample", "Abrir ejemplo local"), "", Sample),
         ],
         Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
         Menu::Databases => {
@@ -93,7 +134,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                     )
                 })
                 .collect();
-            if s.conn().auth == sql_studio::db::Auth::Azure {
+            if s.conn().profile.auth == sql_studio::db::Auth::Azure {
                 options.push((
                     t("Open another database…", "Abrir otra base de datos…").into(),
                     "",
@@ -145,6 +186,24 @@ impl Canvas<'_> {
         self.hit(a, cmd);
     }
     pub(super) fn popup(&mut self, s: &Studio) {
+        if s.updating_vault {
+            self.surface.overlay = Some(self.surface.parts.len());
+            self.surface.hits.clear();
+            let x = (self.m.w - 390.) / 2.;
+            let y = (self.m.h - 62.) / 2.;
+            self.panel(r(x, y, 390., 62.));
+            self.label(
+                x + 18.,
+                y + 21.,
+                354.,
+                s.t()(
+                    "Updating secure storage…",
+                    "Actualizando el almacén de credenciales…",
+                ),
+                INK,
+            );
+            return;
+        }
         if s.menu.is_none() && s.form.is_none() && s.confirm.is_none() && !s.about {
             return;
         }
@@ -155,6 +214,17 @@ impl Canvas<'_> {
         self.hit(r(0., 0., m.w, m.h), Cmd::Dismiss);
         if let Some(menu) = s.menu {
             let (mut x, y) = match menu {
+                Menu::Explorer => {
+                    let height = if s.context_database.is_some() {
+                        38.
+                    } else {
+                        98.
+                    };
+                    (
+                        s.context_at.0,
+                        s.context_at.1.min(m.h - height - 10.).max(6.),
+                    )
+                }
                 Menu::Databases => (if m.w < 890. { 160. } else { 345. }, 76.),
                 Menu::Tabs => (m.w - 278., TOP + 34.),
                 _ => (
@@ -184,7 +254,7 @@ impl Canvas<'_> {
             for (i, (title, shortcut, cmd)) in entries.iter().skip(first).take(page).enumerate() {
                 let top = y + 4. + 30. * i as f32;
                 let row = r(x + 4., top, 261., 30.);
-                if self.hot(*cmd) {
+                if *cmd != Cmd::Nothing && self.hot(*cmd) {
                     self.round(row, PALE, 4.);
                 }
                 self.hit(row, *cmd);
@@ -193,7 +263,11 @@ impl Canvas<'_> {
                     top + 6.,
                     if shortcut.is_empty() { 242. } else { 179. },
                     title,
-                    INK,
+                    match cmd {
+                        Cmd::Remove => RED,
+                        Cmd::Nothing => GRAY,
+                        _ => INK,
+                    },
                 );
                 if *shortcut == "✓" {
                     self.icon(x + 233., top + 7., "check.svg", BLUE, 16.);
@@ -217,6 +291,14 @@ impl Canvas<'_> {
             let y = (m.h - 166.) / 2.;
             self.panel(r(x, y, 440., 166.));
             let (title, info, ok) = match confirm {
+                Cmd::Remove => (
+                    t("Delete connection?", "¿Eliminar conexión?"),
+                    t(
+                        "Saved login, tabs and unsaved edits will be removed.",
+                        "Se borrarán el perfil, las pestañas y los cambios.",
+                    ),
+                    t("Delete", "Eliminar"),
+                ),
                 Cmd::Disconnect => (
                     t("Disconnect server", "Desconectar servidor"),
                     t(
@@ -244,6 +326,15 @@ impl Canvas<'_> {
             };
             self.text(r(x + 20., y + 17., 370., 26.), title, INK, 18., true);
             self.label(x + 20., y + 59., 403., info, DIM);
+            if confirm == Cmd::Remove {
+                self.text(
+                    r(x + 20., y + 81., 400., 20.),
+                    s.conn().title(t),
+                    RED,
+                    13.5,
+                    true,
+                );
+            }
             self.button(
                 r(x + 187., y + 111., 91., 34.),
                 t("Cancel", "Cancelar"),
@@ -509,11 +600,29 @@ impl Canvas<'_> {
                     w - 73.,
                     t(
                         "Trust server certificate",
-                        "Confiar en el certificado del servidor",
+                        "Confiar en certificado del servidor",
                     ),
                     INK,
                 );
                 self.hit(r(x + 20., sy - 4., w - 48., 24.), Cmd::Trust);
+            }
+            if f.auth == Auth::Sql {
+                let bx = x + w - 205.;
+                let a = r(bx, sy, 16., 16.);
+                self.round(a, if f.forget_password { GRAY } else { PRIMARY }, 3.);
+                if f.forget_password {
+                    self.rect(r(a.x + 1., a.y + 1., 14., 14.), SURFACE);
+                } else {
+                    self.icon(a.x + 1., a.y + 1., "check.svg", WHITE, 14.);
+                }
+                self.label(
+                    bx + 23.,
+                    sy - 1.,
+                    168.,
+                    t("Remember password", "Guardar contraseña"),
+                    INK,
+                );
+                self.hit(r(bx - 4., sy - 4., 188., 24.), Cmd::RememberPassword);
             }
             let hint = match f.auth {
                 Auth::Azure | Auth::Entra if cfg!(windows) => t(

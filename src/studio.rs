@@ -1,7 +1,14 @@
+use crate::json_view::JsonView;
 use sql_studio::db::{Auth, Bridge, DbObject, Grid, Reply, Request};
 use sql_studio::editor::{DEMO_QUERY, Editor, FIRST_QUERY, batches};
 use sql_studio::preferences::{Language, Preferences, Theme, Translate};
-use std::cell::Cell;
+use sql_studio::profiles::{self, Profile};
+use std::{
+    cell::Cell,
+    collections::VecDeque,
+    sync::atomic::{AtomicU64, Ordering},
+};
+mod connections;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
 
 use crate::{
@@ -19,6 +26,7 @@ pub enum Menu {
     Help,
     Databases,
     Tabs,
+    Explorer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +46,11 @@ pub enum Cmd {
     Submit,
     Auth(Auth),
     Trust,
+    RememberPassword,
+    Reconnect,
+    Remove,
+    Sample,
+    NewHere,
     Field(usize),
     Disconnect,
     Refresh,
@@ -61,6 +74,8 @@ pub enum Cmd {
     Run,
     Stop,
     Results,
+    Json,
+    JsonBody,
     Messages,
     Set(usize),
     Cell(usize, usize),
@@ -79,7 +94,7 @@ pub enum Cmd {
 #[derive(Default)]
 pub struct Form {
     pub auth: Auth,
-    pub reconnect: bool,
+    pub forget_password: bool,
     pub fields: [Editor; 4],
     pub focus: usize,
     pub trust: bool,
@@ -154,7 +169,7 @@ impl Form {
             _ => 2,
         }
     }
-    fn request(&mut self, t: Translate) -> Result<Request, &'static str> {
+    fn login(&mut self, t: Translate) -> Result<(Profile, String), &'static str> {
         self.error.clear();
         self.details = false;
         self.copied = false;
@@ -181,7 +196,11 @@ impl Form {
                 ));
             }
         }
-        let user = self.fields[2].text.trim().to_string();
+        let user = if self.auth == Auth::Windows {
+            String::new()
+        } else {
+            self.fields[2].text.trim().to_string()
+        };
         if self.auth == Auth::Sql && user.is_empty() {
             self.focus = 2;
             return Err(t(
@@ -189,14 +208,15 @@ impl Form {
                 "Escribe el usuario de SQL Server.",
             ));
         }
-        Ok(Request::Connect {
+        let profile = Profile {
             server,
             auth: self.auth,
             database: self.fields[1].text.trim().into(),
             user,
-            password: std::mem::take(&mut self.fields[3]).text,
             trust: self.trust && !self.auth.is_entra(),
-        })
+            remember_password: self.auth == Auth::Sql && !self.forget_password,
+        };
+        Ok((profile, std::mem::take(&mut self.fields[3]).text))
     }
 }
 
@@ -248,6 +268,12 @@ impl Status {
     }
 }
 
+pub enum Output {
+    Table,
+    Messages,
+    Json(JsonView),
+}
+
 pub struct Document {
     pub name: String,
     pub editor: Editor,
@@ -255,7 +281,7 @@ pub struct Document {
     preview: Option<(String, DbObject)>,
     pub result: Reply,
     pub set: usize,
-    pub messages: bool,
+    pub output: Output,
     pub row: usize,
     pub col: usize,
     pub selected: Option<(usize, usize)>,
@@ -271,7 +297,7 @@ impl Document {
             preview: None,
             result: Reply::default(),
             set: 0,
-            messages: false,
+            output: Output::Table,
             row: 0,
             col: 0,
             selected: None,
@@ -310,6 +336,13 @@ impl Document {
         self.col = 0;
         self.selected = None;
     }
+    pub fn json(&self) -> Option<&JsonView> {
+        match &self.output {
+            Output::Json(view) => Some(view),
+            _ => None,
+        }
+    }
+
     pub fn result_messages(&self, t: Translate) -> String {
         let mut lines = self.result.messages.clone();
         if let Some(msg) = &self.result.error {
@@ -321,8 +354,9 @@ impl Document {
 }
 
 pub struct Connection {
-    pub name: String,
-    pub auth: Auth,
+    pub id: u64,
+    pub profile: Profile,
+    pub opening: Option<(u64, Bridge)>,
     pub driver: Option<Bridge>,
     pub database: String,
     pub databases: Vec<String>,
@@ -338,18 +372,20 @@ pub struct Connection {
     pending_preview: Option<(usize, DbObject)>,
 }
 impl Connection {
-    fn new(name: String, auth: Auth, t: Translate) -> Self {
-        let demo = auth == Auth::Demo;
+    fn new(profile: Profile, t: Translate) -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let demo = profile.auth == Auth::Demo;
         let doc = if demo {
             Document::new("Sales.sql".into(), DEMO_QUERY)
         } else {
             Document::new(t("Query1.sql", "Consulta1.sql").into(), FIRST_QUERY)
         };
         Self {
-            name,
-            auth,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            database: profile.database.clone(),
+            profile,
+            opening: None,
             driver: None,
-            database: String::new(),
             databases: vec![],
             objects: vec![],
             groups: Default::default(),
@@ -364,7 +400,22 @@ impl Connection {
         }
     }
     pub fn demo(&self) -> bool {
-        self.auth == Auth::Demo
+        self.profile.auth == Auth::Demo
+    }
+    pub fn scratch(&self) -> bool {
+        self.profile.server.is_empty()
+    }
+    fn empty(t: Translate) -> Self {
+        let mut c = Self::new(
+            Profile {
+                auth: Auth::Windows,
+                server: String::new(),
+                ..Profile::demo()
+            },
+            t,
+        );
+        c.tabs[0].editor = Editor::default();
+        c
     }
     fn set_catalog(&mut self, databases: Vec<String>, objects: Vec<DbObject>) {
         self.databases = databases;
@@ -441,11 +492,17 @@ impl Connection {
 pub struct Studio {
     pub preferences: Preferences,
     pub checking_ui: bool,
+    store: profiles::Store,
+    pub updating_vault: bool,
     pub window: WindowId,
     pub fonts: Fonts,
     pub size: Cell<(f32, f32)>,
     pub connections: Vec<Connection>,
     pub current: usize,
+    restore: VecDeque<u64>,
+    pub last_session_click: Option<(u64, f32, f32)>,
+    pub context_at: (f32, f32),
+    pub context_database: Option<String>,
     pub pending: Option<Bridge>,
     pub attempt: u64,
     pub form: Option<Form>,
@@ -475,18 +532,27 @@ impl Studio {
         } else {
             Preferences::load()
         };
+        let store = profiles::Store::Local;
+        #[cfg(feature = "visual-test")]
+        let store = if checking_ui {
+            profiles::Store::Sandbox(tempfile::tempdir().expect("isolated UI test storage"))
+        } else {
+            store
+        };
         let mut s = Self {
             preferences,
             checking_ui,
+            store,
+            updating_vault: false,
             window: ctx.window_id(),
             fonts,
             size: Cell::new((1240., 790.)),
-            connections: vec![Connection::new(
-                "SQLite".into(),
-                Auth::Demo,
-                preferences.language.translator(),
-            )],
             current: 0,
+            connections: Vec::new(),
+            restore: VecDeque::new(),
+            last_session_click: None,
+            context_at: (0., 0.),
+            context_database: None,
             pending: None,
             attempt: 0,
             form: None,
@@ -504,7 +570,7 @@ impl Studio {
             next_tab: 2,
             grid_focus: false,
         };
-        s.connect(ctx);
+        s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
         if checking_ui {
             crate::visual::start(ctx);
@@ -546,78 +612,9 @@ impl Studio {
             let d = self.doc_mut();
             d.status = Status::Failed;
             d.result.error = Some(msg);
-            d.messages = true;
+            d.output = Output::Messages;
             d.row = 0;
         }
-    }
-
-    pub fn connect(&mut self, ctx: &mut Ctx<'_>) {
-        if self.pending.is_some() {
-            return;
-        }
-        let t = self.t();
-        let (name, auth, request) = match self.form.as_mut() {
-            Some(f) => match f.request(t) {
-                Ok(req) => (f.fields[0].text.trim().to_owned(), f.auth, req),
-                Err(e) => return self.error(e),
-            },
-            None => ("SQLite".into(), Auth::Demo, Request::demo()),
-        };
-        let reuse = self.form.as_ref().is_none_or(|f| f.reconnect)
-            && self.conn().name == name
-            && self.conn().auth == auth;
-        let previous = self.current;
-        let driver = match Bridge::open(t) {
-            Ok(d) => d,
-            Err(e) => return self.error(e.to_string()),
-        };
-        let task = driver.send_localized(request, self.preferences.language);
-        self.pending = Some(driver);
-        self.attempt += 1;
-        let attempt = self.attempt;
-        ctx.spawn(task, move |s, reply, ctx| {
-            if attempt != s.attempt {
-                return;
-            }
-            let Some(bridge) = s.pending.take() else {
-                return;
-            };
-            match reply {
-                Ok(r) if r.connected && r.error.is_none() => {
-                    if reuse {
-                        s.current = previous;
-                    } else {
-                        s.connections.push(Connection::new(name, auth, s.t()));
-                        s.current = s.connections.len() - 1;
-                    }
-                    s.form = None;
-                    s.grid_focus = false;
-                    s.tree_top = 0;
-                    let session = s.conn_mut();
-                    session.expanded = true;
-                    session.driver = Some(bridge);
-                    session.database = r.database;
-                    session.set_catalog(r.databases, r.objects);
-                    session.doc_mut().status = Status::Connected;
-                    // Una edición o selección durante el arranque exige una ejecución explícita.
-                    if auth == Auth::Demo
-                        && attempt == 1
-                        && session.active == 0
-                        && !session.doc().dirty
-                        && session.doc().editor.text == DEMO_QUERY
-                        && session.doc().editor.selection().is_empty()
-                    {
-                        s.run(ctx);
-                    }
-                }
-                Ok(r) => s
-                    .error(r.error.unwrap_or(
-                        t("Unable to connect.", "No se estableció la conexión.").into(),
-                    )),
-                Err(e) => s.error(e.to_string()),
-            }
-            ctx.notify();
-        });
     }
 
     pub fn open_object(&mut self, index: usize, ctx: &mut Ctx<'_>) {
@@ -661,10 +658,17 @@ impl Studio {
     }
 
     pub fn request(&mut self, request: Request, ctx: &mut Ctx<'_>) {
-        self.request_at(self.current, self.conn().active, request, ctx);
+        self.request_at(self.current, self.conn().active, request, None, ctx);
     }
 
-    fn request_at(&mut self, i: usize, tab: usize, request: Request, ctx: &mut Ctx<'_>) {
+    fn request_at(
+        &mut self,
+        i: usize,
+        tab: usize,
+        request: Request,
+        new_query: Option<String>,
+        ctx: &mut Ctx<'_>,
+    ) {
         let query = matches!(request, Request::Query { .. });
         let session = &mut self.connections[i];
         if session.busy {
@@ -676,12 +680,16 @@ impl Studio {
                 "Abre una conexión para continuar.",
             ));
         };
+        let id = session.id;
         let task = driver.send_localized(request, self.preferences.language);
         session.busy = true;
         if query {
             session.tabs[tab].status = Status::Executing;
         }
         ctx.spawn(task, move |s, result, ctx| {
+            let Some(i) = s.index_of(id) else {
+                return;
+            };
             let session = &mut s.connections[i];
             session.busy = false;
             session.cancelling = false;
@@ -705,6 +713,19 @@ impl Studio {
                     std::mem::take(&mut reply.objects),
                 );
             }
+            if let Some(name) = &new_query
+                && reply.error.is_none()
+                && (!reply.connected || &session.database != name)
+            {
+                reply.error = Some(
+                    s.preferences.language.translator()(
+                        "Could not select the requested database.",
+                        "No se pudo seleccionar la base solicitada.",
+                    )
+                    .into(),
+                );
+            }
+            let selected = reply.error.is_none();
             let d = &mut session.tabs[tab];
             if query || reply.error.is_some() {
                 d.status = if reply.error.is_some() {
@@ -714,7 +735,11 @@ impl Studio {
                 } else {
                     Status::Done
                 };
-                d.messages = reply.error.is_some() || reply.sets.is_empty();
+                d.output = if reply.error.is_some() || reply.sets.is_empty() {
+                    Output::Messages
+                } else {
+                    Output::Table
+                };
                 d.result = reply;
                 d.set = 0;
                 d.reset_grid();
@@ -722,13 +747,18 @@ impl Studio {
                     s.show_output = true;
                 }
             }
-            if query && changed && session.driver.is_some() {
+            if new_query.is_some() {
+                if selected {
+                    s.new_tab(i);
+                }
+            } else if query && changed && session.driver.is_some() {
                 s.request_at(
                     i,
                     tab,
                     Request::Catalog {
                         database: String::new(),
                     },
+                    None,
                     ctx,
                 );
             } else if !changed
@@ -800,7 +830,7 @@ mod tests {
             ..Form::default()
         };
         f.fields[0] = Editor::new("example.database.windows.net");
-        assert!(f.request(t).is_err());
+        assert!(f.login(t).is_err());
         assert_eq!(f.focus, 1);
         f.fields[1] = Editor::new("Reporting");
         f.fields[2] = Editor::new("user@example.com");
@@ -811,7 +841,9 @@ mod tests {
             user,
             password,
             trust,
-        }) = f.request(t)
+        }) = f
+            .login(t)
+            .map(|(profile, password)| profile.request(password))
         else {
             panic!("Expected a valid request");
         };
@@ -829,10 +861,10 @@ mod tests {
             auth: Auth::Sql,
             ..Form::default()
         };
-        assert!(f.request(t).is_err());
+        assert!(f.login(t).is_err());
         assert_eq!(f.focus, 0);
         f.fields[0] = Editor::new("  localhost  ");
-        assert!(f.request(t).is_err());
+        assert!(f.login(t).is_err());
         assert_eq!(f.focus, 2);
         f.fields[2] = Editor::new("usuario");
         f.fields[3] = Editor::new(" prueba ;= # ");
@@ -842,7 +874,9 @@ mod tests {
             password,
             trust,
             ..
-        }) = f.request(t)
+        }) = f
+            .login(t)
+            .map(|(profile, password)| profile.request(password))
         else {
             panic!("Fallo al construir la conexión");
         };
@@ -856,7 +890,14 @@ mod tests {
     #[test]
     fn object_previews_only_run_generated_selects_and_keep_edits() {
         let t = Language::En.translator();
-        let mut session = Connection::new("example".into(), Auth::Azure, t);
+        let mut session = Connection::new(
+            Profile {
+                server: "example".into(),
+                auth: Auth::Azure,
+                ..Profile::demo()
+            },
+            t,
+        );
         let objects = ["table", "view", "proc", "other"].map(|kind| DbObject {
             schema: "sales]".into(),
             name: "items]; DROP TABLE x;--".into(),
@@ -901,8 +942,14 @@ mod tests {
 
     #[test]
     fn catalog_keeps_identifiers_quoted_and_groups_by_type() {
-        let mut session =
-            Connection::new("localhost".into(), Auth::Windows, Language::En.translator());
+        let mut session = Connection::new(
+            Profile {
+                server: "localhost".into(),
+                auth: Auth::Windows,
+                ..Profile::demo()
+            },
+            Language::En.translator(),
+        );
         let items = ["view", "table", "proc", "table"].map(|kind| DbObject {
             schema: "ventas]".into(),
             name: "Precios ] 2026".into(),

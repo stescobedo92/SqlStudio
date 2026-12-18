@@ -38,7 +38,7 @@ pub struct Preferences {
 }
 
 impl Preferences {
-    fn directories() -> Option<ProjectDirs> {
+    pub(crate) fn directories() -> Option<ProjectDirs> {
         ProjectDirs::from("com", "stescobedo92", "SqlStudio")
     }
 

@@ -1,4 +1,4 @@
-use crate::studio::{Cmd, Ctx, Document, Status, Studio};
+use crate::studio::{Cmd, Ctx, Document, Output, Status, Studio};
 use sql_studio::db::Grid;
 use std::path::Path;
 use std::{fs, io::Read};
@@ -44,10 +44,20 @@ fn file_name(path: &str) -> String {
         .into_owned()
 }
 
+impl Document {
+    fn output_text(&self, csv: bool, t: sql_studio::preferences::Translate) -> Option<String> {
+        match &self.output {
+            Output::Json(view) if !csv => Some(view.text.clone()),
+            Output::Messages if !csv => Some(self.result_messages(t)),
+            _ => self.grid().map(|grid| table(grid, csv)),
+        }
+    }
+}
+
 impl Studio {
     pub(super) fn files(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         let t = self.t();
-        let connection = self.current;
+        let connection = self.conn().id;
         let tab = self.conn().active;
         if cmd == Cmd::Open {
             ctx.open_file_picker(
@@ -75,7 +85,10 @@ impl Studio {
                                         file_name(&path),
                                         text.trim_start_matches('\u{feff}'),
                                     );
-                                    s.current = connection;
+                                    let Some(index) = s.index_of(connection) else {
+                                        return;
+                                    };
+                                    s.current = index;
                                     s.conn_mut().add_tab(d);
                                     s.grid_focus = false;
                                 }
@@ -102,10 +115,8 @@ impl Studio {
         let doc = self.doc();
         let contents = if cmd == Cmd::Save {
             doc.editor.text.clone()
-        } else if doc.messages && cmd == Cmd::CopyGrid {
-            doc.result_messages(t)
-        } else if let Some(g) = doc.grid() {
-            table(g, cmd == Cmd::Export)
+        } else if let Some(text) = doc.output_text(cmd == Cmd::Export, t) {
+            text
         } else {
             return;
         };
@@ -129,7 +140,10 @@ impl Studio {
                 };
                 match fs::write(&path, &contents) {
                     Ok(()) => {
-                        let Some(d) = s.connections[connection].tabs.get_mut(tab) else {
+                        let Some(d) = s
+                            .index_of(connection)
+                            .and_then(|i| s.connections[i].tabs.get_mut(tab))
+                        else {
                             return;
                         };
                         if cmd == Cmd::Save && d.editor.text == contents {
@@ -155,9 +169,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn copying_json_uses_current_set_and_csv_remains_tabular() {
+        let t = sql_studio::preferences::Language::En.translator();
+        let mut doc = Document::new("test.sql".into(), "");
+        for value in ["001", "002"] {
+            doc.result.sets.push(Grid {
+                columns: vec!["id".into()],
+                rows: vec![vec![Some(value.into())]],
+                kinds: vec!["s".into()],
+                truncated: false,
+            });
+        }
+        doc.set = 1;
+        let view = crate::json_view::JsonView::from_grid(doc.grid().unwrap()).unwrap();
+        let preview = view.text.clone();
+        doc.output = Output::Json(view);
+        let copied = doc.output_text(false, t).unwrap();
+        assert_eq!(preview, copied);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&copied).unwrap()[0]["id"],
+            "002"
+        );
+        assert_eq!(doc.output_text(true, t).unwrap(), "\"id\"\r\n\"002\"\r\n");
+    }
+
+    #[test]
     fn csv_escapes_quotes_and_formulas() {
         let g = Grid {
             columns: vec!["A".into(), "B".into()],
+            kinds: Vec::new(),
             rows: vec![
                 vec![Some("a,\"b\"".into()), Some("=1+1".into())],
                 vec![None, Some("-32".into())],

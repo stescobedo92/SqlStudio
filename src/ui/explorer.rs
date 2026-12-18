@@ -22,19 +22,24 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
         offset += n;
     };
     for (i, conn) in s.connections.iter().enumerate() {
+        if conn.scratch() {
+            continue;
+        }
         let open = i == s.current && conn.expanded && conn.driver.is_some();
         append(1, &|_| Entry {
             level: 0,
             arrow: Some(open),
             icon: "server.svg",
-            color: if conn.driver.is_some() { GREEN } else { GRAY },
-            title: if conn.demo() {
-                t("Local sample (SQLite)", "Ejemplo local (SQLite)").into()
+            color: if conn.opening.is_some() {
+                GOLD
+            } else if conn.driver.is_some() {
+                GREEN
             } else {
-                conn.name.clone()
+                GRAY
             },
+            title: conn.title(t),
             cmd: Cmd::Session(i),
-            selected: false,
+            selected: i == s.current && !open,
         });
         if !open {
             continue;
@@ -150,7 +155,7 @@ impl Canvas<'_> {
             r(m.x - 73., TOP + 38., 30., 30.),
             "unplug.svg",
             "",
-            if s.conn().driver.is_some() {
+            if s.conn().driver.is_some() || s.conn().opening.is_some() {
                 Cmd::Disconnect
             } else {
                 Cmd::Nothing
@@ -170,6 +175,15 @@ impl Canvas<'_> {
         );
         self.rect(r(0., TOP + 72., m.x, 1.), EDGE);
         let total = tree_len(s);
+        if total == 0 {
+            self.label(
+                16.,
+                TOP + 88.,
+                m.x - 28.,
+                t("No saved connections", "Sin conexiones guardadas"),
+                DIM,
+            );
+        }
         let top = s.tree_top.min(total.saturating_sub(m.tree_rows));
         let (_, rows) = entries(s, top..top + m.tree_rows);
         for (n, item) in rows.iter().enumerate() {

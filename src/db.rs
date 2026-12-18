@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use futures::channel::oneshot;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Auth {
     Demo,
@@ -112,6 +112,9 @@ impl DbObject {
 pub struct Grid {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Option<String>>>,
+    // One type marker per cell, since SQLite can mix numbers and text in one column.
+    #[serde(default)]
+    pub kinds: Vec<String>,
     pub truncated: bool,
 }
 
@@ -256,6 +259,31 @@ impl Bridge {
         request: Request,
         language: Language,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        self.send_with(move || Ok(request), language)
+    }
+
+    pub fn reconnect(
+        &self,
+        profile: crate::profiles::Profile,
+        language: Language,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        let t = language.translator();
+        self.send_with(
+            move || {
+                profile.saved_request().map_err(|_| anyhow::anyhow!("{}", t(
+            "Enter your password to reconnect. The saved credential is unavailable.",
+            "Escribe tu contraseña para reconectar. La credencial guardada no está disponible."
+        )))
+            },
+            language,
+        )
+    }
+
+    fn send_with<F: FnOnce() -> Result<Request> + Send + 'static>(
+        &self,
+        prepare: F,
+        language: Language,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
         #[derive(Serialize)]
         struct Envelope<'a> {
             language: Language,
@@ -270,6 +298,7 @@ impl Bridge {
         let (sender, receiver) = oneshot::channel();
         let task = thread::Builder::new().name("sql-io".into()).spawn(move || {
             let result = (|| -> Result<Reply> {
+                let request = prepare()?;
                 let mut line = serde_json::to_vec(&Envelope {
                     language,
                     owner_pid: std::process::id(),
@@ -415,6 +444,8 @@ mod tests {
             }))
         };
         assert!(query("invalid syntax").unwrap().error.is_some());
+        let types = query("SELECT 42 AS value UNION ALL SELECT '0042' UNION ALL SELECT 1.25;")?;
+        assert_eq!(types.sets[0].kinds, ["n", "s", "n"]);
         let reply = query("SELECT COUNT(*) FROM Sales; SELECT NULL, 'México';")?;
         assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
         assert_eq!(reply.sets[1].rows[0], [None, Some("México".into())]);
@@ -479,6 +510,10 @@ mod tests {
         );
         assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("master"));
         assert!(reply.messages.iter().any(|m| m == "OK"));
+        let typed = block_on(session.send(Request::Query {
+            batches: vec!["SELECT CAST(1 AS bit), '0042', 123.4500, 42, NULL;".into()],
+        }))?;
+        assert_eq!(typed.sets[0].kinds, ["bsnns"]);
         let script = r#"SET NOCOUNT ON;
 CREATE TABLE #orders (id int IDENTITY, amount decimal(10,2));
 GO
