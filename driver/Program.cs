@@ -45,7 +45,7 @@ await pending;
 cancel?.Dispose();
 
 record Request(string Op, string? Auth, string? Server, string? Database, string? User,
-               string? Password, bool Trust, string[]? Batches);
+               string? Password, bool Trust, string[]? Batches, string? Language = null);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, bool Truncated);
 sealed class Reply
@@ -67,6 +67,8 @@ sealed class Session : IDisposable
     Reply current = new();
     int budget;
     bool cellTruncated;
+    bool spanish;
+    string T(string en, string es) => spanish ? es : en;
     const int CellLimit = 8192;
     // La sesión procesa un solo lector a la vez. Reutilizar los búferes entre filas.
     readonly char[] textBuffer = new char[CellLimit + 1];
@@ -97,7 +99,7 @@ sealed class Session : IDisposable
 
     static SqlConnection SqlServer(Request r)
     {
-        if (string.IsNullOrWhiteSpace(r.Server)) throw new ArgumentException("Falta el servidor.");
+        if (string.IsNullOrWhiteSpace(r.Server)) throw new ArgumentException("Server is required.");
         var options = new SqlConnectionStringBuilder
         {
             DataSource = r.Server,
@@ -119,19 +121,21 @@ sealed class Session : IDisposable
                 if (!string.IsNullOrWhiteSpace(r.User)) options.UserID = r.User;
                 break;
             case "sql":
-                if (string.IsNullOrWhiteSpace(r.User)) throw new ArgumentException("Falta el usuario.");
+                if (string.IsNullOrWhiteSpace(r.User)) throw new ArgumentException("Username is required.");
                 options.Authentication = SqlAuthenticationMethod.SqlPassword;
                 options.UserID = r.User;
                 options.Password = r.Password ?? "";
                 break;
             default:
-                throw new ArgumentException("Autenticación desconocida.");
+                throw new ArgumentException("Unknown authentication type.");
         }
         return new SqlConnection(options.ConnectionString);
     }
 
     public async Task<Reply> Handle(Request request, CancellationToken token)
     {
+        spanish = request.Language == "es";
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(spanish ? "es" : "en");
         current = new Reply();
         budget = 4_000_000;
         var watch = Stopwatch.StartNew();
@@ -167,14 +171,14 @@ sealed class Session : IDisposable
                     }
                     break;
                 default:
-                    throw new InvalidOperationException("No hay una sesión abierta.");
+                    throw new InvalidOperationException(T("No open connection.", "No hay una sesión abierta."));
             }
         }
-        catch (Exception) when (token.IsCancellationRequested) { current.Error = "Operación cancelada."; }
-        catch (OperationCanceledException) { current.Error = "Operación cancelada."; }
+        catch (Exception) when (token.IsCancellationRequested) { current.Error = T("Operation cancelled.", "Operación cancelada."); }
+        catch (OperationCanceledException) { current.Error = T("Operation cancelled.", "Operación cancelada."); }
         catch (SqlException e)
         {
-            current.Error = $"SQL Server · {e.Number} · línea {e.LineNumber}\n{e.Message}";
+            current.Error = $"SQL Server · {e.Number} · {T("line", "línea")} {e.LineNumber}\n{e.Message}";
         }
         catch (Exception e) { current.Error = e.Message; }
         current.Elapsed = watch.ElapsedMilliseconds;
@@ -232,12 +236,12 @@ sealed class Session : IDisposable
             if (reader.FieldCount == 0) continue;
             if (current.Sets.Count >= 32 || budget <= 0)
             {
-                Message("Se alcanzó el límite de resultados visibles.");
+                Message(T("Result limit reached.", "Se alcanzó el límite de resultados visibles."));
                 continue;
             }
             int columns = Math.Min(reader.FieldCount, 256);
             var names = Enumerable.Range(0, columns).Select(i =>
-                string.IsNullOrEmpty(reader.GetName(i)) ? $"Columna {i + 1}" : reader.GetName(i)).ToArray();
+                string.IsNullOrEmpty(reader.GetName(i)) ? $"{T("Column", "Columna")} {i + 1}" : reader.GetName(i)).ToArray();
             var rows = new List<string?[]>();
             cellTruncated = false;
             bool truncated = columns < reader.FieldCount;
@@ -252,7 +256,7 @@ sealed class Session : IDisposable
                 }
                 rows.Add(row);
             }
-            if (cellTruncated) Message("Se acortaron valores largos en el resultado " + (current.Sets.Count + 1) + ".");
+            if (cellTruncated) Message(T("Long values were shortened in result ", "Se acortaron valores largos en el resultado ") + (current.Sets.Count + 1) + ".");
             current.Sets.Add(new(names, rows, truncated || cellTruncated));
         } while (await reader.NextResultAsync(token));
         current.Affected += Math.Max(0, reader.RecordsAffected);

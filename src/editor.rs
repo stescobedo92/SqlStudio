@@ -1,7 +1,8 @@
 use std::ops::Range;
 
-pub const DEMO_QUERY: &str = "-- Ventas recientes por cliente\nSELECT Pedido, Cliente, Ciudad, Producto,\n       Fecha, Estado, Total\nFROM Ventas\nORDER BY Pedido DESC;";
-pub const FIRST_QUERY: &str = "SELECT @@SERVERNAME AS Servidor,\n       DB_NAME() AS BaseDeDatos;";
+pub const DEMO_QUERY: &str = "-- Recent sales by customer\nSELECT OrderID, Customer, City, Product,\n       OrderDate, Status, Total\nFROM Sales\nORDER BY OrderID DESC;";
+pub const FIRST_QUERY: &str =
+    "SELECT @@SERVERNAME AS ServerName,\n       DB_NAME() AS DatabaseName;";
 
 #[derive(Default)]
 pub struct Editor {

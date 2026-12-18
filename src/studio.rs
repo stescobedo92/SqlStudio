@@ -1,5 +1,6 @@
 use sql_studio::db::{Auth, Bridge, DbObject, Grid, Reply, Request};
 use sql_studio::editor::{DEMO_QUERY, Editor, FIRST_QUERY, batches};
+use sql_studio::preferences::{Language, Preferences, Theme, Translate};
 use std::cell::Cell;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
 
@@ -62,6 +63,8 @@ pub enum Cmd {
     Cell(usize, usize),
     CopyGrid,
     Export,
+    SetTheme(Theme),
+    SetLanguage(Language),
     ToggleTree,
     ToggleOutput,
     SplitX,
@@ -88,16 +91,22 @@ impl Form {
             _ => 2,
         }
     }
-    fn request(&mut self) -> Result<Request, &'static str> {
+    fn request(&mut self, t: Translate) -> Result<Request, &'static str> {
         let server = self.fields[0].text.trim().to_string();
         if server.is_empty() {
             self.focus = 0;
-            return Err("Escribe el nombre del servidor.");
+            return Err(t(
+                "Enter the server name.",
+                "Escribe el nombre del servidor.",
+            ));
         }
         let user = self.fields[2].text.trim().to_string();
         if self.auth == Auth::Sql && user.is_empty() {
             self.focus = 2;
-            return Err("Escribe el usuario de SQL Server.");
+            return Err(t(
+                "Enter your SQL Server username.",
+                "Escribe el usuario de SQL Server.",
+            ));
         }
         Ok(Request::Connect {
             server,
@@ -107,6 +116,54 @@ impl Form {
             password: std::mem::take(&mut self.fields[3]).text,
             trust: self.trust,
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Status {
+    Ready,
+    Connected,
+    Disconnected,
+    Empty,
+    Executing,
+    Done,
+    Failed,
+    Cancelling,
+    Saved,
+    Copied,
+    Affected,
+}
+
+impl Status {
+    pub fn label(self, t: Translate, rows: u64) -> String {
+        match self {
+            Self::Ready => t("Ready", "Listo"),
+            Self::Connected => t("Connected", "Conexión establecida"),
+            Self::Disconnected => t("Disconnected", "Desconectado"),
+            Self::Empty => t("No SQL to execute", "No hay SQL para ejecutar"),
+            Self::Executing => t("Executing query…", "Ejecutando consulta…"),
+            Self::Done => t(
+                "Query executed successfully",
+                "Consulta ejecutada correctamente",
+            ),
+            Self::Failed => t("Operation failed", "Error en la operación"),
+            Self::Cancelling => t("Cancelling…", "Cancelando…"),
+            Self::Saved => t("File saved", "Archivo guardado"),
+            Self::Copied => t("Copied to clipboard", "Copiado al portapapeles"),
+            Self::Affected => {
+                return format!(
+                    "{} · {} {}",
+                    t("Query completed", "Consulta completada"),
+                    rows,
+                    if rows == 1 {
+                        t("row affected", "fila afectada")
+                    } else {
+                        t("rows affected", "filas afectadas")
+                    }
+                );
+            }
+        }
+        .into()
     }
 }
 
@@ -120,7 +177,7 @@ pub struct Document {
     pub row: usize,
     pub col: usize,
     pub selected: Option<(usize, usize)>,
-    pub status: String,
+    pub status: Status,
 }
 
 impl Document {
@@ -135,7 +192,7 @@ impl Document {
             row: 0,
             col: 0,
             selected: None,
-            status: "Listo".into(),
+            status: Status::Ready,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -146,12 +203,12 @@ impl Document {
         self.col = 0;
         self.selected = None;
     }
-    pub fn result_messages(&self) -> String {
+    pub fn result_messages(&self, t: Translate) -> String {
         let mut lines = self.result.messages.clone();
         if let Some(msg) = &self.result.error {
             lines.push(msg.clone());
         }
-        lines.push(self.status.clone());
+        lines.push(self.status.label(t, self.result.affected));
         lines.join("\n")
     }
 }
@@ -173,12 +230,12 @@ pub struct Connection {
     pub cancelling: bool,
 }
 impl Connection {
-    fn new(name: String, auth: Auth) -> Self {
+    fn new(name: String, auth: Auth, t: Translate) -> Self {
         let demo = auth == Auth::Demo;
         let doc = if demo {
-            Document::new("Ventas.sql".into(), DEMO_QUERY)
+            Document::new("Sales.sql".into(), DEMO_QUERY)
         } else {
-            Document::new("Consulta1.sql".into(), FIRST_QUERY)
+            Document::new(t("Query1.sql", "Consulta1.sql").into(), FIRST_QUERY)
         };
         Self {
             name,
@@ -227,6 +284,8 @@ impl Connection {
 }
 
 pub struct Studio {
+    pub preferences: Preferences,
+    pub checking_ui: bool,
     pub window: WindowId,
     pub fonts: Fonts,
     pub size: Cell<(f32, f32)>,
@@ -254,11 +313,24 @@ pub type Ctx<'a> = ViewContext<'a, Studio>;
 
 impl Studio {
     pub fn new(fonts: Fonts, ctx: &mut Ctx<'_>) -> Self {
+        let checking_ui =
+            cfg!(feature = "visual-test") && std::env::args().any(|a| a == "--check-ui");
+        let preferences = if checking_ui {
+            Preferences::default()
+        } else {
+            Preferences::load()
+        };
         let mut s = Self {
+            preferences,
+            checking_ui,
             window: ctx.window_id(),
             fonts,
             size: Cell::new((1240., 790.)),
-            connections: vec![Connection::new("Ejemplo local".into(), Auth::Demo)],
+            connections: vec![Connection::new(
+                "SQLite".into(),
+                Auth::Demo,
+                preferences.language.translator(),
+            )],
             current: 0,
             pending: None,
             attempt: 0,
@@ -279,11 +351,15 @@ impl Studio {
         };
         s.connect(ctx);
         #[cfg(feature = "visual-test")]
-        if std::env::args().any(|a| a == "--check-ui") {
+        if checking_ui {
             crate::visual::start(ctx);
         }
         s
     }
+    pub fn t(&self) -> Translate {
+        self.preferences.language.translator()
+    }
+
     pub fn conn(&self) -> &Connection {
         &self.connections[self.current]
     }
@@ -311,7 +387,7 @@ impl Studio {
         } else {
             self.show_output = true;
             let d = self.doc_mut();
-            d.status = "Error".into();
+            d.status = Status::Failed;
             d.result.error = Some(msg);
             d.messages = true;
             d.row = 0;
@@ -322,12 +398,13 @@ impl Studio {
         if self.pending.is_some() {
             return;
         }
+        let t = self.t();
         let (name, auth, request) = match self.form.as_mut() {
-            Some(f) => match f.request() {
+            Some(f) => match f.request(t) {
                 Ok(req) => (f.fields[0].text.trim().to_owned(), f.auth, req),
                 Err(e) => return self.error(e),
             },
-            None => ("Ejemplo local".into(), Auth::Demo, Request::demo()),
+            None => ("SQLite".into(), Auth::Demo, Request::demo()),
         };
         let reuse = self.form.as_ref().is_none_or(|f| f.reconnect)
             && self.conn().name == name
@@ -337,7 +414,7 @@ impl Studio {
             Ok(d) => d,
             Err(e) => return self.error(e.to_string()),
         };
-        let task = driver.send(request);
+        let task = driver.send_localized(request, self.preferences.language);
         self.pending = Some(driver);
         self.attempt += 1;
         let attempt = self.attempt;
@@ -353,7 +430,7 @@ impl Studio {
                     if reuse {
                         s.current = previous;
                     } else {
-                        s.connections.push(Connection::new(name, auth));
+                        s.connections.push(Connection::new(name, auth, s.t()));
                         s.current = s.connections.len() - 1;
                     }
                     s.form = None;
@@ -364,7 +441,7 @@ impl Studio {
                     session.driver = Some(bridge);
                     session.database = r.database;
                     session.set_catalog(r.databases, r.objects);
-                    session.doc_mut().status = "Conexión establecida".into();
+                    session.doc_mut().status = Status::Connected;
                     // Una edición o selección durante el arranque exige una ejecución explícita.
                     if auth == Auth::Demo
                         && attempt == 1
@@ -376,7 +453,10 @@ impl Studio {
                         s.run(ctx);
                     }
                 }
-                Ok(r) => s.error(r.error.unwrap_or("No se estableció la conexión".into())),
+                Ok(r) => s
+                    .error(r.error.unwrap_or(
+                        t("Unable to connect.", "No se estableció la conexión.").into(),
+                    )),
                 Err(e) => s.error(e.to_string()),
             }
             ctx.notify();
@@ -386,7 +466,7 @@ impl Studio {
     pub fn run(&mut self, ctx: &mut Ctx<'_>) {
         let sql = self.doc().editor.script();
         if sql.trim().is_empty() {
-            self.doc_mut().status = "No hay SQL para ejecutar".into();
+            self.doc_mut().status = Status::Empty;
             return;
         }
         let batches = if self.conn().demo() {
@@ -412,12 +492,15 @@ impl Studio {
             return;
         }
         let Some(driver) = &session.driver else {
-            return self.error("Abre una conexión para continuar.");
+            return self.error(self.t()(
+                "Connect to a server to continue.",
+                "Abre una conexión para continuar.",
+            ));
         };
-        let task = driver.send(request);
+        let task = driver.send_localized(request, self.preferences.language);
         session.busy = true;
         if query {
-            session.tabs[tab].status = "Ejecutando consulta…".into();
+            session.tabs[tab].status = Status::Executing;
         }
         ctx.spawn(task, move |s, result, ctx| {
             let session = &mut s.connections[i];
@@ -445,15 +528,11 @@ impl Studio {
             let d = &mut session.tabs[tab];
             if query || reply.error.is_some() {
                 d.status = if reply.error.is_some() {
-                    "Error en la operación".into()
+                    Status::Failed
                 } else if reply.sets.is_empty() {
-                    if reply.affected == 1 {
-                        "Consulta completada · 1 fila afectada".into()
-                    } else {
-                        format!("Consulta completada · {} filas afectadas", reply.affected)
-                    }
+                    Status::Affected
                 } else {
-                    "Consulta ejecutada correctamente".into()
+                    Status::Done
                 };
                 d.messages = reply.error.is_some() || reply.sets.is_empty();
                 d.result = reply;
@@ -495,14 +574,15 @@ mod tests {
 
     #[test]
     fn sql_login_validates_user_and_clears_password_on_submit() {
+        let t = Language::En.translator();
         let mut f = Form {
             auth: Auth::Sql,
             ..Form::default()
         };
-        assert!(f.request().is_err());
+        assert!(f.request(t).is_err());
         assert_eq!(f.focus, 0);
         f.fields[0] = Editor::new("  localhost  ");
-        assert!(f.request().is_err());
+        assert!(f.request(t).is_err());
         assert_eq!(f.focus, 2);
         f.fields[2] = Editor::new("usuario");
         f.fields[3] = Editor::new(" prueba ;= # ");
@@ -512,7 +592,7 @@ mod tests {
             password,
             trust,
             ..
-        }) = f.request()
+        }) = f.request(t)
         else {
             panic!("Fallo al construir la conexión");
         };
@@ -525,7 +605,8 @@ mod tests {
 
     #[test]
     fn catalog_keeps_identifiers_quoted_and_groups_by_type() {
-        let mut session = Connection::new("localhost".into(), Auth::Windows);
+        let mut session =
+            Connection::new("localhost".into(), Auth::Windows, Language::En.translator());
         let items = ["view", "table", "proc", "table"].map(|kind| DbObject {
             schema: "ventas]".into(),
             name: "Precios ] 2026".into(),

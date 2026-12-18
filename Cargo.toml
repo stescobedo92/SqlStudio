@@ -9,10 +9,21 @@ visual-test = ["warpui/integration_tests"]
 
 [dependencies]
 anyhow = "1"
+directories = "6"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 warpui = { git = "https://github.com/warpdotdev/warp.git", rev = "6d363ca25408de4fd165809ec2acb0e23fea8960" }
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Cargo applies patches only at the workspace root. Match WarpUI's CoreText
+# and Objective-C revisions so font-kit and core-text share CGFont on macOS.
+[patch.crates-io]
+core-foundation = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
+core-foundation-sys = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
+core-graphics = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
+core-text = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
+objc = { git = "https://github.com/warpdotdev/rust-objc.git", rev = "5b656827fa9f863ef0eb22e444a3fedac009e78a" }

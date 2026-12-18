@@ -132,12 +132,13 @@ impl Studio {
                 ui::tree_len(self).saturating_sub(m.tree_rows),
             );
         } else if y >= m.split {
+            let t = self.t();
             let d = self.doc_mut();
             if d.messages {
                 let chars = ((m.w - m.x - 34.) / self.fonts.advance).max(1.) as usize;
                 let d = self.doc_mut();
                 let lines: usize = d
-                    .result_messages()
+                    .result_messages(t)
                     .lines()
                     .map(|s| s.chars().count().div_ceil(chars).max(1))
                     .sum();
@@ -172,6 +173,7 @@ impl Studio {
     }
 
     fn insert(&mut self, text: &str) {
+        let t = self.t();
         let m = self.metrics();
         if let Some(f) = &mut self.form {
             if self.pending.is_some() {
@@ -181,7 +183,11 @@ impl Studio {
             if text.contains(['\n', '\r', '\0'])
                 || text.len() + e.text.len() - e.selection().len() > 4096
             {
-                f.error = "El campo debe caber en una línea de hasta 4096 bytes.".into();
+                f.error = t(
+                    "Use a single line up to 4096 bytes.",
+                    "El campo debe caber en una línea de hasta 4096 bytes.",
+                )
+                .into();
                 return;
             }
             e.replace(text, false);
@@ -191,7 +197,10 @@ impl Studio {
             let clean = text.replace("\r\n", "\n").replace('\r', "\n");
             if doc.editor.text.len() - doc.editor.selection().len() + clean.len() > 4 * 1024 * 1024
             {
-                self.error("El editor admite hasta 4 MiB por archivo.");
+                self.error(t(
+                    "Files are limited to 4 MiB.",
+                    "El editor admite hasta 4 MiB por archivo.",
+                ));
                 return;
             }
             doc.editor.replace(&clean, true);
@@ -357,6 +366,7 @@ impl Studio {
     fn command(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         use Cmd::*;
         let menu = self.menu.take();
+        let t = self.t();
         match cmd {
             Dismiss => {
                 if self.confirm.take().is_none() {
@@ -413,7 +423,7 @@ impl Studio {
                 }
             }
             New => {
-                let name = format!("Consulta{}.sql", self.next_tab);
+                let name = format!("{}{}.sql", t("Query", "Consulta"), self.next_tab);
                 self.next_tab += 1;
                 self.conn_mut().add_tab(Document::new(name, ""));
                 self.grid_focus = false;
@@ -460,7 +470,13 @@ impl Studio {
                     let demo = self.conn().demo();
                     let name = obj.qualified(demo);
                     let sql = if obj.kind == "proc" {
-                        format!("-- Revisar los parámetros antes de ejecutar\nEXEC {name};")
+                        format!(
+                            "-- {}\nEXEC {name};",
+                            t(
+                                "Review parameters before executing",
+                                "Revisar los parámetros antes de ejecutar"
+                            )
+                        )
                     } else if demo {
                         format!("SELECT *\nFROM {name}\nLIMIT 100;")
                     } else {
@@ -480,10 +496,28 @@ impl Studio {
                     match driver.cancel() {
                         Ok(()) => {
                             session.cancelling = true;
-                            session.doc_mut().status = "Cancelando…".into();
+                            session.doc_mut().status = Status::Cancelling;
                         }
                         Err(e) => self.error(e.to_string()),
                     }
+                }
+            }
+            SetLanguage(_) | SetTheme(_) => {
+                match cmd {
+                    SetLanguage(lang) => self.preferences.language = lang,
+                    SetTheme(theme) => self.preferences.theme = theme,
+                    _ => unreachable!(),
+                }
+                if !self.checking_ui
+                    && let Err(err) = self.preferences.save()
+                {
+                    self.error(format!(
+                        "{} {err}",
+                        self.t()(
+                            "Could not save settings.",
+                            "No se pudieron guardar los ajustes."
+                        )
+                    ));
                 }
             }
             ToggleTree => self.show_tree = !self.show_tree,
@@ -545,13 +579,15 @@ impl Studio {
                 connection.objects.clear();
                 connection.groups = Default::default();
                 connection.expanded = false;
-                connection.doc_mut().status = "Desconectado".into();
+                connection.doc_mut().status = Status::Disconnected;
             }
             Cmd::Close(i) if !self.conn().busy && i < self.conn().tabs.len() => {
+                let t = self.t();
                 let c = self.conn_mut();
                 c.tabs.remove(i);
                 if c.tabs.is_empty() {
-                    c.tabs.push(Document::new("Consulta.sql".into(), ""));
+                    c.tabs
+                        .push(Document::new(t("Query.sql", "Consulta.sql").into(), ""));
                 }
                 if i < c.active || c.active == c.tabs.len() {
                     c.active = c.active.saturating_sub(1);

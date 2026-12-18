@@ -1,13 +1,15 @@
 use super::*;
 
-pub(super) const MENUS: [(Menu, &str, f32); 6] = [
-    (Menu::File, "Archivo", 68.),
-    (Menu::Edit, "Editar", 58.),
-    (Menu::View, "Ver", 43.),
-    (Menu::Query, "Consulta", 79.),
-    (Menu::Connection, "Conexión", 79.),
-    (Menu::Help, "Ayuda", 63.),
-];
+pub(super) fn menus(t: Translate) -> [(Menu, &'static str, f32); 6] {
+    [
+        (Menu::File, t("File", "Archivo"), 68.),
+        (Menu::Edit, t("Edit", "Editar"), 58.),
+        (Menu::View, t("View", "Ver"), 57.),
+        (Menu::Query, t("Query", "Consulta"), 79.),
+        (Menu::Connection, t("Connection", "Conexión"), 103.),
+        (Menu::Help, t("Help", "Ayuda"), 63.),
+    ]
+}
 
 impl Canvas<'_> {
     pub(super) fn scroller(
@@ -24,25 +26,26 @@ impl Canvas<'_> {
         }
         let size = (h * page as f32 / total as f32).max(18.);
         let pos = (h - size) * offset.min(total - page) as f32 / (total - page) as f32;
-        self.round(r(x, y + pos, 5., size), 0xb2bfce, 2.);
+        self.round(r(x, y + pos, 5., size), SCROLLBAR, 2.);
     }
 
     pub(super) fn chrome(&mut self, s: &Studio) {
         let m = self.m;
         let conn = s.conn();
+        let t = s.t();
         let d = conn.doc();
         self.rect(r(0., 0., m.w, 37.), DARK);
-        self.icon(13., 8., "database.svg", 0x7fceff, 21.);
+        self.icon(13., 8., "database.svg", LOGO, 21.);
         self.text(r(42., 8., 110., 24.), "SQL Studio", WHITE, 16., true);
         let mut x = 152.;
-        for (menu, title, width) in MENUS {
+        for (menu, title, width) in menus(t) {
             if x + width > m.w - 116. {
                 break;
             }
             let a = r(x, 4., width, 29.);
             let cmd = Cmd::OpenMenu(menu);
             if self.hot(cmd) || s.menu == Some(menu) {
-                self.round(a, 0x385275, 4.);
+                self.round(a, MENU_HOT, 4.);
             }
             self.hit(a, cmd);
             self.label(x + 10., 9., width - 12., title, WHITE);
@@ -59,19 +62,31 @@ impl Canvas<'_> {
             let x = m.w - 114. + 38. * i as f32;
             let area = r(x, 0., 38., 37.);
             if self.hot(cmd) {
-                self.rect(area, if cmd == Cmd::Exit { RED } else { 0x334c6e });
+                self.rect(
+                    area,
+                    if cmd == Cmd::Exit {
+                        FAILURE
+                    } else {
+                        CONTROL_HOT
+                    },
+                );
             }
             self.hit(area, cmd);
             self.icon(x + 12., 11., icon, WHITE, 14.);
         }
 
-        self.rect(r(0., 37., m.w, 45.), 0xf6f8fb);
+        self.rect(r(0., 37., m.w, 45.), TOOLBAR);
         self.rect(r(0., 82., m.w, 1.), EDGE);
         let compact = m.w < 890.;
         let mut x = 8.;
         for (icon, title, cmd, width) in [
-            ("plug.svg", "Conectar", Cmd::Connect, 102.),
-            ("file-plus.svg", "Nueva consulta", Cmd::New, 151.),
+            ("plug.svg", t("Connect", "Conectar"), Cmd::Connect, 102.),
+            (
+                "file-plus.svg",
+                t("New query", "Nueva consulta"),
+                Cmd::New,
+                151.,
+            ),
             ("folder-open.svg", "", Cmd::Open, 34.),
             ("save.svg", "", Cmd::Save, 34.),
         ] {
@@ -90,15 +105,15 @@ impl Canvas<'_> {
         let width = if compact { 124. } else { 195. };
         let cmd = Cmd::OpenMenu(Menu::Databases);
         let db = r(x, 45., width, 29.);
-        self.round(db, if self.hot(cmd) { BLUE } else { 0xc1cbd8 }, 4.);
-        self.round(r(x + 1., 46., width - 2., 27.), WHITE, 3.);
+        self.round(db, if self.hot(cmd) { BLUE } else { BORDER }, 4.);
+        self.round(r(x + 1., 46., width - 2., 27.), SURFACE, 3.);
         self.icon(x + 9., 52., "database.svg", BLUE, 15.);
         self.label(
             x + 31.,
             50.,
             width - 55.,
             if conn.database.is_empty() {
-                "Base de datos"
+                t("Database", "Base de datos")
             } else {
                 &conn.database
             },
@@ -112,7 +127,7 @@ impl Canvas<'_> {
         let w = if compact { 103. } else { 133. };
         let btn = r(x, 44., w, 31.);
         if self.hot(run) {
-            self.round(btn, 0xdff1e6, 4.);
+            self.round(btn, RUN_HOT, 4.);
         }
         self.hit(btn, run);
         self.icon(
@@ -124,7 +139,7 @@ impl Canvas<'_> {
         );
         self.text(
             r(x + 28., 50., 72., 20.),
-            "Ejecutar",
+            t("Execute", "Ejecutar"),
             if can_run { INK } else { GRAY },
             14.,
             true,
@@ -170,7 +185,11 @@ impl Canvas<'_> {
                 r(left + 15., 51., m.w - left - 27., 20.),
                 format!(
                     "{}  ·  {}",
-                    conn.name,
+                    if conn.demo() {
+                        t("Local sample", "Ejemplo local")
+                    } else {
+                        &conn.name
+                    },
                     if conn.demo() {
                         "SQLite"
                     } else {
@@ -184,17 +203,18 @@ impl Canvas<'_> {
         }
 
         let bottom = m.end;
+        let ready = d.status.label(t, d.result.affected);
         let status = if conn.busy {
-            "Procesando…"
+            t("Working…", "Procesando…")
         } else if conn.driver.is_none() {
-            "Sin conexión"
+            t("Disconnected", "Sin conexión")
         } else {
-            &d.status
+            &ready
         };
         let bg = if !conn.busy && d.result.error.is_some() {
-            0xa73039
+            FAILURE
         } else {
-            0x1361a9
+            STATUS
         };
         self.rect(r(0., bottom, m.w, BOTTOM), bg);
         self.icon(
@@ -221,7 +241,7 @@ impl Canvas<'_> {
         if m.w > 640. {
             self.text(
                 r(m.w - 382., bottom + 4., 146., 20.),
-                format!("Lín. {}    Col. {}", line + 1, col + 1),
+                format!("{} {}    Col. {}", t("Ln.", "Lín."), line + 1, col + 1),
                 WHITE,
                 13.,
                 false,
@@ -240,9 +260,13 @@ impl Canvas<'_> {
             format!(
                 "{} {}{}",
                 count,
-                if count == 1 { "fila" } else { "filas" },
+                if count == 1 {
+                    t("row", "fila")
+                } else {
+                    t("rows", "filas")
+                },
                 if d.grid().is_some_and(|g| g.truncated) {
-                    " (límite)"
+                    t(" (limit)", " (límite)")
                 } else {
                     ""
                 }

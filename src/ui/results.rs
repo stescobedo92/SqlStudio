@@ -37,22 +37,33 @@ impl Canvas<'_> {
         if m.split >= m.end {
             return;
         }
+        let t = s.t();
         let doc = s.doc();
         let x = m.x;
         let y = m.split;
-        self.rect(r(x, y, m.w - x, m.end - y), WHITE);
+        self.rect(r(x, y, m.w - x, m.end - y), SURFACE);
         self.rect(r(x, y, m.w - x, 36.), FAINT);
         self.rect(r(x, y + 35., m.w - x, 1.), EDGE);
         let compact = m.w - x < 665.;
         let mut tx = x + 4.;
         for (title, icon, cmd, active) in [
-            ("Resultados", "table-2.svg", Cmd::Results, !doc.messages),
-            ("Mensajes", "terminal.svg", Cmd::Messages, doc.messages),
+            (
+                t("Results", "Resultados"),
+                "table-2.svg",
+                Cmd::Results,
+                !doc.messages,
+            ),
+            (
+                t("Messages", "Mensajes"),
+                "terminal.svg",
+                Cmd::Messages,
+                doc.messages,
+            ),
         ] {
             let w = if compact { 105. } else { 119. };
             let area = r(tx, y, w, 35.);
             if active || self.hot(cmd) {
-                self.rect(area, WHITE);
+                self.rect(area, SURFACE);
             }
             if active {
                 self.rect(r(tx, y + 33., w, 2.), BLUE);
@@ -124,7 +135,7 @@ impl Canvas<'_> {
             self.tool(
                 r(m.w - pad, y + 4., if compact { 30. } else { 81. }, 28.),
                 "copy.svg",
-                if compact { "" } else { "Copiar" },
+                if compact { "" } else { t("Copy", "Copiar") },
                 Cmd::CopyGrid,
                 DIM,
             );
@@ -149,7 +160,7 @@ impl Canvas<'_> {
                 Cmd::CopyGrid,
                 DIM,
             );
-            let msg = doc.result_messages();
+            let msg = doc.result_messages(t);
             let max = ((m.w - x - 34.) / s.fonts.advance).floor().max(1.) as usize;
             let mut lines = vec![];
             for line in msg.lines() {
@@ -183,7 +194,10 @@ impl Canvas<'_> {
                 x + 20.,
                 y + 55.,
                 m.w - x - 40.,
-                "Ejecuta una consulta con F5 para ver los resultados.",
+                t(
+                    "Run a query with F5 to see results.",
+                    "Ejecuta una consulta con F5 para ver los resultados.",
+                ),
                 DIM,
             );
         }
@@ -196,7 +210,7 @@ impl Canvas<'_> {
         let y = m.split + 36.;
         let x = m.x;
         let mut px = x + 43.;
-        self.rect(r(x, y, m.w - x, 29.), 0xeaf0f6);
+        self.rect(r(x, y, m.w - x, 29.), GRID_HEADER);
         self.rect(r(x, y + 28., m.w - x, 1.), EDGE);
         self.text(r(x + 18., y + 5., 25., 20.), "#", DIM, 13., true);
         for (n, &width) in widths.iter().enumerate() {
@@ -229,7 +243,7 @@ impl Canvas<'_> {
                     self.rect(area, BLUE);
                     self.rect(r(px + 1., py + 1., w - 2., ROW - 2.), PALE);
                 } else if row[col].is_none() {
-                    self.rect(area, 0xfff6d6);
+                    self.rect(area, NULL_CELL);
                 }
                 let value = row[col].as_deref().unwrap_or("NULL");
                 self.text(

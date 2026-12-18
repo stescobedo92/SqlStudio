@@ -19,11 +19,16 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR de Cargo"));
     let target = out
         .ancestors()
-        .nth(3)
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(std::path::Path::parent)
         .expect("directorio de perfil de Cargo");
     // Cargo y Clippy pueden usar distintos OUT_DIR para el mismo perfil.
     // En Windows la DLL está bloqueada mientras el cliente tiene sesiones abiertas.
     let destination = target.join("driver");
+    println!(
+        "cargo:rustc-env=SQL_STUDIO_TEST_DRIVER={}",
+        destination.display()
+    );
     let stamp = destination.join(".inputs");
     let version = inputs.finish().to_string();
     if fs::read_to_string(&stamp).is_ok_and(|v| v == version)

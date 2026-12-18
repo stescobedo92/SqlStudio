@@ -6,6 +6,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use futures::channel::oneshot;
 use sql_studio::db::Auth;
+use sql_studio::preferences::{Language, Theme};
 use std::{path::Path, time::Duration};
 use warpui::{
     TypedActionView, r#async::Timer, integration::save_captured_frame_as_png, keymap::Keystroke,
@@ -59,7 +60,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
             };
             idle().await?;
             for stage in [
-                "studio", "menu", "sql", "entra", "windows", "editor", "result",
+                "studio", "dark", "spanish", "menu", "sql", "entra", "windows", "editor", "result",
             ] {
                 ui.spawn(move |s, ctx| -> Result<()> {
                     match stage {
@@ -67,7 +68,17 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             s.doc().grid().is_some_and(|g| g.rows.len() == 60),
                             "Fallo en la consulta inicial"
                         ),
-                        "menu" => press(s, ctx, Cmd::OpenMenu(Menu::File)),
+                        "dark" => press(s, ctx, Cmd::SetTheme(Theme::Dark)),
+                        "spanish" => {
+                            press(s, ctx, Cmd::SetLanguage(Language::Es));
+                            ensure!(s.t()("File", "Archivo") == "Archivo");
+                            press(s, ctx, Cmd::OpenMenu(Menu::View));
+                        }
+                        "menu" => {
+                            press(s, ctx, Cmd::SetTheme(Theme::Light));
+                            press(s, ctx, Cmd::SetLanguage(Language::En));
+                            press(s, ctx, Cmd::OpenMenu(Menu::File));
+                        }
                         "sql" => {
                             press(s, ctx, Cmd::Connect);
                             press(s, ctx, Cmd::Auth(Auth::Sql));

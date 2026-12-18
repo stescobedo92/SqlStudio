@@ -4,7 +4,7 @@ struct Entry {
     level: usize,
     arrow: Option<bool>,
     icon: &'static str,
-    color: u32,
+    color: Tone,
     title: String,
     cmd: Cmd,
     selected: bool,
@@ -12,6 +12,7 @@ struct Entry {
 
 // Las ramas con miles de objetos se saltan por intervalos, incluso al mover el ratón.
 fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
+    let t = s.t();
     let mut rows = Vec::with_capacity(visible.len());
     let mut offset = 0;
     let mut append = |n: usize, build: &dyn Fn(usize) -> Entry| {
@@ -28,7 +29,7 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
             icon: "server.svg",
             color: if conn.driver.is_some() { GREEN } else { GRAY },
             title: if conn.demo() {
-                "Ejemplo local (SQLite)".into()
+                t("Local sample (SQLite)", "Ejemplo local (SQLite)").into()
             } else {
                 conn.name.clone()
             },
@@ -43,7 +44,7 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
             arrow: Some(conn.databases_open),
             icon: "folder-open.svg",
             color: GOLD,
-            title: "Bases de datos".into(),
+            title: t("Databases", "Bases de datos").into(),
             cmd: Cmd::Databases,
             selected: false,
         });
@@ -65,9 +66,9 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
                 continue;
             }
             for (j, (title, icon)) in [
-                ("Tablas", "table-2.svg"),
-                ("Vistas", "panels-top-left.svg"),
-                ("Procedimientos", "braces.svg"),
+                (t("Tables", "Tablas"), "table-2.svg"),
+                (t("Views", "Vistas"), "panels-top-left.svg"),
+                (t("Stored procedures", "Procedimientos"), "braces.svg"),
             ]
             .into_iter()
             .enumerate()
@@ -117,15 +118,16 @@ pub(crate) fn tree_len(s: &Studio) -> usize {
 
 impl Canvas<'_> {
     pub(super) fn explorer(&mut self, s: &Studio) {
+        let t = s.t();
         let m = self.m;
         if m.x == 0. {
             return;
         }
-        self.rect(r(0., TOP, m.x, m.end - TOP), 0xf9fbfd);
-        self.rect(r(0., TOP, m.x - 1., 34.), 0xe9eef5);
+        self.rect(r(0., TOP, m.x, m.end - TOP), EXPLORER);
+        self.rect(r(0., TOP, m.x - 1., 34.), TREE_HEADER);
         self.text(
             r(12., TOP + 8., m.x - 42., 22.),
-            "Explorador de objetos",
+            t("Object Explorer", "Explorador de objetos"),
             INK,
             14.,
             true,
@@ -140,7 +142,7 @@ impl Canvas<'_> {
         self.tool(
             r(6., TOP + 38., 101., 30.),
             "plug.svg",
-            "Conectar",
+            t("Connect", "Conectar"),
             Cmd::Connect,
             BLUE,
         );
@@ -176,7 +178,7 @@ impl Canvas<'_> {
             self.hit(area, item.cmd);
             let x = 8. + item.level as f32 * 16.;
             if item.selected || self.hot(item.cmd) {
-                self.rect(area, if item.selected { 0xdcecff } else { 0xeaf1f9 });
+                self.rect(area, if item.selected { SELECTED } else { TREE_HOT });
             }
             if let Some(expanded) = item.arrow {
                 self.icon(

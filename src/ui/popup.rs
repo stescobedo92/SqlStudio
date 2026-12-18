@@ -3,40 +3,78 @@ use sql_studio::db::Auth;
 
 pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> {
     use Cmd::*;
+    let t = s.t();
+    let mark = |selected| if selected { "✓" } else { "" };
     let list = match menu {
         Menu::File => vec![
-            ("Nueva consulta", "Ctrl+N", New),
-            ("Abrir archivo SQL…", "Ctrl+O", Open),
-            ("Guardar como…", "Ctrl+S", Save),
-            ("Cerrar pestaña", "Ctrl+W", Close(s.conn().active)),
-            ("Salir", "Alt+F4", Exit),
+            (t("New query", "Nueva consulta"), "Ctrl+N", New),
+            (t("Open SQL file…", "Abrir archivo SQL…"), "Ctrl+O", Open),
+            (t("Save as…", "Guardar como…"), "Ctrl+S", Save),
+            (
+                t("Close tab", "Cerrar pestaña"),
+                "Ctrl+W",
+                Close(s.conn().active),
+            ),
+            (t("Exit", "Salir"), "Alt+F4", Exit),
         ],
         Menu::Edit => vec![
-            ("Deshacer", "Ctrl+Z", Undo),
-            ("Rehacer", "Ctrl+Y", Redo),
-            ("Cortar", "Ctrl+X", Cut),
-            ("Copiar", "Ctrl+C", Copy),
-            ("Pegar", "Ctrl+V", Paste),
-            ("Seleccionar todo", "Ctrl+A", SelectAll),
+            (t("Undo", "Deshacer"), "Ctrl+Z", Undo),
+            (t("Redo", "Rehacer"), "Ctrl+Y", Redo),
+            (t("Cut", "Cortar"), "Ctrl+X", Cut),
+            (t("Copy", "Copiar"), "Ctrl+C", Copy),
+            (t("Paste", "Pegar"), "Ctrl+V", Paste),
+            (t("Select all", "Seleccionar todo"), "Ctrl+A", SelectAll),
         ],
         Menu::View => vec![
-            ("Explorador de objetos", "F8", ToggleTree),
-            ("Panel de resultados", "Ctrl+R", ToggleOutput),
-            ("Resultados", "", Results),
-            ("Mensajes", "", Messages),
+            (
+                t("Object Explorer", "Explorador de objetos"),
+                "F8",
+                ToggleTree,
+            ),
+            (
+                t("Results pane", "Panel de resultados"),
+                "Ctrl+R",
+                ToggleOutput,
+            ),
+            (t("Results", "Resultados"), "", Results),
+            (t("Messages", "Mensajes"), "", Messages),
+            (
+                t("Light theme", "Tema claro"),
+                mark(s.preferences.theme == Theme::Light),
+                SetTheme(Theme::Light),
+            ),
+            (
+                t("Dark theme", "Tema oscuro"),
+                mark(s.preferences.theme == Theme::Dark),
+                SetTheme(Theme::Dark),
+            ),
+            (
+                "English",
+                mark(s.preferences.language == Language::En),
+                SetLanguage(Language::En),
+            ),
+            (
+                "Español",
+                mark(s.preferences.language == Language::Es),
+                SetLanguage(Language::Es),
+            ),
         ],
         Menu::Query => vec![
-            ("Ejecutar", "F5", Run),
-            ("Detener", "Esc", Stop),
-            ("Copiar resultados", "", CopyGrid),
-            ("Exportar a CSV…", "", Export),
+            (t("Execute", "Ejecutar"), "F5", Run),
+            (t("Cancel execution", "Detener"), "Esc", Stop),
+            (t("Copy results", "Copiar resultados"), "", CopyGrid),
+            (t("Export to CSV…", "Exportar a CSV…"), "", Export),
         ],
         Menu::Connection => vec![
-            ("Conectar a SQL Server…", "", Connect),
-            ("Actualizar catálogo", "", Refresh),
-            ("Desconectar", "", Disconnect),
+            (
+                t("Connect to SQL Server…", "Conectar a SQL Server…"),
+                "",
+                Connect,
+            ),
+            (t("Refresh catalog", "Actualizar catálogo"), "", Refresh),
+            (t("Disconnect", "Desconectar"), "", Disconnect),
         ],
-        Menu::Help => vec![("Acerca de SQL Studio", "", About)],
+        Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
         Menu::Databases => {
             return s
                 .conn()
@@ -47,7 +85,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                     (
                         n.clone(),
                         if n == &s.conn().database {
-                            "Activa"
+                            t("Active", "Activa")
                         } else {
                             ""
                         },
@@ -73,8 +111,8 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
 
 impl Canvas<'_> {
     fn panel(&mut self, a: Area) {
-        self.round(r(a.x - 3., a.y - 1., a.w + 6., a.h + 6.), 0xc1cbd8, 8.);
-        self.round(a, WHITE, 6.);
+        self.round(r(a.x - 3., a.y - 1., a.w + 6., a.h + 6.), BORDER, 8.);
+        self.round(a, SURFACE, 6.);
         self.hit(a, Cmd::Nothing);
     }
     fn button(&mut self, a: Area, title: &str, cmd: Cmd, main: bool) {
@@ -82,8 +120,8 @@ impl Canvas<'_> {
         self.round(
             a,
             match (main, hot) {
-                (true, true) => 0x0e4b93,
-                (true, false) => BLUE,
+                (true, true) => PRIMARY_HOT,
+                (true, false) => PRIMARY,
                 (false, true) => PALE,
                 _ => FAINT,
             },
@@ -102,6 +140,7 @@ impl Canvas<'_> {
         if s.menu.is_none() && s.form.is_none() && s.confirm.is_none() && !s.about {
             return;
         }
+        let t = s.t();
         let m = self.m;
         self.surface.overlay = Some(self.surface.parts.len());
         self.surface.hits.clear();
@@ -111,7 +150,7 @@ impl Canvas<'_> {
                 Menu::Databases => (if m.w < 890. { 160. } else { 345. }, 76.),
                 Menu::Tabs => (m.w - 278., TOP + 34.),
                 _ => (
-                    152. + chrome::MENUS
+                    152. + chrome::menus(t)
                         .iter()
                         .take_while(|(k, _, _)| *k != menu)
                         .map(|(_, _, w)| w)
@@ -126,7 +165,13 @@ impl Canvas<'_> {
             let h = (entries.len().clamp(1, page) * 30 + 8) as f32;
             self.panel(r(x, y, 270., h));
             if entries.is_empty() {
-                self.label(x + 12., y + 10., 240., "No hay elementos", DIM);
+                self.label(
+                    x + 12.,
+                    y + 10.,
+                    240.,
+                    t("No items", "No hay elementos"),
+                    DIM,
+                );
             }
             for (i, (title, shortcut, cmd)) in entries.iter().skip(first).take(page).enumerate() {
                 let top = y + 4. + 30. * i as f32;
@@ -142,7 +187,11 @@ impl Canvas<'_> {
                     title,
                     INK,
                 );
-                self.text(r(x + 192., top + 7., 73., 19.), *shortcut, DIM, 12.5, false);
+                if *shortcut == "✓" {
+                    self.icon(x + 233., top + 7., "check.svg", BLUE, 16.);
+                } else {
+                    self.text(r(x + 192., top + 7., 73., 19.), *shortcut, DIM, 12.5, false);
+                }
             }
             self.scroller(x + 264., y + 3., h - 6., first, page, entries.len());
             return;
@@ -161,26 +210,35 @@ impl Canvas<'_> {
             self.panel(r(x, y, 440., 166.));
             let (title, info, ok) = match confirm {
                 Cmd::Disconnect => (
-                    "Desconectar servidor",
-                    "Se cerrará la sesión. Las pestañas seguirán abiertas.",
-                    "Desconectar",
+                    t("Disconnect server", "Desconectar servidor"),
+                    t(
+                        "Close the session and keep your tabs open?",
+                        "Se cerrará la sesión. Las pestañas seguirán abiertas.",
+                    ),
+                    t("Disconnect", "Desconectar"),
                 ),
                 Cmd::Exit => (
-                    "Salir de SQL Studio",
-                    "Se perderán los cambios sin guardar y las tareas activas.",
-                    "Salir",
+                    t("Exit SQL Studio", "Salir de SQL Studio"),
+                    t(
+                        "Unsaved changes and active operations will be lost.",
+                        "Se perderán los cambios sin guardar y las tareas activas.",
+                    ),
+                    t("Exit", "Salir"),
                 ),
                 _ => (
-                    "Cerrar consulta",
-                    "Los cambios sin guardar se perderán.",
-                    "Descartar",
+                    t("Close query", "Cerrar consulta"),
+                    t(
+                        "Unsaved changes will be lost.",
+                        "Los cambios sin guardar se perderán.",
+                    ),
+                    t("Discard", "Descartar"),
                 ),
             };
             self.text(r(x + 20., y + 17., 370., 26.), title, INK, 18., true);
             self.label(x + 20., y + 59., 403., info, DIM);
             self.button(
                 r(x + 187., y + 111., 91., 34.),
-                "Cancelar",
+                t("Cancel", "Cancelar"),
                 Cmd::Dismiss,
                 false,
             );
@@ -192,7 +250,7 @@ impl Canvas<'_> {
             self.icon(x + 20., y + 21., "database.svg", BLUE, 24.);
             self.text(
                 r(x + 54., y + 19., 320., 27.),
-                "SQL Studio  ·  0.1",
+                concat!("SQL Studio  ·  ", env!("CARGO_PKG_VERSION")),
                 INK,
                 19.,
                 true,
@@ -201,19 +259,25 @@ impl Canvas<'_> {
                 x + 22.,
                 y + 63.,
                 395.,
-                "Cliente SQL Server en Rust con WarpUI y SqlClient.",
+                t(
+                    "SQL Server client built with Rust, WarpUI and SqlClient.",
+                    "Cliente SQL Server en Rust con WarpUI y SqlClient.",
+                ),
                 INK,
             );
             self.label(
                 x + 22.,
                 y + 90.,
                 396.,
-                "La conexión de ejemplo usa SQLite en memoria.",
+                t(
+                    "The sample connection runs SQLite in memory.",
+                    "La conexión de ejemplo usa SQLite en memoria.",
+                ),
                 DIM,
             );
             self.button(
                 r(x + 333., y + 130., 85., 34.),
-                "Cerrar",
+                t("Close", "Cerrar"),
                 Cmd::Dismiss,
                 true,
             );
@@ -224,7 +288,7 @@ impl Canvas<'_> {
             self.icon(x + 23., y + 19., "database.svg", BLUE, 23.);
             self.text(
                 r(x + 55., y + 17., w - 97., 27.),
-                "Conectar a SQL Server",
+                t("Connect to SQL Server", "Conectar a SQL Server"),
                 INK,
                 19.,
                 true,
@@ -251,7 +315,7 @@ impl Canvas<'_> {
                     if active {
                         PALE
                     } else if self.hot(cmd) {
-                        0xeef3fb
+                        TAB_HOT
                     } else {
                         FAINT
                     },
@@ -275,14 +339,14 @@ impl Canvas<'_> {
                 let active = i == f.focus;
                 let field = &f.fields[i];
                 let title = [
-                    "Servidor",
-                    "Base de datos",
+                    t("Server", "Servidor"),
+                    t("Database", "Base de datos"),
                     if f.auth == Auth::Entra {
-                        "Cuenta (opcional)"
+                        t("Account (optional)", "Cuenta (opcional)")
                     } else {
-                        "Usuario"
+                        t("Username", "Usuario")
                     },
-                    "Contraseña",
+                    t("Password", "Contraseña"),
                 ][i];
                 let narrow = step < 56.;
                 let left = if narrow { x + 155. } else { x + 23. };
@@ -299,8 +363,8 @@ impl Canvas<'_> {
                     x + w - 23. - left,
                     32.,
                 );
-                self.round(area, if active { BLUE } else { 0xc5cfda }, 4.);
-                self.round(r(area.x + 1., area.y + 1., area.w - 2., 30.), WHITE, 3.);
+                self.round(area, if active { BLUE } else { INPUT_BORDER }, 4.);
+                self.round(r(area.x + 1., area.y + 1., area.w - 2., 30.), SURFACE, 3.);
                 self.hit(area, Cmd::Field(i));
                 let (start, end) = (field.left, field.left + m.field_chars);
                 let a = area.x + 10.;
@@ -308,12 +372,15 @@ impl Canvas<'_> {
                     self.text(
                         r(a + 2., area.y + 7., area.w - 22., 20.),
                         [
-                            "servidor o servidor\\instancia",
-                            "Predeterminada del usuario",
+                            t(
+                                "server or server\\instance",
+                                "servidor o servidor\\instancia",
+                            ),
+                            t("User default", "Predeterminada del usuario"),
                             if f.auth == Auth::Sql {
-                                "Nombre de inicio de sesión"
+                                t("SQL login name", "Nombre de inicio de sesión")
                             } else {
-                                "usuario@empresa.com"
+                                t("user@example.com", "usuario@empresa.com")
                             },
                             "",
                         ][i],
@@ -332,7 +399,7 @@ impl Canvas<'_> {
                                 (pos(sel.end) - pos(sel.start)) as f32 * self.fonts.advance,
                                 22.,
                             ),
-                            0xbfdcff,
+                            SELECTION,
                         );
                     }
                     let text: String = field
@@ -360,24 +427,33 @@ impl Canvas<'_> {
             let sy = y + 101. + step * f.fields_count() as f32 + 6.;
             if f.auth != Auth::Entra {
                 let a = r(x + 23., sy, 16., 16.);
-                self.round(a, if f.trust { BLUE } else { GRAY }, 3.);
+                self.round(a, if f.trust { PRIMARY } else { GRAY }, 3.);
                 if f.trust {
                     self.icon(a.x + 1., a.y + 1., "check.svg", WHITE, 14.);
                 } else {
-                    self.rect(r(a.x + 1., a.y + 1., 14., 14.), WHITE);
+                    self.rect(r(a.x + 1., a.y + 1., 14., 14.), SURFACE);
                 }
                 self.label(
                     x + 48.,
                     sy - 1.,
                     w - 73.,
-                    "Confiar en el certificado del servidor",
+                    t(
+                        "Trust server certificate",
+                        "Confiar en el certificado del servidor",
+                    ),
                     INK,
                 );
                 self.hit(r(x + 20., sy - 4., w - 48., 24.), Cmd::Trust);
             }
             let hint = match f.auth {
-                Auth::Entra => "El navegador abrirá el inicio de sesión de Microsoft.",
-                Auth::Windows => "Se usará la identidad actual de Windows o Kerberos.",
+                Auth::Entra => t(
+                    "Sign in to Microsoft in your browser.",
+                    "El navegador abrirá el inicio de sesión de Microsoft.",
+                ),
+                Auth::Windows => t(
+                    "Uses your current Windows or Kerberos identity.",
+                    "Se usará la identidad actual de Windows o Kerberos.",
+                ),
                 _ => "",
             };
             if !hint.is_empty() && sy + 42. < y + h - 88. {
@@ -404,13 +480,17 @@ impl Canvas<'_> {
             }
             self.button(
                 r(x + w - 245., y + h - 52., 96., 34.),
-                "Cancelar",
+                t("Cancel", "Cancelar"),
                 Cmd::Dismiss,
                 false,
             );
             self.button(
                 r(x + w - 137., y + h - 52., 114., 34.),
-                if waiting { "Conectando…" } else { "Conectar" },
+                if waiting {
+                    t("Connecting…", "Conectando…")
+                } else {
+                    t("Connect", "Conectar")
+                },
                 Cmd::Submit,
                 true,
             );

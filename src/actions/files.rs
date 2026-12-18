@@ -1,4 +1,4 @@
-use crate::studio::{Cmd, Ctx, Document, Studio};
+use crate::studio::{Cmd, Ctx, Document, Status, Studio};
 use sql_studio::db::Grid;
 use std::path::Path;
 use std::{fs, io::Read};
@@ -46,6 +46,7 @@ fn file_name(path: &str) -> String {
 
 impl Studio {
     pub(super) fn files(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
+        let t = self.t();
         let connection = self.current;
         let tab = self.conn().active;
         if cmd == Cmd::Open {
@@ -78,8 +79,17 @@ impl Studio {
                                     s.conn_mut().add_tab(d);
                                     s.grid_focus = false;
                                 }
-                                Ok(_) => s.error("El archivo supera los 4 MiB."),
-                                Err(e) => s.error(format!("No se pudo leer el archivo UTF-8. {e}")),
+                                Ok(_) => s.error(t(
+                                    "The file exceeds 4 MiB.",
+                                    "El archivo supera los 4 MiB.",
+                                )),
+                                Err(e) => s.error(format!(
+                                    "{} {e}",
+                                    t(
+                                        "Could not read the UTF-8 file.",
+                                        "No se pudo leer el archivo UTF-8."
+                                    )
+                                )),
                             }
                             ctx.notify();
                         }
@@ -93,7 +103,7 @@ impl Studio {
         let contents = if cmd == Cmd::Save {
             doc.editor.text.clone()
         } else if doc.messages && cmd == Cmd::CopyGrid {
-            doc.result_messages()
+            doc.result_messages(t)
         } else if let Some(g) = doc.grid() {
             table(g, cmd == Cmd::Export)
         } else {
@@ -102,15 +112,15 @@ impl Studio {
         if cmd == Cmd::CopyGrid {
             ctx.clipboard()
                 .write(ClipboardContent::plain_text(contents));
-            self.doc_mut().status = "Copiado al portapapeles".into();
+            self.doc_mut().status = Status::Copied;
             return;
         }
         let filename = if cmd == Cmd::Save && !doc.name.contains(['\\', '/', ':']) {
             doc.name.clone()
         } else if cmd == Cmd::Save {
-            "Consulta.sql".into()
+            t("Query.sql", "Consulta.sql").into()
         } else {
-            "Resultados.csv".into()
+            t("Results.csv", "Resultados.csv").into()
         };
         ctx.open_save_file_picker(
             move |path, s, ctx| {
@@ -126,9 +136,12 @@ impl Studio {
                             d.name = file_name(&path);
                             d.dirty = false;
                         }
-                        d.status = "Archivo guardado".into();
+                        d.status = Status::Saved;
                     }
-                    Err(e) => s.error(format!("No se pudo guardar. {e}")),
+                    Err(e) => s.error(format!(
+                        "{} {e}",
+                        t("Could not save.", "No se pudo guardar.")
+                    )),
                 }
                 ctx.notify();
             },

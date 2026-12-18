@@ -8,7 +8,7 @@ impl Canvas<'_> {
         let e = &d.editor;
         let step = s.fonts.advance;
         let x = m.x;
-        self.rect(r(x, TOP, m.w - x, 35.), 0xe4eaf2);
+        self.rect(r(x, TOP, m.w - x, 35.), TABS);
         let count = ((m.w - x - 74.) / 185.).max(1.) as usize;
         let first = (s.conn().active + 1).saturating_sub(count);
         let mut tx = x;
@@ -18,7 +18,7 @@ impl Canvas<'_> {
             let area = r(tx, TOP, 184., 35.);
             self.hit(area, cmd);
             if active || self.hot(cmd) {
-                self.rect(area, if active { WHITE } else { FAINT });
+                self.rect(area, if active { SURFACE } else { FAINT });
             }
             if active {
                 self.rect(r(tx, TOP, 184., 3.), BLUE);
@@ -62,8 +62,8 @@ impl Canvas<'_> {
             );
         }
         self.hit(r(x, TOP + 35., m.w - x, m.split - TOP - 35.), Cmd::Editor);
-        self.rect(r(x, TOP + 35., 48., m.split - TOP - 35.), 0xf7f9fc);
-        self.rect(r(x + 48., TOP + 35., 1., m.split - TOP - 35.), 0xe9edf3);
+        self.rect(r(x, TOP + 35., 48., m.split - TOP - 35.), GUTTER);
+        self.rect(r(x + 48., TOP + 35., 1., m.split - TOP - 35.), GUTTER_EDGE);
         let (line, col) = e.location();
         let selected = e.selection();
         let mut offset = 0;
@@ -80,7 +80,7 @@ impl Canvas<'_> {
             let y = EDIT_Y + (idx - top) as f32 * LINE;
             let active = idx == line && !s.grid_focus;
             if active {
-                self.rect(r(x + 49., y - 1., m.w - x - 49., LINE), 0xf3f8ff);
+                self.rect(r(x + 49., y - 1., m.w - x - 49., LINE), CURRENT_LINE);
             }
             let num = (idx + 1).to_string();
             self.mono(
@@ -108,7 +108,7 @@ impl Canvas<'_> {
                         (to - from) as f32 * step,
                         LINE,
                     ),
-                    0xbfdcff,
+                    SELECTION,
                 );
             }
             let mut spans: Vec<(usize, usize, Kind)> = vec![];
@@ -130,11 +130,11 @@ impl Canvas<'_> {
             for (a, b, kind) in spans {
                 let tint = match kind {
                     Kind::Text => INK,
-                    Kind::Keyword => 0x124bb8,
-                    Kind::Function => 0x852394,
-                    Kind::Number => 0x9e4c14,
-                    Kind::Comment => 0x19814b,
-                    Kind::String => 0xad2525,
+                    Kind::Keyword => KEYWORD,
+                    Kind::Function => FUNCTION,
+                    Kind::Number => NUMBER,
+                    Kind::Comment => COMMENT,
+                    Kind::String => LITERAL,
                 };
                 let chunk = chars[a..b]
                     .iter()

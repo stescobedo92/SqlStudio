@@ -1,3 +1,4 @@
+use crate::preferences::Language;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -112,14 +113,14 @@ pub struct Bridge {
 
 impl Bridge {
     fn command() -> Result<Command> {
-        let exe = env::current_exe()?;
-        let root = exe.parent().context("Carpeta de aplicación desconocida")?;
-        let root = if cfg!(test) {
-            root.parent().unwrap_or(root)
-        } else {
-            root
-        };
-        let driver = root.join("driver").join("SqlBridge.dll");
+        #[cfg(test)]
+        let driver = std::path::PathBuf::from(env!("SQL_STUDIO_TEST_DRIVER")).join("SqlBridge.dll");
+        #[cfg(not(test))]
+        let driver = env::current_exe()?
+            .parent()
+            .context("Missing application folder")?
+            .join("driver")
+            .join("SqlBridge.dll");
         ensure!(
             driver.is_file(),
             "Falta el controlador en {}",
@@ -163,12 +164,29 @@ impl Bridge {
     }
 
     pub fn send(&self, request: Request) -> impl Future<Output = Result<Reply>> + Send + 'static {
+        self.send_localized(request, Language::En)
+    }
+
+    pub fn send_localized(
+        &self,
+        request: Request,
+        language: Language,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static {
+        #[derive(Serialize)]
+        struct Envelope<'a> {
+            language: Language,
+            #[serde(flatten)]
+            request: &'a Request,
+        }
         let input = self.input.clone();
         let output = self.output.clone();
         let (sender, receiver) = oneshot::channel();
         let task = thread::Builder::new().name("sql-io".into()).spawn(move || {
             let result = (|| -> Result<Reply> {
-                let mut line = serde_json::to_vec(&request)?;
+                let mut line = serde_json::to_vec(&Envelope {
+                    language,
+                    request: &request,
+                })?;
                 line.push(b'\n');
                 drop(request);
                 input
@@ -234,9 +252,9 @@ mod tests {
         thread::sleep(std::time::Duration::from_millis(200));
         session.cancel()?;
         let stopped = block_on(wait)?;
-        assert_eq!(stopped.error.as_deref(), Some("Operación cancelada."));
+        assert_eq!(stopped.error.as_deref(), Some("Operation cancelled."));
         let reply = block_on(session.send(Request::Query {
-            batches: vec!["SELECT COUNT(*) FROM Ventas;".into()],
+            batches: vec!["SELECT COUNT(*) FROM Sales;".into()],
         }))?;
         assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
         Ok(())
@@ -253,10 +271,10 @@ mod tests {
             }))
         };
         assert!(query("invalid syntax").unwrap().error.is_some());
-        let reply = query("SELECT COUNT(*) FROM Ventas; SELECT NULL, 'México';")?;
+        let reply = query("SELECT COUNT(*) FROM Sales; SELECT NULL, 'México';")?;
         assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
         assert_eq!(reply.sets[1].rows[0], [None, Some("México".into())]);
-        let reply = query("SELECT a.Id FROM Clientes a, Pedidos b, Productos c")?;
+        let reply = query("SELECT a.Id FROM Customers a, Orders b, Products c")?;
         assert!(reply.sets[0].truncated);
         assert_eq!(reply.sets[0].rows.len(), 1000);
         let reply = query("SELECT printf('%08191d', 1) || '😀' AS texto;")?;

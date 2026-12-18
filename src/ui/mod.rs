@@ -1,4 +1,7 @@
 mod chrome;
+mod palette;
+use palette::*;
+use sql_studio::preferences::{Language, Theme, Translate};
 mod explorer;
 mod popup;
 mod query;
@@ -29,22 +32,6 @@ pub const TREE_ROW: f32 = 26.;
 pub const TOP: f32 = 83.;
 pub const EDIT_Y: f32 = 128.;
 pub const BOTTOM: f32 = 26.;
-const WHITE: u32 = 0xffffff;
-const INK: u32 = 0x202b3d;
-const DARK: u32 = 0x182c48;
-const DIM: u32 = 0x53667e;
-const GRAY: u32 = 0x8493a8;
-const EDGE: u32 = 0xd8e0ea;
-const FAINT: u32 = 0xf3f6fa;
-const BLUE: u32 = 0x1666c1;
-const PALE: u32 = 0xe2effe;
-const GREEN: u32 = 0x15814f;
-const RED: u32 = 0xbc3232;
-const GOLD: u32 = 0xb47a19;
-fn color(rgb: u32) -> ColorU {
-    ColorU::from_u32((rgb << 8) | 255)
-}
-
 #[derive(Clone, Copy)]
 pub struct Metrics {
     pub w: f32,
@@ -140,6 +127,7 @@ pub struct Surface {
 }
 
 struct Canvas<'a> {
+    theme: Theme,
     surface: &'a mut Surface,
     fonts: Fonts,
     m: Metrics,
@@ -155,43 +143,46 @@ impl Canvas<'_> {
             });
         }
     }
-    fn rect(&mut self, a: Area, c: u32) {
+    fn rect(&mut self, a: Area, c: Tone) {
         self.round(a, c, 0.);
     }
-    fn round(&mut self, a: Area, c: u32, radius: f32) {
+    fn round(&mut self, a: Area, c: Tone, radius: f32) {
         self.part(
             a,
             Rect::new()
-                .with_background_color(color(c))
+                .with_background_color(c.color(self.theme))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)))
                 .finish(),
         );
     }
-    fn icon(&mut self, x: f32, y: f32, name: &'static str, c: u32, size: f32) {
-        self.part(r(x, y, size, size), Icon::new(name, color(c)).finish());
+    fn icon(&mut self, x: f32, y: f32, name: &'static str, c: Tone, size: f32) {
+        self.part(
+            r(x, y, size, size),
+            Icon::new(name, c.color(self.theme)).finish(),
+        );
     }
-    fn label(&mut self, x: f32, y: f32, w: f32, t: impl Into<String>, c: u32) {
+    fn label(&mut self, x: f32, y: f32, w: f32, t: impl Into<String>, c: Tone) {
         self.text(r(x, y, w, 20.), t, c, 14., false);
     }
-    fn text(&mut self, a: Area, t: impl Into<String>, c: u32, size: f32, bold: bool) {
+    fn text(&mut self, a: Area, t: impl Into<String>, c: Tone, size: f32, bold: bool) {
         let mut label = Text::new(
             t.into().replace(['\n', '\r', '\t'], " "),
             self.fonts.ui,
             size,
         )
         .soft_wrap(false)
-        .with_color(color(c));
+        .with_color(c.color(self.theme));
         if bold {
             label = label.with_style(Properties::default().weight(Weight::Semibold));
         }
         self.part(a, label.finish());
     }
-    fn mono(&mut self, x: f32, y: f32, w: f32, t: impl Into<String>, c: u32) {
+    fn mono(&mut self, x: f32, y: f32, w: f32, t: impl Into<String>, c: Tone) {
         self.part(
             r(x, y, w, LINE),
             Text::new(t.into(), self.fonts.mono, CODE_SIZE)
                 .soft_wrap(false)
-                .with_color(color(c))
+                .with_color(c.color(self.theme))
                 .finish(),
         );
     }
@@ -201,7 +192,7 @@ impl Canvas<'_> {
     fn hot(&self, cmd: Cmd) -> bool {
         self.surface.hover == cmd && cmd != Cmd::Nothing
     }
-    fn tool(&mut self, a: Area, icon: &'static str, title: &str, cmd: Cmd, c: u32) {
+    fn tool(&mut self, a: Area, icon: &'static str, title: &str, cmd: Cmd, c: Tone) {
         if self.hot(cmd) {
             self.round(a, PALE, 4.);
         }
@@ -263,10 +254,11 @@ impl Element for Surface {
             self.hover = studio.hover;
             let mut c = Canvas {
                 surface: self,
+                theme: studio.preferences.theme,
                 fonts: studio.fonts,
                 m: studio.metrics(),
             };
-            c.rect(r(0., 0., size.x(), size.y()), WHITE);
+            c.rect(r(0., 0., size.x(), size.y()), SURFACE);
             c.chrome(studio);
             c.explorer(studio);
             c.query(studio);
