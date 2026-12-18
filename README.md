@@ -19,7 +19,23 @@ SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Da
 | macOS 14+ on Apple Silicon | `macos-arm64.zip` | Open `SQL Studio.app` with the arm64 .NET runtime installed. |
 | macOS 14+ on Intel | `macos-x64.zip` | Open `SQL Studio.app` with the x64 .NET runtime installed. |
 
-The macOS bundles use ad hoc signatures and are not notarized. Windows packages do not carry a publisher signature.
+Windows packages do not carry a publisher signature.
+
+### First launch on macOS
+
+SQL Studio uses an ad hoc signature and has not been notarized by Apple. On first launch, Gatekeeper may say Apple could not verify that SQL Studio is free of malware.
+
+1. Download the ZIP from the [official releases](https://github.com/stescobedo92/SqlStudio/releases). If you saved it in Downloads, run the following command in Terminal.
+
+   ```sh
+   shasum -a 256 ~/Downloads/sql-studio-v*-macos-*.zip
+   ```
+
+2. Match the complete digest for your filename against `SHA256SUMS` on that same release. A match checks that the ZIP is identical to the published file. It does not establish that the software is safe.
+3. If the digest matches and you trust the source, extract the ZIP, move **SQL Studio.app** to **Applications** and try opening it. If the verification alert appears, dismiss it.
+4. Go to **System Settings → Privacy & Security**. Under **Security**, find SQL Studio, select **Open Anyway** and confirm. [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) explain this app-specific exception. The button is available for about an hour after the attempt.
+
+Stop if the digest differs, the app is damaged or macOS says it will harm your computer. [Apple describes the different alerts](https://support.apple.com/en-us/102445). On a managed Mac, your administrator may restrict exceptions.
 
 ### Linux application menu
 
