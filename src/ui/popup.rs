@@ -108,7 +108,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 .tabs
                 .iter()
                 .enumerate()
-                .map(|(i, d)| (d.name.clone(), "", Tab(i)))
+                .map(|(i, d)| (d.tab_label(), "", Tab(i)))
                 .collect();
         }
     };

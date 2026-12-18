@@ -252,6 +252,7 @@ pub struct Document {
     pub name: String,
     pub editor: Editor,
     pub dirty: bool,
+    preview: Option<(String, DbObject)>,
     pub result: Reply,
     pub set: usize,
     pub messages: bool,
@@ -267,6 +268,7 @@ impl Document {
             name,
             editor: Editor::new(sql),
             dirty: false,
+            preview: None,
             result: Reply::default(),
             set: 0,
             messages: false,
@@ -278,6 +280,30 @@ impl Document {
     }
     pub fn grid(&self) -> Option<&Grid> {
         self.result.sets.get(self.set)
+    }
+    pub fn set_dirty(&mut self, dirty: bool) {
+        // Editing or saving makes this a regular script that a preview must not reuse.
+        self.preview = None;
+        self.dirty = dirty;
+    }
+    pub fn preview_object(&self) -> Option<&DbObject> {
+        self.preview.as_ref().map(|(_, object)| object)
+    }
+    pub fn tab_label(&self) -> String {
+        if let Some(object) = self.preview_object() {
+            format!("{}.{}", object.schema, object.name)
+        } else if self.dirty {
+            format!("{} *", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+    pub fn previews(&self, database: &str, object: &DbObject) -> bool {
+        !self.dirty
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|(db, item)| db == database && item == object)
     }
     pub fn reset_grid(&mut self) {
         self.row = 0;
@@ -309,6 +335,7 @@ pub struct Connection {
     pub active: usize,
     pub busy: bool,
     pub cancelling: bool,
+    pending_preview: Option<(usize, DbObject)>,
 }
 impl Connection {
     fn new(name: String, auth: Auth, t: Translate) -> Self {
@@ -333,6 +360,7 @@ impl Connection {
             active: 0,
             busy: false,
             cancelling: false,
+            pending_preview: None,
         }
     }
     pub fn demo(&self) -> bool {
@@ -361,6 +389,52 @@ impl Connection {
     pub fn add_tab(&mut self, doc: Document) {
         self.active = self.tabs.len();
         self.tabs.push(doc);
+    }
+    pub fn clear_pending_preview(&mut self) {
+        self.pending_preview = None;
+    }
+
+    fn open_object(&mut self, index: usize, t: Translate) -> Option<Request> {
+        let object = self.objects.get(index)?;
+        self.pending_preview = None;
+        let title = format!("{}.sql", object.name);
+        if object.kind == "proc" {
+            let note = t(
+                "Review parameters before executing",
+                "Revisar los parámetros antes de ejecutar",
+            );
+            let sql = format!("-- {note}\nEXEC {};", object.qualified(false));
+            self.add_tab(Document::new(title, &sql));
+            return None;
+        }
+        let sql = object.preview_sql(self.demo())?;
+        if self.busy {
+            // One reader per session. Keep only the last click, never interrupt a running script.
+            if !self.cancelling
+                && !(self.doc().previews(&self.database, object)
+                    && matches!(self.doc().status, Status::Executing))
+            {
+                self.pending_preview = Some((self.active, object.clone()));
+            }
+            return None;
+        }
+
+        let mut doc = Document::new(title, &sql);
+        doc.preview = Some((self.database.clone(), object.clone()));
+        if let Some(tab) = self
+            .tabs
+            .iter()
+            .position(|d| d.previews(&self.database, object))
+        {
+            self.tabs[tab] = doc;
+            self.active = tab;
+        } else {
+            self.add_tab(doc);
+        }
+        // Only the generated SELECT may run automatically, never an editor selection.
+        Some(Request::Query {
+            batches: vec![sql.as_str().into()],
+        })
     }
 }
 
@@ -546,6 +620,15 @@ impl Studio {
         });
     }
 
+    pub fn open_object(&mut self, index: usize, ctx: &mut Ctx<'_>) {
+        self.grid_focus = false;
+        let t = self.t();
+        if let Some(request) = self.conn_mut().open_object(index, t) {
+            self.show_output = true;
+            self.request(request, ctx);
+        }
+    }
+
     pub fn run(&mut self, ctx: &mut Ctx<'_>) {
         let sql = self.doc().editor.script();
         if sql.trim().is_empty() {
@@ -602,6 +685,7 @@ impl Studio {
             let session = &mut s.connections[i];
             session.busy = false;
             session.cancelling = false;
+            let pending = session.pending_preview.take();
             let mut reply = result.unwrap_or_else(|e| Reply {
                 error: Some(e.to_string()),
                 ..Default::default()
@@ -647,6 +731,16 @@ impl Studio {
                     },
                     ctx,
                 );
+            } else if !changed
+                && s.current == i
+                && s.form.is_none()
+                && s.confirm.is_none()
+                && session.driver.is_some()
+                && let Some((active, object)) = pending
+                && session.active == active
+                && let Some(index) = session.objects.iter().position(|item| *item == object)
+            {
+                s.open_object(index, ctx);
             }
             ctx.notify();
         });
@@ -757,6 +851,52 @@ mod tests {
         assert_eq!(password, " prueba ;= # ");
         assert!(!trust);
         assert!(f.fields[3].text.is_empty());
+    }
+
+    #[test]
+    fn object_previews_only_run_generated_selects_and_keep_edits() {
+        let t = Language::En.translator();
+        let mut session = Connection::new("example".into(), Auth::Azure, t);
+        let objects = ["table", "view", "proc", "other"].map(|kind| DbObject {
+            schema: "sales]".into(),
+            name: "items]; DROP TABLE x;--".into(),
+            kind: kind.into(),
+        });
+        session.set_catalog(Vec::new(), objects.into());
+        session.database = "one".into();
+        for index in [0, 0, 1] {
+            let Some(Request::Query { batches }) = session.open_object(index, t) else {
+                panic!("expected an automatic preview");
+            };
+            assert_eq!(batches.len(), 1);
+            assert_eq!(
+                batches[0].text,
+                "SELECT TOP (100) *\nFROM [sales]]].[items]]; DROP TABLE x;--];"
+            );
+            assert_eq!(session.doc().editor.text, batches[0].text);
+        }
+        assert_eq!(session.tabs.len(), 3);
+        let edited = session.active;
+        session.doc_mut().editor = Editor::new("DELETE FROM important;");
+        session.doc_mut().set_dirty(true);
+        assert!(session.open_object(1, t).is_some());
+        assert_ne!(session.active, edited);
+        assert_eq!(session.tabs[edited].editor.text, "DELETE FROM important;");
+        assert!(session.tabs[edited].dirty);
+        session.database = "two".into();
+        assert!(session.open_object(0, t).is_some());
+        assert_eq!(session.tabs.len(), 5);
+        assert!(session.open_object(2, t).is_none());
+        assert!(
+            session
+                .doc()
+                .editor
+                .text
+                .starts_with("-- Review parameters")
+        );
+        assert!(session.open_object(3, t).is_none());
+        assert!(session.open_object(999, t).is_none());
+        assert_eq!(session.tabs.len(), 6);
     }
 
     #[test]

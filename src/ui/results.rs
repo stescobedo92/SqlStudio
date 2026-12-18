@@ -194,10 +194,14 @@ impl Canvas<'_> {
                 x + 20.,
                 y + 55.,
                 m.w - x - 40.,
-                t(
-                    "Run a query with F5 to see results.",
-                    "Ejecuta una consulta con F5 para ver los resultados.",
-                ),
+                if matches!(doc.status, crate::studio::Status::Executing) {
+                    t("Loading results…", "Cargando resultados…")
+                } else {
+                    t(
+                        "Run a query with F5 to see results.",
+                        "Ejecuta una consulta con F5 para ver los resultados.",
+                    )
+                },
                 DIM,
             );
         }

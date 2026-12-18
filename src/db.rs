@@ -71,7 +71,7 @@ impl Request {
     }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, PartialEq, Eq)]
 pub struct DbObject {
     pub schema: String,
     pub name: String,
@@ -81,7 +81,11 @@ pub struct DbObject {
 impl DbObject {
     pub fn qualified(&self, demo: bool) -> String {
         if demo {
-            format!("\"{}\"", self.name.replace('"', "\"\""))
+            format!(
+                "\"{}\".\"{}\"",
+                self.schema.replace('"', "\"\""),
+                self.name.replace('"', "\"\"")
+            )
         } else {
             format!(
                 "[{}].[{}]",
@@ -89,6 +93,18 @@ impl DbObject {
                 self.name.replace(']', "]]")
             )
         }
+    }
+
+    pub fn preview_sql(&self, demo: bool) -> Option<String> {
+        if !matches!(self.kind.as_str(), "table" | "view") {
+            return None;
+        }
+        let name = self.qualified(demo);
+        Some(if demo {
+            format!("SELECT *\nFROM {name}\nLIMIT 100;")
+        } else {
+            format!("SELECT TOP (100) *\nFROM {name};")
+        })
     }
 }
 
@@ -319,6 +335,31 @@ mod tests {
     }
 
     #[test]
+    fn sqlite_preview_quotes_names_and_limits_rows() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let create = r#"CREATE VIEW "items""; DROP TABLE Orders; --" AS
+            SELECT o.Id FROM Orders o CROSS JOIN Products;"#;
+        let object = DbObject {
+            schema: "main".into(),
+            name: "items\"; DROP TABLE Orders; --".into(),
+            kind: "view".into(),
+        };
+        let preview = object.preview_sql(true).unwrap();
+        let reply = block_on(session.send(Request::Query {
+            batches: vec![
+                create.into(),
+                preview.as_str().into(),
+                "SELECT COUNT(*) FROM Orders;".into(),
+            ],
+        }))?;
+        assert_eq!(reply.error, None);
+        assert_eq!(reply.sets[0].rows.len(), 100);
+        assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
     fn demo_executes_queries_and_recovers_from_errors() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
         let reply = block_on(session.send(Request::demo()))?;
@@ -358,6 +399,23 @@ mod tests {
         }))?;
         assert!(reply.connected && reply.error.is_none(), "{reply:?}");
         assert!(reply.databases.iter().any(|name| name == "master"));
+        let view = DbObject {
+            schema: "sys".into(),
+            name: "objects".into(),
+            kind: "view".into(),
+        };
+        let preview = view.preview_sql(false).unwrap();
+        let result = block_on(session.send(Request::Query {
+            batches: vec![preview.as_str().into()],
+        }))?;
+        assert_eq!(result.error, None);
+        assert!(result.sets[0].rows.len() <= 100);
+        assert!(
+            result.sets[0]
+                .columns
+                .iter()
+                .any(|column| column == "object_id")
+        );
         let reply = block_on(session.send(Request::Query {
             batches: vec![
                 "SELECT N'México', NULL, 10.12, 0xABCD; PRINT 'OK';".into(),

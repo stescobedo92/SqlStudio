@@ -102,7 +102,7 @@ fn entries(s: &Studio, visible: std::ops::Range<usize>) -> (usize, Vec<Entry>) {
                             color: DIM,
                             title: format!("{}.{}", obj.schema, obj.name),
                             cmd: Cmd::Object(n),
-                            selected: false,
+                            selected: conn.doc().previews(&conn.database, obj),
                         }
                     });
                 }

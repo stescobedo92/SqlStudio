@@ -32,6 +32,17 @@ fn press(s: &mut Studio, ctx: &mut Ctx<'_>, cmd: Cmd) {
     s.handle_action(&Input::Release, ctx);
 }
 
+fn select_object(s: &mut Studio, ctx: &mut Ctx<'_>, name: &str) -> Result<()> {
+    let i = s
+        .conn()
+        .objects
+        .iter()
+        .position(|obj| obj.name == name)
+        .ok_or_else(|| anyhow::anyhow!("Missing sample object {name}"))?;
+    press(s, ctx, Cmd::Object(i));
+    Ok(())
+}
+
 fn execute(s: &mut Studio, ctx: &mut Ctx<'_>) {
     s.handle_action(
         &Input::Key(Keystroke {
@@ -68,7 +79,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 ensure!(reply.error.is_none(), "Windows sign-in parent: {:?}", reply.error);
             }
             for stage in [
-                "studio", "dark", "spanish", "menu", "about", "sql", "entra", "azure", "diagnostic", "windows", "editor", "result",
+                "studio", "dark", "spanish", "menu", "about", "sql", "entra", "azure", "diagnostic", "windows",
+                "table", "view", "preview-after-edit", "editor", "result",
             ] {
                 ui.spawn(move |s, ctx| -> Result<()> {
                     match stage {
@@ -103,8 +115,32 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             press(s,ctx,Cmd::Dismiss);
                             press(s, ctx, Cmd::Auth(Auth::Windows));
                         }
-                        "editor" => {
+                        "table" => {
                             press(s, ctx, Cmd::Dismiss);
+                            press(s, ctx, Cmd::ToggleOutput);
+                            ensure!(!s.show_output);
+                            select_object(s, ctx, "Customers")?;
+                        }
+                        "view" => {
+                            ensure!(s.show_output && !s.doc().messages);
+                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 10));
+                            // Three clicks within one UI event exercise the busy-session path.
+                            select_object(s, ctx, "Customers")?;
+                            select_object(s, ctx, "Products")?;
+                            select_object(s, ctx, "Sales")?;
+                        }
+                        "preview-after-edit" => {
+                            ensure!(s.conn().tabs.len() == 3 && s.doc().tab_label() == "main.Sales");
+                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
+                            ensure!(s.doc().editor.text.contains("LIMIT 100"));
+                            press(s, ctx, Cmd::SelectAll);
+                            s.handle_action(&Input::Text("SELECT 42;".into()), ctx);
+                            select_object(s, ctx, "Sales")?;
+                        }
+                        "editor" => {
+                            ensure!(s.conn().tabs.len() == 4 && s.conn().tabs[2].dirty);
+                            ensure!(s.conn().tabs[2].editor.text == "SELECT 42;");
+                            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
                             press(s, ctx, Cmd::New);
                             s.handle_action(
                                 &Input::Text(

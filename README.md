@@ -77,7 +77,8 @@ If sign-in fails, open **Details** to read the driver message. Remove identifyin
 - The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
 - Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
 - **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
-- Select a table in **Object Explorer** to prepare a query. Use **Connection → Refresh catalog** after schema changes. Drag the pane dividers to resize the workspace.
+- Click a table or view in **Object Explorer** to see up to 100 rows immediately. Click again to refresh the preview. Editing the SQL keeps that tab separate. Stored procedures open as scripts for manual review and execution.
+- Use **Connection → Refresh catalog** after schema changes. Drag the pane dividers to resize the workspace.
 
 | Shortcut | Action |
 | --- | --- |

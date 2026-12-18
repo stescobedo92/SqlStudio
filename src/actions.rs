@@ -26,6 +26,15 @@ impl fmt::Debug for Input {
 impl TypedActionView for Studio {
     type Action = Input;
     fn handle_action(&mut self, input: &Input, ctx: &mut Ctx<'_>) {
+        // A delayed preview must not take focus once the user resumes editing.
+        if matches!(
+            input,
+            Input::Text(_)
+                | Input::Key(_)
+                | Input::Press(Cmd::Editor | Cmd::Tab(_) | Cmd::Session(_), ..)
+        ) {
+            self.conn_mut().clear_pending_preview();
+        }
         match input {
             Input::Hover(cmd) => self.hover = *cmd,
             Input::Release => {
@@ -219,7 +228,7 @@ impl Studio {
             }
             doc.editor.replace(&clean, true);
             doc.editor.reveal(m.lines, m.cols);
-            doc.dirty = true;
+            doc.set_dirty(true);
             self.grid_focus = false;
         }
     }
@@ -381,7 +390,7 @@ impl Studio {
             if matches!(key, "backspace" | "delete" | "enter" | "tab")
                 || ctrl && matches!(key, "z" | "y")
             {
-                d.dirty = true;
+                d.set_dirty(true);
             }
         }
         d.editor.reveal(m.lines, m.cols);
@@ -518,31 +527,11 @@ impl Studio {
                 }
             }
             Folder(i) => self.conn_mut().folders[i] = !self.conn().folders[i],
-            Object(i) => {
-                if let Some(obj) = self.conn().objects.get(i) {
-                    let demo = self.conn().demo();
-                    let name = obj.qualified(demo);
-                    let sql = if obj.kind == "proc" {
-                        format!(
-                            "-- {}\nEXEC {name};",
-                            t(
-                                "Review parameters before executing",
-                                "Revisar los parámetros antes de ejecutar"
-                            )
-                        )
-                    } else if demo {
-                        format!("SELECT *\nFROM {name}\nLIMIT 100;")
-                    } else {
-                        format!("SELECT TOP (100) *\nFROM {name};")
-                    };
-                    let tab = Document::new(format!("{}.sql", obj.name), &sql);
-                    self.conn_mut().add_tab(tab);
-                    self.grid_focus = false;
-                }
-            }
+            Object(i) => self.open_object(i, ctx),
             Run => self.run(ctx),
             Stop if self.conn().busy => {
                 let session = self.conn_mut();
+                session.clear_pending_preview();
                 if session.cancelling {
                     session.driver = None;
                 } else if let Some(driver) = &session.driver {
@@ -627,6 +616,7 @@ impl Studio {
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::Disconnect => {
                 let connection = self.conn_mut();
+                connection.clear_pending_preview();
                 connection.driver = None;
                 connection.databases.clear();
                 connection.objects.clear();

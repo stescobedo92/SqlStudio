@@ -134,7 +134,7 @@ impl Studio {
                         };
                         if cmd == Cmd::Save && d.editor.text == contents {
                             d.name = file_name(&path);
-                            d.dirty = false;
+                            d.set_dirty(false);
                         }
                         d.status = Status::Saved;
                     }

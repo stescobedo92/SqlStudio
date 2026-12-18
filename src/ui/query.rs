@@ -23,15 +23,15 @@ impl Canvas<'_> {
             if active {
                 self.rect(r(tx, TOP, 184., 3.), BLUE);
             }
-            self.icon(tx + 12., TOP + 10., "file-code.svg", BLUE, 16.);
-            let label = if tab.dirty {
-                format!("{} *", tab.name)
-            } else {
-                tab.name.clone()
+            let icon = match tab.preview_object().map(|object| object.kind.as_str()) {
+                Some("table") => "table-2.svg",
+                Some("view") => "panels-top-left.svg",
+                _ => "file-code.svg",
             };
+            self.icon(tx + 12., TOP + 10., icon, BLUE, 16.);
             self.text(
                 r(tx + 35., TOP + 9., 116., 21.),
-                label,
+                tab.tab_label(),
                 if active { INK } else { DIM },
                 14.,
                 active,
