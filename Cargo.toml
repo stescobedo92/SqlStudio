@@ -1,0 +1,11 @@
+[package]
+name = "gpu-rs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+warpui = { git = "https://github.com/warpdotdev/warp.git", rev = "6d363ca25408de4fd165809ec2acb0e23fea8960" }
+
+[profile.dev]
+debug = "line-tables-only"
