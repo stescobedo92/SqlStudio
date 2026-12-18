@@ -1,6 +1,12 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env, fs,
+    hash::{DefaultHasher, Hasher},
+    path::PathBuf,
+    process::Command,
+};
 
 fn main() {
+    let mut inputs = DefaultHasher::new();
     for file in [
         "Program.cs",
         "Sample.cs",
@@ -8,12 +14,24 @@ fn main() {
         "packages.lock.json",
     ] {
         println!("cargo:rerun-if-changed=driver/{file}");
+        inputs.write(&fs::read(format!("driver/{file}")).expect("archivo del controlador"));
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR de Cargo"));
     let target = out
         .ancestors()
         .nth(3)
         .expect("directorio de perfil de Cargo");
+    // Cargo y Clippy pueden usar distintos OUT_DIR para el mismo perfil.
+    // En Windows la DLL está bloqueada mientras el cliente tiene sesiones abiertas.
+    let destination = target.join("driver");
+    let stamp = destination.join(".inputs");
+    let version = inputs.finish().to_string();
+    if fs::read_to_string(&stamp).is_ok_and(|v| v == version)
+        && destination.join("SqlBridge.dll").is_file()
+        && destination.join("SqlBridge.runtimeconfig.json").is_file()
+    {
+        return;
+    }
     let status = Command::new("dotnet")
         .args([
             "publish",
@@ -24,8 +42,9 @@ fn main() {
             "--nologo",
             "-o",
         ])
-        .arg(target.join("driver"))
+        .arg(&destination)
         .status()
         .expect("Instala el SDK de .NET 10 o superior para compilar el controlador SQL");
     assert!(status.success(), "Falló la publicación del controlador SQL");
+    fs::write(stamp, version).expect("guardar versión del controlador");
 }

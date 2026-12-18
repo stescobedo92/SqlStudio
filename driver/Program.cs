@@ -7,6 +7,12 @@ using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
+if (args is ["--check-auth"])
+{
+    Session.CheckAuthentication();
+    return;
+}
+
 // Un proceso por sesión. El protocolo es JSON por tuberías privadas, sin puertos ni argumentos secretos.
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 var output = Console.Out;
@@ -60,6 +66,33 @@ sealed class Session : IDisposable
     DbConnection? db;
     Reply current = new();
     int budget;
+    const int CellLimit = 8192;
+    // La sesión procesa un solo lector a la vez. Reutilizar los búferes entre filas.
+    readonly char[] textBuffer = new char[CellLimit + 1];
+    readonly byte[] binaryBuffer = new byte[CellLimit / 2 + 1];
+
+    // Prueba sin red del proveedor publicado, incluidos los componentes opcionales de Entra.
+    public static void CheckAuthentication()
+    {
+        var example = new Request("connect", "windows", "localhost", "prueba", "usuario",
+            "dummy;Encrypt=False", false, null);
+        foreach (var method in new[] { "windows", "sql", "entra" })
+        {
+            using var connection = SqlServer(example with { Auth = method, Trust = method == "entra" });
+            var options = new SqlConnectionStringBuilder(connection.ConnectionString);
+            bool valid = method switch
+            {
+                "windows" => options.IntegratedSecurity && options.Password.Length == 0,
+                "sql" => options.Authentication == SqlAuthenticationMethod.SqlPassword
+                    && options.Password == example.Password && options.UserID == example.User,
+                _ => options.Authentication == SqlAuthenticationMethod.ActiveDirectoryInteractive
+                    && options.Password.Length == 0 && SqlAuthenticationProvider.GetProvider(options.Authentication) != null
+            };
+            if (!valid || options.TrustServerCertificate || options.PersistSecurityInfo ||
+                !options.Encrypt.Equals(SqlConnectionEncryptOption.Mandatory))
+                throw new InvalidOperationException($"Configuración de autenticación no válida para {method}.");
+        }
+    }
 
     static SqlConnection SqlServer(Request r)
     {
@@ -136,11 +169,11 @@ sealed class Session : IDisposable
                     throw new InvalidOperationException("No hay una sesión abierta.");
             }
         }
+        catch (Exception) when (token.IsCancellationRequested) { current.Error = "Operación cancelada."; }
         catch (OperationCanceledException) { current.Error = "Operación cancelada."; }
         catch (SqlException e)
         {
-            current.Error = token.IsCancellationRequested ? "Operación cancelada." :
-                $"SQL Server · {e.Number} · línea {e.LineNumber}\n{e.Message}";
+            current.Error = $"SQL Server · {e.Number} · línea {e.LineNumber}\n{e.Message}";
         }
         catch (Exception e) { current.Error = e.Message; }
         current.Elapsed = watch.ElapsedMilliseconds;
@@ -185,6 +218,10 @@ sealed class Session : IDisposable
 
     async Task Execute(DbConnection conn, string batch, CancellationToken token)
     {
+        using var interrupt = conn is SqliteConnection { Handle: { } handle }
+            ? token.Register(() => SQLitePCL.raw.sqlite3_interrupt(handle))
+            : default;
+        token.ThrowIfCancellationRequested();
         using var command = conn.CreateCommand();
         command.CommandTimeout = 60;
         command.CommandText = batch;
@@ -218,23 +255,23 @@ sealed class Session : IDisposable
         current.Affected += Math.Max(0, reader.RecordsAffected);
     }
 
-    static async Task<string?> ReadCell(DbDataReader reader, int i, CancellationToken token)
+    async Task<string?> ReadCell(DbDataReader reader, int i, CancellationToken token)
     {
         if (await reader.IsDBNullAsync(i, token)) return null;
-        const int limit = 8192;
+        const int limit = CellLimit;
         if (reader is SqlDataReader sql)
         {
             if (sql.GetFieldType(i) == typeof(string))
             {
                 using var text = sql.GetTextReader(i);
-                var buffer = new char[limit + 1];
+                var buffer = textBuffer;
                 int count = await text.ReadBlockAsync(buffer, token);
                 return count > limit ? new string(buffer, 0, limit) + "…" : new string(buffer, 0, count);
             }
             if (sql.GetFieldType(i) == typeof(byte[]))
             {
                 using var stream = sql.GetStream(i);
-                var bytes = new byte[limit / 2 + 1];
+                var bytes = binaryBuffer;
                 int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
                 return "0x" + Convert.ToHexString(bytes, 0, Math.Min(count, limit / 2)) + (count > limit / 2 ? "…" : "");
             }

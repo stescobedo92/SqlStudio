@@ -111,7 +111,7 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn open() -> Result<Self> {
+    fn command() -> Result<Command> {
         let exe = env::current_exe()?;
         let root = exe.parent().context("Carpeta de aplicación desconocida")?;
         let root = if cfg!(test) {
@@ -131,8 +131,12 @@ impl Bridge {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000); // CREATE_NO_WINDOW
         }
-        let mut child = command
-            .arg(driver)
+        command.arg(driver);
+        Ok(command)
+    }
+
+    pub fn open() -> Result<Self> {
+        let mut child = Self::command()?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -203,6 +207,30 @@ mod tests {
     use futures::executor::block_on;
 
     #[test]
+    fn published_driver_has_all_authentication_providers() -> Result<()> {
+        assert!(Bridge::command()?.arg("--check-auth").status()?.success());
+        Ok(())
+    }
+
+    #[test]
+    fn cancellation_keeps_the_sample_database_open() -> Result<()> {
+        let session = Bridge::open()?;
+        block_on(session.send(Request::demo()))?;
+        let wait = session.send(Request::Query {
+            batches: vec!["WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x < 20000000) SELECT sum(x) FROM n".into()],
+        });
+        thread::sleep(std::time::Duration::from_millis(200));
+        session.cancel()?;
+        let stopped = block_on(wait)?;
+        assert_eq!(stopped.error.as_deref(), Some("Operación cancelada."));
+        let reply = block_on(session.send(Request::Query {
+            batches: vec!["SELECT COUNT(*) FROM Ventas;".into()],
+        }))?;
+        assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
     fn demo_executes_queries_and_recovers_from_errors() -> Result<()> {
         let session = Bridge::open()?;
         let reply = block_on(session.send(Request::demo()))?;
@@ -265,6 +293,11 @@ mod tests {
             stopped.error.is_some() && stopped.elapsed < 9000,
             "{stopped:?}"
         );
+        let other = block_on(session.send(Request::Catalog {
+            database: "tempdb".into(),
+        }))?;
+        assert_eq!(other.database, "tempdb");
+        assert!(other.connected);
         Ok(())
     }
 }
