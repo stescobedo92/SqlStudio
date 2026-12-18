@@ -119,7 +119,7 @@ Open **AI Chat** in the toolbar. Choose **ChatGPT** or **Claude** to use your ow
 | ChatGPT | Install the [Codex CLI](https://developers.openai.com/codex/cli/). Click **Sign in with ChatGPT** or run `codex login` and choose ChatGPT. |
 | Claude | Install [Claude Code](https://code.claude.com/docs/en/setup). Sign in through Claude Code with your own Claude account, or run `claude auth login --claudeai`. |
 
-Finish sign-in in your browser. If you signed in from a terminal, click **Refresh**. When the panel shows **Signed in**, leave the model set to `auto` or choose an available model in **Settings**. SQL Studio checks the client session again before each send. If access expires, sign in again. The app never switches to an API key automatically.
+Finish sign-in in your browser. If you signed in from a terminal, click **Refresh**. When the panel shows **Signed in**, choose a model next to the provider. Use `auto` for the client's default or enter a custom model ID in **Settings**. The menu offers presets. Availability depends on the installed client and your plan. You can switch models between questions. Each task keeps its selected model until it finishes. SQL Studio checks the client session again before each send. If access expires, sign in again. The app never switches to an API key automatically.
 
 ![Claude Code sign-in in the SQL Studio side panel](docs/sign-in.png)
 
@@ -141,24 +141,26 @@ The archive excludes separate SQL attachments, result grids, approvals, account 
 
 ![Chat history for the current database](docs/history.png)
 
-### Follow a response
+### Run a database task
 
-Expand **Activity** to see the stages reported during the request. The footer shows the current stage and elapsed time. **Thinking** appears when a client reports that phase. Internal reasoning stays private. Claude Code, Ollama and the API providers can display public text as it arrives. ChatGPT through Codex reports activity and completed message items. SQL actions become available after a complete reply. **Stop** discards the partial reply and restores your question if the input is empty.
+1. Open a table or view and check the database next to **Agent**. You can also use an ordinary query tab and name the objects in your message. Select **Attach current tab** to share the editor text once, or highlight some SQL to attach only the selection.
+2. Choose **Agent** and ask, for example, “Show the first five orders and customers in separate grids, then join them using the actual foreign key.” Click **Send**.
+3. Review the database, server, tab and model. **Allow reads** grants permission for this task alone. For help writing SQL, choose **Ask** and **Use schema**. In that mode the assistant can inspect metadata and validate proposed queries without fetching their results.
+4. Expand **Activity** to follow the catalog search, column and foreign key inspection, model calls, SQL checks, corrections and execution. Read the result previews in chat and switch between result sets in **Results**. The editor keeps your original script.
 
-### Run a query from a reply
+SQL Studio looks up names in the connected database. The assistant can search for tables, views and columns, inspect key relationships and submit a single read-only query per step. SQL Server checks object and column references before execution. A rejected query returns a diagnostic so the assistant can adjust its SQL. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
 
-Choose **Agent** for a database task or **Ask** for an explanation. Each conversation belongs to its query tab. **Send** includes the prompt, recent chat history and SQL dialect. Select **Attach current tab** to include the editor text once, or select part of the SQL to share only that selection. Switching providers starts a fresh conversation.
+A task can use up to eight model calls and four read attempts in five minutes. Each call can count against your plan or API quota. **Stop** cancels a running request. The footer shows elapsed time and public events reported by the client, including **Thinking** when available. Internal reasoning stays private.
 
-1. Check the database shown next to **Agent**. Choose **Connect** if the tab has no connection.
-2. Ask a question such as “How many rows are in the Sales view?” The assistant can request a query review in Agent mode. You can also click **Run** on a specific SQL block. The other icons insert or copy that block.
-3. Review the SQL, server and database. Choose **Allow once** to run it or **Dismiss** to cancel. The query uses your existing database session and permissions. Your editor text stays intact.
-4. Read the result in the chat and the **Results** grid. Use **Stop** to cancel an active operation. A cancellation does not roll back a completed statement.
+![SQL Studio inspecting a foreign key and counting orders with matching customers](docs/assistant.png)
 
-Both modes start with read-only access. SQL Server reads are limited to a single supported `SELECT`. For other commands, Agent mode requires **Allow changes for this block only** on each approval. Use a database login with the minimum permissions needed for the task.
+### Control access to your data
 
-Results stay local by default. In Agent mode, select the sharing option during approval or use **Send preview** after reviewing the result. This sends the relevant question, SQL and a preview of the first result set to the selected provider for a follow-up answer. The preview includes column names, up to five rows and six columns, with long values shortened. Review sensitive content before sharing. Any further SQL needs a new approval.
+The selected provider receives the prompt, recent conversation, SQL dialect and any attachment. Database tasks also share relevant schema information, generated SQL, diagnostic codes and result metadata such as column names and row counts. A table preview identifies its active object, even when you leave the SQL attachment off.
 
-![A rendered reply and the approved row count in the chat and result grid](docs/assistant.png)
+Result values stay local by default. To let the model analyze values, select the sharing option when approving the task. It includes up to five rows and six columns from each result with long values shortened. A count query returns one row. The actual count appears in SQL Studio even when the model cannot see that value.
+
+**Run** on a completed SQL block opens a separate review for that block. Check the target and SQL before choosing **Allow once**. Agent mode requires **Allow changes for this block only** to run a statement outside the supported read-only subset. Task approval never permits writes. Use **Send preview** after a manual run to share a limited result for a follow-up. Switching providers starts a fresh conversation. Use a database account with the minimum permissions needed for your work.
 
 ## Execute scripts
 

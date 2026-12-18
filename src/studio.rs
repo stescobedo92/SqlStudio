@@ -34,6 +34,7 @@ pub enum Menu {
     Scripts,
     Destination,
     Agent,
+    Model,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -511,6 +512,7 @@ impl Connection {
     }
     pub fn add_tab(&mut self, mut doc: Document) {
         doc.chat.agent = self.doc().chat.agent;
+        doc.chat.model = self.doc().chat.model.clone();
         doc.chat.ask_only = self.doc().chat.ask_only;
         self.active = self.tabs.len();
         self.tabs.push(doc);

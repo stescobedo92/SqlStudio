@@ -83,6 +83,19 @@ pub enum Request {
         messages: Vec<ChatMessage>,
         context: String,
     },
+    Task {
+        database: String,
+        schema: Option<String>,
+        name: Option<String>,
+        action: &'static str,
+        agent: bool,
+        share: bool,
+        provider: String,
+        model: String,
+        key: String,
+        messages: Vec<ChatMessage>,
+        context: String,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -145,7 +158,7 @@ impl DbObject {
     }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 pub struct Grid {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Option<String>>>,
@@ -155,8 +168,9 @@ pub struct Grid {
     pub truncated: bool,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug, Default)]
 pub struct Activity {
+    pub grid: Option<Grid>,
     pub phase: String,
     pub text: Option<String>,
 }
@@ -164,6 +178,8 @@ pub struct Activity {
 #[derive(Deserialize, Debug, Default)]
 pub struct Reply {
     pub activity: Option<Activity>,
+    #[serde(default)]
+    pub steps: Vec<Activity>,
     #[serde(default)]
     pub partial: bool,
     #[serde(default)]

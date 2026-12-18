@@ -240,6 +240,7 @@ impl Studio {
             let y = match menu {
                 Menu::Databases => 76.,
                 Menu::Tabs => ui::TOP + 34.,
+                Menu::Model | Menu::Agent => ui::TOP + 86.,
                 _ => 36.,
             };
             let page = ((m.h - y - 14.) / 30.).max(1.) as usize;
@@ -870,6 +871,7 @@ impl Studio {
     fn confirmed(&mut self, cmd: Cmd, ctx: &mut Ctx<'_>) {
         match cmd {
             Cmd::Tool(Work::RunBlock(id)) => self.run_approved(id, ctx),
+            Cmd::Tool(Work::Task) => self.start_task(ctx),
             Cmd::Tool(Work::Forget(id)) => self.delete_session(id, ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::Remove => self.remove_connection(ctx),

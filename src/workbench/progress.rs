@@ -37,8 +37,20 @@ impl Live {
         Self::stage(&self.phase, t)
     }
 
-    fn stage(phase: &str, t: Translate) -> &'static str {
+    pub fn stage(phase: &str, t: Translate) -> &'static str {
         match phase {
+            "catalog" => t("Read catalog", "Consultar catálogo"),
+            "search" => t("Search tables and columns", "Buscar tablas y columnas"),
+            "found" => t("Matches", "Coincidencias"),
+            "columns" => t("Inspect columns", "Consultar columnas"),
+            "fields" => t("Columns", "Columnas"),
+            "keys" => t("Foreign keys", "Claves foráneas"),
+            "round" => t("Model call", "Llamada al modelo"),
+            "validate" => t("Validate SQL", "Validar SQL"),
+            "query" => t("Run SQL", "Ejecutar SQL"),
+            "rows" => t("Rows returned", "Filas devueltas"),
+            "retry" => t("Revise query", "Corregir consulta"),
+            "blocked" => t("Blocked action", "Acción bloqueada"),
             "checking" => t("Checking sign-in", "Verificando sesión"),
             "connected" => t("Connected", "Conectado"),
             "sending" => t("Sending question", "Enviando pregunta"),
@@ -51,7 +63,8 @@ impl Live {
     }
 
     pub fn show_steps(&self) -> bool {
-        self.expanded.unwrap_or(self.turn.answer.content.is_empty())
+        self.expanded
+            .unwrap_or(!self.turn.steps.is_empty() || self.turn.answer.content.is_empty())
     }
 
     pub fn steps(&self, t: Translate) -> impl Iterator<Item = &'static str> {
@@ -62,9 +75,39 @@ impl Live {
 
     pub fn advance(&mut self, events: Vec<Activity>) -> bool {
         let text = &mut self.turn.answer.content;
-        let before = text.len();
+        let mut rewrite = false;
         let mut changed = false;
         for event in events {
+            if let Some(grid) = event.grid.as_ref() {
+                self.turn.results.push(chat::Preview::from_grid(
+                    Some(grid),
+                    self.started.elapsed().as_millis() as u64,
+                ));
+                changed = true;
+                continue;
+            }
+            if matches!(
+                event.phase.as_str(),
+                "catalog"
+                    | "search"
+                    | "found"
+                    | "columns"
+                    | "fields"
+                    | "keys"
+                    | "round"
+                    | "validate"
+                    | "query"
+                    | "rows"
+                    | "retry"
+                    | "blocked"
+            ) {
+                if event.phase == "round" {
+                    text.clear();
+                    self.turn.blocks.clear();
+                }
+                self.turn.steps.push(event.clone());
+                changed = true;
+            }
             if self.phase != event.phase {
                 changed = true;
                 let previous = std::mem::replace(&mut self.phase, event.phase);
@@ -77,9 +120,10 @@ impl Live {
                 && let Some(delta) = event.text
             {
                 text.push_str(&delta);
+                rewrite = true;
             }
         }
-        if text.len() == before {
+        if !rewrite {
             return changed;
         }
         self.turn.blocks = chat::parse(text);
@@ -140,6 +184,42 @@ impl Studio {
 mod tests {
     use super::*;
     #[test]
+    fn new_round_replaces_a_rejected_proposal_but_keeps_steps_and_local_results() {
+        let mut live = Live::new(
+            ChatMessage {
+                role: "user".into(),
+                content: "Count".into(),
+            },
+            false,
+        );
+        let event = |phase: &str, text: &str| Activity {
+            phase: phase.into(),
+            text: Some(text.into()),
+            grid: None,
+        };
+        live.advance(vec![event("writing", "wrong"), event("retry", "207")]);
+        live.advance(vec![
+            event("round", "2/8"),
+            event("query", "SELECT COUNT(*) FROM main.Orders"),
+            Activity {
+                phase: "grid".into(),
+                text: None,
+                grid: Some(sql_studio::db::Grid {
+                    columns: vec!["total".into()],
+                    rows: vec![vec![Some("60".into())]],
+                    kinds: vec!["n".into()],
+                    truncated: false,
+                }),
+            },
+            event("writing", "fixed"),
+        ]);
+        assert!(live.show_steps());
+        assert_eq!(live.turn.steps.len(), 3);
+        assert_eq!(live.turn.answer.content, "fixed");
+        assert_eq!(live.turn.results[0].rows[0][0].as_deref(), Some("60"));
+    }
+
+    #[test]
     fn only_public_text_can_be_rendered_and_it_is_not_an_action() {
         let mut live = Live::new(
             ChatMessage {
@@ -150,15 +230,18 @@ mod tests {
         );
         assert!(live.advance(vec![Activity {
             phase: "thinking".into(),
+            grid: None,
             text: Some("private".into())
         }]));
         assert!(live.advance(vec![
             Activity {
                 phase: "writing".into(),
+                grid: None,
                 text: Some("**visible".into())
             },
             Activity {
                 phase: "writing".into(),
+                grid: None,
                 text: Some("**".into())
             }
         ]));

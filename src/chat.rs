@@ -36,6 +36,10 @@ pub struct Turn {
     pub question: ChatMessage,
     pub answer: ChatMessage,
     pub blocks: Vec<Block>,
+    pub model: String,
+    pub steps: Vec<sql_studio::db::Activity>,
+    pub expanded: bool,
+    pub results: Vec<Preview>,
     pub followup: bool,
 }
 
@@ -72,6 +76,10 @@ impl Turn {
             database,
             question,
             blocks: parse(&answer),
+            model: String::new(),
+            steps: Vec::new(),
+            expanded: false,
+            results: Vec::new(),
             answer: ChatMessage {
                 role: "assistant".into(),
                 content: answer,
@@ -227,19 +235,27 @@ pub struct Preview {
 
 impl Preview {
     pub fn new(reply: &Reply) -> Self {
+        let mut view = Self::from_grid(
+            reply.sets.first().filter(|_| reply.error.is_none()),
+            reply.elapsed,
+        );
+        view.affected = reply.affected;
+        view.error = reply.error.as_ref().map(|e| e.chars().take(240).collect());
+        view.truncated |= reply.sets.len() > 1;
+        view
+    }
+
+    pub fn from_grid(grid: Option<&sql_studio::db::Grid>, elapsed: u64) -> Self {
         let mut view = Self {
             columns: vec![],
             rows: vec![],
             truncated: false,
-            affected: reply.affected,
-            elapsed: reply.elapsed,
-            error: reply.error.as_ref().map(|e| e.chars().take(240).collect()),
+            affected: 0,
+            elapsed,
+            error: None,
         };
-        if let Some(grid) = reply.sets.first().filter(|_| reply.error.is_none()) {
-            view.truncated = grid.truncated
-                || reply.sets.len() > 1
-                || grid.columns.len() > 6
-                || grid.rows.len() > 5;
+        if let Some(grid) = grid {
+            view.truncated = grid.truncated || grid.columns.len() > 6 || grid.rows.len() > 5;
             let mut clip = |s: &str| {
                 if s.chars().nth(96).is_some() {
                     view.truncated = true;

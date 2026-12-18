@@ -77,7 +77,100 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::Settings)));
             ensure!(s.desk.prompt.as_ref().unwrap().count(1) == 1);
         }
+        "model-menu" => {
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Tool(Tool::Agent(0)));
+            s.desk.accounts[0].state = crate::workbench::AccountState::Ready;
+            press(s, ctx, Cmd::OpenMenu(Menu::Model));
+            ensure!(crate::ui::items(s, Menu::Model).len() >= 5);
+        }
+        "task-permission" => {
+            press(s, ctx, Cmd::Tool(Tool::Model(2)));
+            ensure!(s.model() == "gpt-6.2-sol");
+            press(s, ctx, Cmd::Tool(Tool::Mode(true)));
+            press(s, ctx, Cmd::Tool(Tool::Send));
+            ensure!(
+                s.confirm == Some(Cmd::Tool(Tool::Task))
+                    && !s.desk.approval.reads
+                    && !s.desk.approval.share
+            );
+            press(s, ctx, Cmd::Tool(Tool::TaskMode(true)));
+            press(s, ctx, Cmd::Tool(Tool::SharePreview));
+            ensure!(s.desk.approval.reads && s.desk.approval.share);
+        }
+        "task-schema" => {
+            press(s, ctx, Cmd::Tool(Tool::TaskMode(false)));
+            ensure!(!s.desk.approval.share);
+        }
+        "task-activity" => {
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(!s.conn().busy && s.doc().chat.pending.is_none());
+            press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+            s.desk.accounts[1].state = crate::workbench::AccountState::Ready;
+            press(s, ctx, Cmd::Tool(Tool::Model(1)));
+            ensure!(s.model() == "sonnet");
+            press(s, ctx, Cmd::Tool(Tool::Mode(false)));
+            press(s, ctx, Cmd::Tool(Tool::Clear));
+            s.desk.width = 460.;
+            let sql = "SELECT COUNT(*) AS total FROM main.Orders o\nJOIN main.Customers c ON c.Id = o.CustomerId;";
+            let mut turn = crate::chat::Turn::new(
+                400,
+                "main".into(),
+                sql_studio::db::ChatMessage {
+                    role: "user".into(),
+                    content: "How many orders have a matching customer?".into(),
+                },
+                format!("**60 orders** have a matching customer.\n\n```sql\n{sql}\n```"),
+                false,
+            );
+            turn.model = "sonnet".into();
+            turn.steps = [
+                ("catalog", "main"),
+                ("columns", "main.Orders"),
+                ("columns", "main.Customers"),
+                ("keys", "Orders.CustomerId → Customers.Id"),
+                ("round", "1/8 · sonnet"),
+                ("validate", "SELECT COUNT(*) AS total"),
+                ("query", sql),
+                ("rows", "1"),
+                ("round", "2/8 · sonnet"),
+            ]
+            .into_iter()
+            .map(|(phase, text)| sql_studio::db::Activity {
+                phase: phase.into(),
+                text: Some(text.into()),
+                grid: None,
+            })
+            .collect();
+            let total = sql_studio::db::Grid {
+                columns: vec!["total".into()],
+                rows: vec![vec![Some("60".into())]],
+                kinds: vec!["n".into()],
+                truncated: false,
+            };
+            turn.results
+                .push(crate::chat::Preview::from_grid(Some(&total), 6));
+            let doc = s.doc_mut();
+            doc.result.sets.push(total);
+            doc.set = doc.result.sets.len() - 1;
+            let chat = &mut doc.chat;
+            chat.turns.push(turn);
+            press(s, ctx, Cmd::Tool(Tool::Trace(400)));
+            ensure!(s.doc().chat.turns[0].expanded && s.model() == "sonnet");
+            s.doc_mut().chat.scroll = 999;
+        }
+        "task-model-es" => {
+            press(s, ctx, Cmd::Tool(Tool::Trace(400)));
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            s.desk.width = 308.;
+            press(s, ctx, Cmd::OpenMenu(Menu::Model));
+        }
         "chat-markdown" => {
+            s.doc_mut().set = 0;
+            s.doc_mut().result.sets.pop();
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
             press(s, ctx, Cmd::Dismiss);
             press(s, ctx, Cmd::Tool(Tool::Agent(2)));
             press(s, ctx, Cmd::Tool(Tool::Clear));
@@ -137,8 +230,40 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 press(s, ctx, Cmd::SetLanguage(Language::Es));
             }
         }
+        "task-repair" => {
+            let chat = &mut s.doc_mut().chat;
+            chat.execution
+                .as_mut()
+                .unwrap()
+                .result
+                .as_mut()
+                .unwrap()
+                .error = Some("SQL Server 207".into());
+            chat.layout.clear();
+            ensure!(chat.failed_read("main").is_some() && chat.failed_read("other").is_none());
+            press(s, ctx, Cmd::Tool(Tool::Repair));
+            ensure!(
+                s.confirm == Some(Cmd::Tool(Tool::Task))
+                    && s.desk.approval.reads
+                    && !s.desk.approval.share
+                    && !s.desk.approval.write
+                    && s.doc().chat.input.text.contains("SELECT COUNT")
+                    && !s.conn().busy
+            );
+        }
         "history" => {
             use sql_studio::history::{Change, new_id};
+            press(s, ctx, Cmd::Dismiss);
+            let chat = &mut s.doc_mut().chat;
+            chat.execution
+                .as_mut()
+                .unwrap()
+                .result
+                .as_mut()
+                .unwrap()
+                .error = None;
+            chat.input = Default::default();
+            chat.layout.clear();
             let scope = s.chat_scope();
             let current = s.doc_mut().chat.snapshot(scope);
             for (minutes, title, provider) in [
@@ -218,6 +343,7 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 .into_iter()
                 .map(|phase| sql_studio::db::Activity {
                     phase: phase.into(),
+                    grid: None,
                     text: None,
                 })
                 .collect(),
@@ -227,7 +353,7 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
         "chat-live" => {
             let chat = &mut s.doc_mut().chat;
             let live = chat.live.as_mut().unwrap();
-            live.advance(vec![sql_studio::db::Activity { phase:"writing".into(),
+            live.advance(vec![sql_studio::db::Activity { phase:"writing".into(), grid:None,
                 text:Some("### Total de ventas\n\nPara contar **todas las ventas**, usa esta consulta.\n\n```sql\nSELECT COUNT(*) AS total\nFROM Sales;\n```".into()) }]);
             chat.layout.clear_live();
             ensure!(s.doc().chat.turns.is_empty() && !s.conn().busy && s.confirm.is_none());
@@ -475,11 +601,17 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "agent-menu",
                 "sign-in",
                 "agent-settings",
+                "model-menu",
+                "task-permission",
+                "task-schema",
+                "task-activity",
+                "task-model-es",
                 "chat-markdown",
                 "chat-approval",
                 "chat-run",
                 "chat-result",
                 "chat-result-es",
+                "task-repair",
                 "history",
                 "history-es",
                 "history-restored",

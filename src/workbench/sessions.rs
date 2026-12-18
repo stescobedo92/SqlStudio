@@ -42,6 +42,7 @@ impl Chat {
             scope,
             updated: chrono::Utc::now().timestamp_millis(),
             provider: CLIENTS[self.agent].into(),
+            model: self.model.clone(),
             ask_only: self.ask_only,
             turns: self
                 .turns
@@ -76,6 +77,7 @@ impl Chat {
         Some(Self {
             agent,
             session: Some((saved.id, saved.scope)),
+            model: saved.model.clone(),
             ask_only: saved.ask_only,
             turns,
             ..Default::default()
@@ -153,6 +155,7 @@ impl Studio {
             if doc.chat.session == Some((id, scope)) {
                 doc.chat = Chat {
                     agent: doc.chat.agent,
+                    model: doc.chat.model.clone(),
                     ask_only: doc.chat.ask_only,
                     ..Default::default()
                 };
@@ -219,6 +222,7 @@ mod tests {
     fn restore_has_no_authority_or_private_context() {
         let mut chat = Chat {
             agent: 1,
+            model: Some("sonnet".into()),
             context: true,
             ..Default::default()
         };
@@ -239,6 +243,13 @@ mod tests {
         assert_eq!(saved.title(), "question 10");
         let mut restored = Chat::restore(&saved, "db").unwrap();
         assert_eq!(restored.agent, 1);
+        assert_eq!(restored.model.as_deref(), Some("sonnet"));
+        assert!(
+            restored
+                .turns
+                .iter()
+                .all(|turn| turn.steps.is_empty() && turn.results.is_empty())
+        );
         assert!(!restored.active() && !restored.context && restored.execution.is_none());
         assert_eq!(restored.last(), Some("visible"));
         assert_ne!(restored.turns[0].id, chat.turns[0].id);

@@ -12,7 +12,7 @@ static class Sample
         CREATE TABLE Products (Id INTEGER PRIMARY KEY, Product TEXT, Price REAL);
         INSERT INTO Products VALUES (1,'Keyboard',1350.00),(2,'Monitor',6899.00),
           (3,'Headphones',1299.50),(4,'Camera',2799.00),(5,'Mouse',549.90);
-        CREATE TABLE Orders (Id INTEGER PRIMARY KEY, CustomerId INTEGER, ProductId INTEGER,
+        CREATE TABLE Orders (Id INTEGER PRIMARY KEY, CustomerId INTEGER REFERENCES Customers(Id), ProductId INTEGER REFERENCES Products(Id),
           Quantity INTEGER, OrderDate TEXT, Status TEXT);
         WITH RECURSIVE serie(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM serie WHERE n < 59)
         INSERT INTO Orders

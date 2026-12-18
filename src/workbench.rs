@@ -52,6 +52,10 @@ pub enum Tool {
     OpenSql(usize),
     CloseRepo,
     Agent(usize),
+    Model(usize),
+    Task,
+    TaskMode(bool),
+    Trace(u64),
     Account(&'static str),
     StopLogin,
     Context,
@@ -69,6 +73,7 @@ pub enum Tool {
     AllowWrite,
     SharePreview,
     ExplainResult,
+    Repair,
     ConnectDatabase,
     CopyAnswer,
     Cancel,
@@ -199,6 +204,7 @@ pub struct Chat {
     pub session: Option<(Id, Scope)>,
     pub live: Option<Live>,
     pub agent: usize,
+    pub model: Option<String>,
     pub input: Editor,
     pub context: bool,
     pub turns: Vec<Turn>,
@@ -206,7 +212,7 @@ pub struct Chat {
     pub ask_only: bool,
     pub execution: Option<Execution>,
     pub error: String,
-    pub pending: Option<(u64, Bridge)>,
+    pub pending: Option<(u64, Option<Bridge>)>,
     pub scroll: usize,
 }
 
@@ -218,6 +224,21 @@ impl Chat {
             _ => None,
         }
     }
+    pub fn failed_read(&self, database: &str) -> Option<&str> {
+        let e = self.execution.as_ref()?;
+        if e.database != database
+            || e.result.as_ref()?.error.is_none()
+            || !self.input.text.is_empty()
+        {
+            return None;
+        }
+        let (sql, _) = self.code(e.id)?;
+        let word = sql.split_ascii_whitespace().next()?;
+        (word.eq_ignore_ascii_case("select") || word.eq_ignore_ascii_case("with")).then_some(sql)
+    }
+    pub fn database_task(&self) -> bool {
+        matches!(self.pending, Some((_, None)))
+    }
     pub fn running(&self) -> bool {
         self.execution.as_ref().is_some_and(|e| e.result.is_none())
     }
@@ -228,6 +249,8 @@ impl Chat {
 
 #[derive(Default)]
 pub struct Approval {
+    pub tab: usize,
+    pub reads: bool,
     pub write: bool,
     pub share: bool,
     pub top: usize,
@@ -236,6 +259,44 @@ pub struct Approval {
 }
 
 impl Studio {
+    pub fn model(&self) -> &str {
+        let chat = &self.doc().chat;
+        chat.model
+            .as_deref()
+            .unwrap_or(&self.desk.models[chat.agent])
+    }
+
+    pub fn model_options(&self) -> Vec<&str> {
+        let presets: &[&str] = match self.doc().chat.agent {
+            0 => &[
+                "auto",
+                "gpt-6.3-astra",
+                "gpt-6.2-sol",
+                "gpt-6.1-terra",
+                "gpt-6-luna",
+            ],
+            1 => &["auto", "sonnet", "opus", "haiku"],
+            2 => &["llama3.2", "qwen3", "gemma3", "deepseek-r1"],
+            3 => &["gpt-5-mini", "gpt-5", "gpt-5-nano"],
+            _ => &[
+                "claude-sonnet-5-5",
+                "claude-opus-5-5",
+                "claude-haiku-5-5",
+                "claude-sonnet-4-6",
+            ],
+        };
+        let mut options = presets.to_vec();
+        for name in [
+            self.desk.models[self.doc().chat.agent].as_str(),
+            self.model(),
+        ] {
+            if !options.contains(&name) {
+                options.push(name);
+            }
+        }
+        options
+    }
+
     pub fn tool(&mut self, tool: Tool, ctx: &mut Ctx<'_>) {
         use Tool::*;
         let t = self.t();
@@ -262,7 +323,7 @@ impl Studio {
                 match kind {
                     Dialog::Filter => fields[0] = Editor::new(&self.conn().filter),
                     Dialog::Settings => {
-                        fields[0] = Editor::new(&self.desk.models[self.doc().chat.agent]);
+                        fields[0] = Editor::new(self.model());
                         fields[1] = Editor::new(&self.desk.keys[self.doc().chat.agent]);
                     }
                     Dialog::Database
@@ -330,6 +391,12 @@ impl Studio {
             Mode(ask) if self.doc().chat.pending.is_none() && !self.doc().chat.running() => {
                 self.doc_mut().chat.ask_only = ask
             }
+            Model(i) if !self.doc().chat.active() => {
+                if let Some(model) = self.model_options().get(i).map(|m| m.to_string()) {
+                    self.doc_mut().chat.model = Some(model);
+                    self.doc_mut().chat.error.clear();
+                }
+            }
             Agent(i)
                 if i < PROVIDERS.len()
                     && i != self.doc().chat.agent
@@ -350,6 +417,19 @@ impl Studio {
                 self.grid_focus = false;
             }
             History => self.toggle_history(ctx),
+            TaskMode(reads) if self.confirm == Some(crate::studio::Cmd::Tool(Task)) => {
+                self.desk.approval.reads = reads;
+                if !reads {
+                    self.desk.approval.share = false;
+                }
+            }
+            Trace(id) => {
+                let chat = &mut self.doc_mut().chat;
+                if let Some(turn) = chat.turns.iter_mut().find(|t| t.id == id) {
+                    turn.expanded = !turn.expanded;
+                    chat.layout.clear();
+                }
+            }
             Steps => {
                 let chat = &mut self.doc_mut().chat;
                 if let Some(live) = &mut chat.live {
@@ -365,6 +445,7 @@ impl Studio {
                 self.desk.history.open = false;
                 self.doc_mut().chat = Chat {
                     agent: self.doc().chat.agent,
+                    model: self.doc().chat.model.clone(),
                     ask_only: self.doc().chat.ask_only,
                     ..Default::default()
                 }
@@ -379,9 +460,9 @@ impl Studio {
                     .accounts
                     .get(agent)
                     .is_none_or(|account| account.state == AccountState::Ready);
-                self.ask(None, ctx);
+                self.review_task(ctx);
             }
-            Cancel => {
+            Cancel if !self.doc().chat.database_task() => {
                 let chat = &mut self.doc_mut().chat;
                 chat.pending = None;
                 if let Some(live) = chat.live.take()
@@ -419,10 +500,29 @@ impl Studio {
             AllowWrite if !self.doc().chat.ask_only => {
                 self.desk.approval.write = !self.desk.approval.write
             }
+            SharePreview
+                if self.confirm == Some(crate::studio::Cmd::Tool(Task))
+                    && self.desk.approval.reads =>
+            {
+                self.desk.approval.share = !self.desk.approval.share
+            }
             SharePreview if !self.doc().chat.ask_only => {
                 self.desk.approval.share = !self.desk.approval.share
             }
             ExplainResult => self.explain_result(ctx),
+            Repair => {
+                if let Some(sql) = self.doc().chat.failed_read(&self.conn().database) {
+                    let instruction = t(
+                        "Inspect the real columns and relationships. Fix this failed query and run the corrected SELECT to answer my question.",
+                        "Consulta las columnas y relaciones reales. Corrige esta consulta fallida y ejecuta el SELECT corregido para responder mi pregunta.",
+                    );
+                    self.doc_mut().chat.input = Editor::new(&format!("{instruction}\n{sql}"));
+                    self.review_task(ctx);
+                    if self.confirm == Some(crate::studio::Cmd::Tool(Task)) {
+                        self.desk.approval.reads = true;
+                    }
+                }
+            }
             CopyAnswer => {
                 if let Some(a) = self.doc().chat.last() {
                     ctx.clipboard()
@@ -509,6 +609,14 @@ impl Studio {
                 self.tree_top = 0;
             }
             Dialog::Settings => {
+                if text.len() > 128 || text.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+                {
+                    form.error =
+                        t("Enter a valid model ID.", "Escribe un ID de modelo válido.").into();
+                    self.desk.prompt = Some(form);
+                    return;
+                }
+                self.doc_mut().chat.model = Some(text.clone());
                 self.desk.models[agent] = text;
                 self.desk.keys[agent] = form.fields[1].text.trim().to_owned();
             }
@@ -714,10 +822,62 @@ impl Studio {
             .into();
             return;
         }
-        self.ask(Some(data), ctx);
+        self.ask(Some(data), None, ctx);
     }
 
-    fn ask(&mut self, result: Option<String>, ctx: &mut Ctx<'_>) {
+    fn review_task(&mut self, ctx: &mut Ctx<'_>) {
+        let c = self.conn();
+        let chat = &c.doc().chat;
+        if chat.active() || chat.input.text.trim().is_empty() || self.desk.history.open {
+            return;
+        }
+        if c.driver.is_none() {
+            self.ask(None, None, ctx);
+            return;
+        }
+        if c.busy {
+            self.doc_mut().chat.error = self.t()(
+                "Wait for the current query.",
+                "Espera a que termine la consulta.",
+            )
+            .into();
+            return;
+        }
+        if let Some(account) = self.desk.accounts.get(chat.agent)
+            && account.state != AccountState::Ready
+        {
+            self.check_account("status", ctx);
+            return;
+        }
+        self.desk.approval = Approval {
+            reads: !chat.ask_only,
+            tab: c.active,
+            session: c.id,
+            database: c.database.clone(),
+            ..Default::default()
+        };
+        self.desk.composing = false;
+        self.confirm = Some(crate::studio::Cmd::Tool(Tool::Task));
+    }
+
+    pub fn start_task(&mut self, ctx: &mut Ctx<'_>) {
+        let permit = std::mem::take(&mut self.desk.approval);
+        let conn = self.conn();
+        if conn.id != permit.session
+            || conn.active != permit.tab
+            || conn.database != permit.database
+            || conn.driver.is_none()
+            || conn.busy
+            || self.doc().chat.active()
+            || permit.write
+        {
+            return;
+        }
+        self.doc_mut().chat.ask_only = !permit.reads;
+        self.ask(None, Some(permit), ctx);
+    }
+
+    fn ask(&mut self, result: Option<String>, permit: Option<Approval>, ctx: &mut Ctx<'_>) {
         let scope = self.chat_scope();
         let t = self.t();
         let chat = &self.doc().chat;
@@ -766,11 +926,16 @@ impl Studio {
         } else {
             dialect.to_string()
         };
-        let bridge = match Bridge::assistant(t) {
-            Ok(b) => b,
-            Err(e) => {
-                self.doc_mut().chat.error = e.to_string();
-                return;
+        let database_task = permit.is_some();
+        let bridge = if database_task {
+            None
+        } else {
+            match Bridge::assistant(t) {
+                Ok(b) => Some(b),
+                Err(e) => {
+                    self.doc_mut().chat.error = e.to_string();
+                    return;
+                }
             }
         };
         let different_database = chat.session.is_some_and(|(_, previous)| previous != scope);
@@ -802,16 +967,44 @@ impl Studio {
             messages.drain(..2);
         }
         let database = self.conn().database.clone();
-        let request = Request::Chat {
-            agent: !chat.ask_only,
-            provider: CLIENTS[provider].into(),
-            model: self.desk.models[provider].clone(),
-            key: self.desk.keys[provider].clone(),
-            messages,
-            context,
+        let model = self.model().to_string();
+        let request = if let Some(permit) = permit {
+            let object = self
+                .doc()
+                .preview_object()
+                .filter(|o| self.doc().previews(&database, o));
+            Request::Task {
+                database: database.clone(),
+                schema: object.map(|o| o.schema.clone()),
+                name: object.map(|o| o.name.clone()),
+                action: if permit.reads { "read" } else { "schema" },
+                agent: permit.reads,
+                share: permit.share && permit.reads,
+                provider: CLIENTS[provider].into(),
+                model: model.clone(),
+                key: self.desk.keys[provider].clone(),
+                messages,
+                context: if chat.context { context } else { String::new() },
+            }
+        } else {
+            Request::Chat {
+                agent: !chat.ask_only,
+                provider: CLIENTS[provider].into(),
+                model: model.clone(),
+                key: self.desk.keys[provider].clone(),
+                messages,
+                context,
+            }
         };
         let (send, events) = std::sync::mpsc::channel();
-        let task = bridge.send_chat(request, self.preferences.language, send);
+        let Some(worker) = bridge.as_ref().or(self.conn().driver.as_ref()) else {
+            return;
+        };
+        let task = worker.send_chat(request, self.preferences.language, send);
+        if database_task {
+            self.conn_mut().busy = true;
+            self.conn_mut().clear_pending_preview();
+        }
         let ticket = next_turn_id();
         let chat = &mut self.doc_mut().chat;
         if different_database {
@@ -820,7 +1013,11 @@ impl Studio {
             chat.execution = None;
             chat.layout.clear();
         }
-        chat.live = Some(Live::new(question.clone(), followup));
+        chat.model = Some(model.clone());
+        let mut live = Live::new(question.clone(), followup);
+        live.turn.database = database.clone();
+        live.turn.model = model.clone();
+        chat.live = Some(live);
         chat.layout.clear_live();
         Self::watch_chat(ticket, events, ctx);
         chat.error.clear();
@@ -833,14 +1030,36 @@ impl Studio {
             e.share = true;
         }
         ctx.spawn(task, move |s, response, ctx| {
-            let Some(d) = s
-                .connections
-                .iter_mut()
-                .flat_map(|c| &mut c.tabs)
-                .find(|d| d.chat.pending.as_ref().is_some_and(|(id, _)| *id == ticket))
-            else {
+            let Some((i, tab)) = s.connections.iter().enumerate().find_map(|(i, c)| {
+                c.tabs
+                    .iter()
+                    .position(|d| d.chat.pending.as_ref().is_some_and(|(id, _)| *id == ticket))
+                    .map(|tab| (i, tab))
+            }) else {
                 return;
             };
+            let session = &mut s.connections[i];
+            let mut response = response;
+            if database_task {
+                session.busy = false;
+                session.clear_pending_preview();
+                let cancelled = std::mem::take(&mut session.cancelling);
+                if !response.as_ref().is_ok_and(|r| r.connected) {
+                    session.driver = None;
+                }
+                if cancelled
+                    || session.database != database
+                    || response
+                        .as_ref()
+                        .is_ok_and(|r| r.cancelled || r.connected && r.database != database)
+                {
+                    response = Err(anyhow::anyhow!("{}", t("Task stopped.", "Tarea detenida.")));
+                }
+                if cancelled {
+                    session.tabs[tab].status = Status::Cancelled;
+                }
+            }
+            let d = &mut session.tabs[tab];
             let chat = &mut d.chat;
             chat.pending = None;
             if !followup
@@ -854,13 +1073,20 @@ impl Studio {
             let mut save = None;
             let mut requested = None;
             match response {
-                Ok(r) => {
+                Ok(mut r) => {
                     if let Some(account) = s.desk.accounts.get_mut(provider) {
                         account.update_status(r.account.as_deref());
                     }
-                    if let Some(answer) = r.answer {
-                        let turn = Turn::new(ticket, database, question, answer, followup);
-                        if !chat.ask_only {
+                    if let Some(answer) = r.answer.take() {
+                        let mut turn = Turn::new(ticket, database, question, answer, followup);
+                        turn.model = model;
+                        turn.steps = std::mem::take(&mut r.steps);
+                        turn.results = r
+                            .sets
+                            .iter()
+                            .map(|grid| crate::chat::Preview::from_grid(Some(grid), r.elapsed))
+                            .collect();
+                        if !chat.ask_only && !database_task {
                             requested = turn.requested_query();
                         }
                         chat.turns.push(turn);
@@ -871,14 +1097,26 @@ impl Studio {
                         }
                         chat.scroll = 0;
                     } else {
-                        chat.error = r.error.unwrap_or_default();
+                        chat.error = r.error.take().unwrap_or_else(|| {
+                            t("Sign in again.", "Vuelve a iniciar sesión.").into()
+                        });
+                    }
+                    if database_task && !r.sets.is_empty() {
+                        d.status = Status::Done;
+                        d.output = crate::studio::Output::Table;
+                        d.result = r;
+                        d.set = 0;
+                        d.reset_grid();
+                        if s.current == i && session.active == tab {
+                            s.show_output = true;
+                        }
                     }
                 }
                 Err(e) => chat.error = e.to_string(),
             }
             if followup
-                && chat.turns.last().is_none_or(|turn| turn.id != ticket)
-                && let Some(e) = &mut chat.execution
+                && d.chat.turns.last().is_none_or(|turn| turn.id != ticket)
+                && let Some(e) = &mut d.chat.execution
             {
                 e.share = false;
             }

@@ -53,6 +53,8 @@ pub struct Session {
     pub scope: Scope,
     pub updated: i64,
     pub provider: String,
+    #[serde(default)]
+    pub model: Option<String>,
     pub ask_only: bool,
     pub turns: Vec<Exchange>,
 }
@@ -199,6 +201,7 @@ mod tests {
             scope: scope(&Profile::demo(), "main"),
             updated,
             provider: "claude-code".into(),
+            model: None,
             ask_only: false,
             turns: vec![Exchange {
                 question: "Sensitive\n  question".into(),

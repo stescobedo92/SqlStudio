@@ -260,6 +260,27 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 ),
             ]
         }
+        Menu::Model => {
+            let mut choices: Vec<_> = s
+                .model_options()
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let label = if *name == "auto" {
+                        t("Auto · plan default", "Auto · según el plan").into()
+                    } else {
+                        name.to_string()
+                    };
+                    (label, mark(s.model() == *name), Tool(W::Model(i)))
+                })
+                .collect();
+            choices.push((
+                t("Custom model…", "Otro modelo…").into(),
+                "",
+                Tool(W::Prompt(Dialog::Settings)),
+            ));
+            return choices;
+        }
         Menu::Agent => {
             return crate::workbench::PROVIDERS
                 .iter()
@@ -418,6 +439,10 @@ impl Canvas<'_> {
             let entries = items(s, menu);
             let (mut x, y) = match menu {
                 Menu::Agent => (m.right + 14., TOP + 86.),
+                Menu::Model => (
+                    m.right + 24. + ((m.w - m.right - 28.) * 0.44).min(200.),
+                    TOP + 86.,
+                ),
                 Menu::Explorer | Menu::Object | Menu::Scripts | Menu::Destination => {
                     let height = entries.len() as f32 * 30. + 8.;
                     (
@@ -490,6 +515,10 @@ impl Canvas<'_> {
         self.hit(r(0., 0., m.w, m.h), Cmd::Nothing);
         if s.desk.prompt.is_some() {
             self.prompt(s);
+            return;
+        }
+        if s.confirm == Some(Cmd::Tool(Tool::Task)) {
+            self.task_permission(s);
             return;
         }
         if let Some(Cmd::Tool(Tool::RunBlock(id))) = s.confirm {

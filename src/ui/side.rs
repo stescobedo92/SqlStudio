@@ -709,58 +709,96 @@ impl Canvas<'_> {
             self.history_panel(s, x, w);
             return;
         }
-        let pick = r(x, TOP + 48., w - 94., 34.);
-        self.round(pick, INPUT_BORDER, 5.);
-        self.round(r(x + 1., pick.y + 1., pick.w - 2., 32.), SURFACE, 4.);
-        self.text(
-            r(x + 10., pick.y + 7., pick.w - 36., 21.),
-            if agent == 2 {
-                "Ollama · local"
-            } else {
-                PROVIDERS[agent]
-            },
-            INK,
-            14.,
-            true,
-        );
-        self.icon(x + pick.w - 25., pick.y + 9., "chevron-down.svg", DIM, 15.);
-        if !chat.active() {
-            self.hit(pick, Cmd::OpenMenu(Menu::Agent));
+        let locked = s
+            .desk
+            .accounts
+            .get(agent)
+            .filter(|a| a.state != AccountState::Ready);
+        let provider_width = if locked.is_some() {
+            w - 94.
+        } else {
+            (w * 0.44).min(200.)
+        };
+        let model = if s.model() == "auto" {
+            "Auto"
+        } else {
+            s.model()
+        };
+        let pickers = [
+            (
+                r(x, TOP + 48., provider_width, 34.),
+                PROVIDERS[agent],
+                Menu::Agent,
+            ),
+            (
+                r(
+                    x + provider_width + 8.,
+                    TOP + 48.,
+                    w - provider_width - 8.,
+                    34.,
+                ),
+                model,
+                Menu::Model,
+            ),
+        ];
+        for (pick, label, menu) in pickers {
+            if locked.is_some() && menu == Menu::Model {
+                continue;
+            }
+            let cmd = Cmd::OpenMenu(menu);
+            self.round(
+                pick,
+                if self.hot(cmd) || s.menu == Some(menu) {
+                    BLUE
+                } else {
+                    INPUT_BORDER
+                },
+                5.,
+            );
+            self.round(r(pick.x + 1., pick.y + 1., pick.w - 2., 32.), SURFACE, 4.);
+            self.text(
+                r(pick.x + 10., pick.y + 7., pick.w - 36., 21.),
+                label,
+                INK,
+                13.5,
+                menu == Menu::Agent,
+            );
+            self.icon(
+                pick.x + pick.w - 24.,
+                pick.y + 9.,
+                "chevron-down.svg",
+                DIM,
+                15.,
+            );
+            if !chat.active() {
+                self.hit(pick, cmd);
+            }
         }
-        if let Some(account) = s.desk.accounts.get(agent)
-            && account.state != AccountState::Ready
-        {
+        if let Some(account) = locked {
             self.sign_in(s, account.state);
             return;
         }
-        self.button(
-            r(x + w - 86., pick.y, 86., 34.),
-            t("Settings", "Ajustes"),
-            Cmd::Tool(Tool::Prompt(Dialog::Settings)),
-            false,
-        );
-        self.text(
-            r(x, TOP + 90., w, 19.),
-            if agent < 2 {
-                format!(
-                    "{} · {}",
-                    t("Signed in", "Sesión iniciada"),
-                    s.desk.models[agent]
-                )
-            } else {
-                s.desk.models[agent].clone()
-            },
-            DIM,
-            13.,
-            false,
-        );
-        if agent < 2 {
+        let status = match agent {
+            0 | 1 => t("Signed in", "Sesión iniciada"),
+            2 => t("Local model", "Modelo local"),
+            _ => t("API access", "Acceso por API"),
+        };
+        self.text(r(x, TOP + 90., w - 122., 20.), status, DIM, 13., false);
+        if agent < 2 && !chat.active() {
             self.tool(
-                r(x + w - 28., TOP + 86., 26., 26.),
+                r(x + w - 116., TOP + 86., 26., 26.),
                 "refresh-cw.svg",
                 "",
                 Cmd::Tool(Tool::Account("status")),
                 BLUE,
+            );
+        }
+        if !chat.active() {
+            self.button(
+                r(x + w - 84., TOP + 86., 84., 25.),
+                t("Settings", "Ajustes"),
+                Cmd::Tool(Tool::Prompt(Dialog::Settings)),
+                false,
             );
         }
         self.chat_body(s, x, w);
@@ -814,7 +852,15 @@ impl Canvas<'_> {
                 Cmd::Tool(Tool::CopyAnswer),
                 DIM,
             );
-            if !chat.ask_only
+            if chat.failed_read(&s.conn().database).is_some() && s.conn().driver.is_some() {
+                self.tool(
+                    r(x + 98., y, w - 98., 30.),
+                    "sparkles.svg",
+                    t("Fix with Agent", "Corregir con agente"),
+                    Cmd::Tool(Tool::Repair),
+                    BLUE,
+                );
+            } else if !chat.ask_only
                 && chat.execution.as_ref().is_some_and(|e| {
                     e.database == s.conn().database
                         && !e.share
@@ -867,7 +913,7 @@ impl Canvas<'_> {
             } else {
                 t("Send", "Enviar")
             },
-            if chat.running() {
+            if chat.running() || chat.database_task() {
                 Cmd::Stop
             } else {
                 Cmd::Tool(if pending { Tool::Cancel } else { Tool::Send })

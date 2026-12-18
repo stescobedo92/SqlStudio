@@ -312,6 +312,19 @@ impl Element for Surface {
                     c.surface.target(vec2f(width - 125., TOP + 17.)),
                     Cmd::Tool(Tool::History)
                 );
+                if !studio.desk.history.open
+                    && !studio.doc().chat.active()
+                    && studio
+                        .desk
+                        .accounts
+                        .get(studio.doc().chat.agent)
+                        .is_none_or(|a| a.state == crate::workbench::AccountState::Ready)
+                {
+                    assert_eq!(
+                        c.surface.target(vec2f(width - 40., TOP + 62.)),
+                        Cmd::OpenMenu(Menu::Model)
+                    );
+                }
                 if studio.doc().chat.live.is_some() && studio.doc().chat.turns.is_empty() {
                     assert!(
                         !c.surface

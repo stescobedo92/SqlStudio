@@ -3,7 +3,7 @@ using System.Text.Json;
 
 // A narrow, public event contract. Neither vendor JSON nor private model
 // reasoning, tool arguments, usage, identifiers or log messages cross the pipe.
-sealed record ChatActivity(string Phase, string? Text = null);
+sealed record ChatActivity(string Phase, string? Text = null, Grid? Grid = null);
 
 sealed class ChatStream(Action<ChatActivity>? publish)
 {

@@ -64,28 +64,41 @@ sealed partial class Session
 
 // Validate the full parsed batch, including CTEs and nested table sources.
 // SQL Server permissions still apply to every read and approved write.
-sealed class ReadQuery : TSqlFragmentVisitor
+sealed class ReadQuery(AgentSchema? schema) : TSqlFragmentVisitor
 {
     bool allowed = true;
 
-    public static bool Accepts(string sql)
+    public static bool Accepts(string sql, AgentSchema? schema = null)
     {
         if (sql.Length is 0 or > 65_536 || sql.Contains('\0')) return false;
         var parser = new TSql170Parser(initialQuotedIdentifiers: true);
         var tree = parser.Parse(new StringReader(sql), out var errors);
         if (errors.Count > 0 || tree is not TSqlScript { Batches: [{ Statements: [SelectStatement { Into: null } select] }] })
             return false;
-        var visitor = new ReadQuery();
+        var visitor = new ReadQuery(schema);
         select.Accept(visitor);
         return visitor.allowed;
     }
 
     public override void Visit(TSqlFragment node)
     {
+        if (schema != null)
+        {
+            // Autonomous reads must use schema-qualified objects the agent has
+            // inspected. Exclude rowset providers, table functions and locking hints.
+            if (node is NamedTableReference source &&
+                !schema.Inspected(source.SchemaObject.SchemaIdentifier?.Value, source.SchemaObject.BaseIdentifier.Value))
+                allowed = false;
+            if (node is TableReference and not (NamedTableReference or QualifiedJoin or UnqualifiedJoin
+                or JoinParenthesisTableReference or QueryDerivedTable or InlineDerivedTable)
+                or TableHint or OptimizerHint or VariableReference or GlobalVariableExpression)
+                allowed = false;
+        }
         if (node is DataModificationTableReference or SelectSetVariable or NextValueForExpression
             or OpenRowsetTableReference or OpenQueryTableReference or AdHocTableReference
             or BulkOpenRowset or OpenRowsetCosmos or InternalOpenRowset
             or NamedTableReference { SchemaObject.DatabaseIdentifier: not null }
+            or NamedTableReference { SchemaObject.ServerIdentifier: not null }
             or FunctionCall { CallTarget: not null })
             allowed = false;
     }
@@ -96,7 +109,7 @@ sealed class ReadQuery : TSqlFragmentVisitor
             !Accepts("WITH x AS (SELECT 1 n) SELECT n FROM x;") ||
             Accepts("SELECT 1; DELETE FROM dbo.t;") || Accepts("SELECT * INTO dbo.t FROM dbo.s;") ||
             Accepts("SELECT NEXT VALUE FOR dbo.s;") || Accepts("SELECT * FROM other.dbo.t;") ||
-            Accepts("SELECT * FROM OPENQUERY(linked, 'SELECT 1')") || Accepts("EXEC dbo.proc;"))
+            Accepts("SELECT * FROM linked..dbo.t;") || Accepts("SELECT * FROM OPENQUERY(linked, 'SELECT 1')") || Accepts("EXEC dbo.proc;"))
             throw new InvalidDataException("SQL approval check failed.");
     }
 }

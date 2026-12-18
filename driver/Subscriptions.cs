@@ -213,7 +213,7 @@ static class Subscriptions
                 r.Messages.Any(m => m.Role is not ("user" or "assistant")) ||
                 r.Messages.Sum(m => (long)m.Content.Length) > 96_000 || r.Context?.Length > 32_800)
                 throw new InvalidDataException();
-            string prompt = Assistant.Instructions(r.Agent) + "\nDo not invoke tools or access files. Respond to the last user message in this JSON.\n" +
+            string prompt = Assistant.Instructions(r) + "\nDo not run native tools or access files. Respond to the last user message in this JSON.\n" +
                 JsonSerializer.Serialize(new { conversation = r.Messages, sqlContext = r.Context });
             stream.Phase("starting");
             var response = await Run(path, Arguments(codex, r.Model), prompt, 180, token,

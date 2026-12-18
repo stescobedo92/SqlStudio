@@ -12,6 +12,7 @@ if (args is ["--check-auth"])
 {
     Session.CheckAuthentication();
     await Assistant.CheckProviders();
+    await Session.CheckDatabaseTask();
     Subscriptions.CheckProtocol();
     ReadQuery.Check();
     return;
@@ -56,13 +57,14 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0,
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
-               string? Context = null, bool Write = false, bool Agent = false);
+               string? Context = null, bool Write = false, bool Agent = false, bool Share = false);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
 sealed class Reply
 {
     public bool Azure { get; set; }
+    public List<ChatActivity> Steps { get; } = [];
     public ChatActivity? Activity { get; init; }
     public string? Answer { get; set; }
     public string? Account { get; set; }
@@ -242,6 +244,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     break;
                 case "create" when db is SqlConnection server:
                     await CreateDatabase(server, request, token);
+                    break;
+                case "task" when db != null:
+                    await RunDatabaseTask(request, token);
                     break;
                 case "agentquery" when db != null:
                     await RunApprovedQuery(request, token);

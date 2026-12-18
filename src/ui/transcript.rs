@@ -6,7 +6,7 @@ use warpui::elements::Highlight;
 
 pub(crate) enum Row {
     Author(String),
-    Activity(bool),
+    Activity(u64, bool, usize),
     Step(&'static str, bool),
     Prose(String, Vec<Style>, bool),
     Space,
@@ -222,14 +222,28 @@ fn layout_rows(s: &Studio, rows: &mut Vec<Row>, turns: &[crate::chat::Turn]) {
             );
             rows.push(Row::Space);
         }
-        rows.push(Row::Author(PROVIDERS[chat.agent].into()));
+        let provider = PROVIDERS[chat.agent];
+        rows.push(Row::Author(if turn.model.is_empty() {
+            provider.into()
+        } else {
+            format!("{} · {}", provider, turn.model)
+        }));
         if turn.id == 0
             && let Some(live) = &chat.live
         {
-            rows.push(Row::Activity(live.show_steps()));
+            rows.push(Row::Activity(0, live.show_steps(), turn.steps.len()));
             if live.show_steps() {
-                rows.extend(live.steps(t).map(|name| Row::Step(name, true)));
+                if turn.steps.is_empty() {
+                    rows.extend(live.steps(t).map(|name| Row::Step(name, true)));
+                } else {
+                    task_steps(rows, turn, s, w, cols);
+                }
                 rows.push(Row::Step(live.label(t), false));
+            }
+        } else if !turn.steps.is_empty() {
+            rows.push(Row::Activity(turn.id, turn.expanded, turn.steps.len()));
+            if turn.expanded {
+                task_steps(rows, turn, s, w, cols);
             }
         }
         for (index, block) in turn.blocks.iter().enumerate() {
@@ -266,6 +280,15 @@ fn layout_rows(s: &Studio, rows: &mut Vec<Row>, turns: &[crate::chat::Turn]) {
                 rows.push(Row::Space);
             }
         }
+        for (index, preview) in turn.results.iter().enumerate() {
+            let label = if turn.results.len() > 1 {
+                format!("{} · #{}", turn.database, index + 1)
+            } else {
+                turn.database.clone()
+            };
+            result_rows(rows, preview, &label, t, cols);
+            rows.push(Row::Space);
+        }
         if let Some(exec) = &chat.execution
             && exec.id.turn == turn.id
             && let Some(p) = &exec.result
@@ -276,6 +299,33 @@ fn layout_rows(s: &Studio, rows: &mut Vec<Row>, turns: &[crate::chat::Turn]) {
     }
     if matches!(rows.last(), Some(Row::Space)) {
         rows.pop();
+    }
+}
+
+fn task_steps(rows: &mut Vec<Row>, turn: &crate::chat::Turn, s: &Studio, w: f32, cols: usize) {
+    for step in &turn.steps {
+        let title = crate::workbench::Live::stage(&step.phase, s.t());
+        let detail = step.text.as_deref().unwrap_or_default();
+        if step.phase == "query" {
+            rows.push(Row::Step(title, true));
+            code_rows(rows, detail, true, cols);
+        } else {
+            let style = if step.phase == "retry" || step.phase == "blocked" {
+                Style::Emphasis
+            } else {
+                Style::Body
+            };
+            prose(
+                rows,
+                &[
+                    (format!("› {title}  "), Style::Strong),
+                    (detail.replace(['\n', '\r', '\t'], " "), style),
+                ],
+                false,
+                w,
+                s.fonts,
+            );
+        }
     }
 }
 
@@ -308,8 +358,13 @@ impl Canvas<'_> {
             Row::Space => (),
             Row::Rule => self.rect(r(x, y + 9., w, 1.), EDGE),
             Row::Author(name) => self.text(a, name, BLUE, 13., true),
-            Row::Activity(expanded) => {
-                let toggle = Cmd::Tool(Tool::Steps);
+            Row::Activity(id, expanded, count) => {
+                let toggle = Cmd::Tool(if *id == 0 {
+                    Tool::Steps
+                } else {
+                    Tool::Trace(*id)
+                });
+                let heading = t("Activity", "Actividad");
                 if self.hot(toggle) {
                     self.round(a, FAINT, 4.);
                 }
@@ -326,7 +381,11 @@ impl Canvas<'_> {
                 );
                 self.text(
                     r(x + 21., y + 1., w - 24., 20.),
-                    t("Activity", "Actividad"),
+                    if *count > 0 {
+                        format!("{heading} · {count}")
+                    } else {
+                        heading.to_owned()
+                    },
                     DIM,
                     13.,
                     true,
@@ -542,10 +601,17 @@ impl Canvas<'_> {
                 x,
                 y + 94.,
                 w,
-                t(
-                    "Review each query before it runs.",
-                    "Revisa cada SQL antes de ejecutarlo.",
-                ),
+                if chat.ask_only {
+                    t(
+                        "Check the schema before writing SQL.",
+                        "Consulta el esquema antes del SQL.",
+                    )
+                } else {
+                    t(
+                        "Approve reads once per task.",
+                        "Autoriza lecturas por tarea.",
+                    )
+                },
                 DIM,
             );
         } else {
@@ -562,6 +628,160 @@ impl Canvas<'_> {
                 rows.len(),
             );
         }
+    }
+
+    pub(super) fn task_permission(&mut self, s: &Studio) {
+        let t = s.t();
+        let a = &s.desk.approval;
+        let width = 556_f32.min(self.m.w - 30.);
+        let x = (self.m.w - width) / 2.;
+        let y = (self.m.h - 376.) / 2.;
+        let left = x + 22.;
+        let inner = width - 44.;
+        self.panel(r(x, y, width, 376.));
+        self.icon(left, y + 20., "sparkles.svg", BLUE, 20.);
+        self.text(
+            r(left + 32., y + 16., inner - 32., 28.),
+            t("Allow this task?", "¿Autorizar esta tarea?"),
+            INK,
+            18.,
+            true,
+        );
+        let server = if s.conn().demo() {
+            "SQLite"
+        } else {
+            &s.conn().profile.server
+        };
+        self.text(
+            r(left, y + 52., inner, 20.),
+            format!("{}  ·  {server}", a.database),
+            INK,
+            14.,
+            true,
+        );
+        self.text(
+            r(left, y + 77., inner, 20.),
+            format!(
+                "{}  ·  {}  ·  {}",
+                PROVIDERS[s.doc().chat.agent],
+                s.model(),
+                s.doc().tab_label()
+            ),
+            DIM,
+            13.,
+            false,
+        );
+        for (offset, reads, title, description) in [
+            (
+                111.,
+                false,
+                t("Ask · inspect schema", "Preguntar · consultar esquema"),
+                t(
+                    "Find tables and keys. Check SQL without retrieving rows.",
+                    "Busca tablas y claves. Valida SQL sin consultar filas.",
+                ),
+            ),
+            (
+                174.,
+                true,
+                t(
+                    "Agent · allow read-only queries",
+                    "Agente · permitir consultas de solo lectura",
+                ),
+                t(
+                    "Inspect schema and run up to four verified SELECTs.",
+                    "Consulta el esquema y ejecuta hasta cuatro SELECT verificados.",
+                ),
+            ),
+        ] {
+            let area = r(left, y + offset, inner, 55.);
+            let selected = a.reads == reads;
+            self.round(area, if selected { PALE } else { FAINT }, 5.);
+            self.round(
+                r(left + 12., area.y + 13., 14., 14.),
+                if selected { PRIMARY } else { INPUT_BORDER },
+                7.,
+            );
+            self.round(r(left + 14., area.y + 15., 10., 10.), SURFACE, 5.);
+            if selected {
+                self.round(r(left + 16., area.y + 17., 6., 6.), PRIMARY, 3.);
+            }
+            self.text(
+                r(left + 36., area.y + 6., inner - 43., 20.),
+                title,
+                if selected { BLUE } else { INK },
+                14.,
+                true,
+            );
+            self.text(
+                r(left + 36., area.y + 28., inner - 43., 20.),
+                description,
+                DIM,
+                13.,
+                false,
+            );
+            self.hit(area, Cmd::Tool(Tool::TaskMode(reads)));
+        }
+        let cy = y + 241.;
+        if a.reads {
+            self.round(
+                r(left, cy + 2., 15., 15.),
+                if a.share { PRIMARY } else { BORDER },
+                3.,
+            );
+            if a.share {
+                self.icon(left + 1., cy + 3., "check.svg", WHITE, 13.);
+            } else {
+                self.round(r(left + 1., cy + 3., 13., 13.), SURFACE, 2.);
+            }
+            self.text(
+                r(left + 23., cy, inner - 23., 20.),
+                t(
+                    "Share up to 5 rows × 6 columns per result for analysis",
+                    "Enviar hasta 5 filas × 6 columnas por resultado para análisis",
+                ),
+                INK,
+                13.,
+                false,
+            );
+            self.hit(r(left, cy - 2., inner, 25.), Cmd::Tool(Tool::SharePreview));
+        }
+        self.text(
+            r(left, y + 269., inner, 20.),
+            t(
+                "The model receives relevant schema, diagnostics and row counts.",
+                "El modelo recibe el esquema pertinente, diagnósticos y conteos.",
+            ),
+            DIM,
+            13.,
+            false,
+        );
+        self.text(
+            r(left, y + 291., inner, 20.),
+            t(
+                "Up to 8 model calls. Changes require separate approval.",
+                "Hasta 8 llamadas al modelo. Los cambios requieren otro permiso.",
+            ),
+            DIM,
+            13.,
+            false,
+        );
+        self.button(
+            r(x + width - 312., y + 325., 106., 34.),
+            t("Cancel", "Cancelar"),
+            Cmd::Dismiss,
+            false,
+        );
+        self.button(
+            r(x + width - 194., y + 325., 172., 34.),
+            if a.reads {
+                t("Allow reads", "Permitir lecturas")
+            } else {
+                t("Use schema", "Usar esquema")
+            },
+            Cmd::Confirm,
+            true,
+        );
     }
 
     pub(super) fn review_sql(&mut self, s: &Studio, id: BlockId) {
