@@ -62,7 +62,9 @@ def package(target, value):
             }
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         shutil.copy2(base / executable, folder / executable)
-        driver = folder / "driver"
+        # Managed assemblies are resources for the external .NET host. macOS
+        # expects only native signed executables inside Contents/MacOS.
+        driver = (app / "Contents/Resources" if system == "macos" else folder) / "driver"
         shutil.copytree(base / "driver", driver, ignore=shutil.ignore_patterns("*.pdb", ".inputs"))
         subprocess.run(["dotnet", driver / "SqlBridge.dll", "--check-auth"], check=True)
         if system == "macos":

@@ -116,11 +116,16 @@ impl Bridge {
         #[cfg(test)]
         let driver = std::path::PathBuf::from(env!("SQL_STUDIO_TEST_DRIVER")).join("SqlBridge.dll");
         #[cfg(not(test))]
-        let driver = env::current_exe()?
-            .parent()
-            .context("Missing application folder")?
-            .join("driver")
-            .join("SqlBridge.dll");
+        let driver = {
+            let exe = env::current_exe()?;
+            let root = exe.parent().context("Missing application folder")?;
+            let resources = if cfg!(target_os = "macos") && root.ends_with("Contents/MacOS") {
+                root.with_file_name("Resources")
+            } else {
+                root.to_owned()
+            };
+            resources.join("driver").join("SqlBridge.dll")
+        };
         ensure!(
             driver.is_file(),
             "Falta el controlador en {}",
