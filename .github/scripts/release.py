@@ -42,7 +42,7 @@ def package(target, value):
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        for path in ["README.md", "docs/studio.png", "docs/WarpUI-LICENSE-MIT.txt", "assets/icons/LICENSE"]:
+        for path in ["README.md", "docs/studio.png", "docs/dark.png", "docs/WarpUI-LICENSE-MIT.txt", "assets/icons/LICENSE"]:
             (stage / path).parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(path, stage / path)
         folder = stage

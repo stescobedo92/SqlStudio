@@ -1,62 +1,88 @@
 # SQL Studio
 
-Cliente de escritorio para SQL Server con la distribución de SQL Server Management Studio. La interfaz y el editor están escritos en Rust con [WarpUI](https://github.com/warpdotdev/warp/tree/6d363ca25408de4fd165809ec2acb0e23fea8960/crates/warpui). Cada conexión utiliza un proceso local de .NET con Microsoft.Data.SqlClient. Las pestañas de una conexión comparten la base activa, las tablas temporales y las transacciones de esa sesión.
+SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Database**. Browse database objects on the left, edit a script above the results, and switch between the grid and server messages without leaving the query tab.
 
-![Ventana de SQL Studio con el explorador a la izquierda, una consulta de ventas y su resultado](docs/studio.png)
+[Download the latest release](https://github.com/stescobedo92/SqlStudio/releases/latest) · [Report an issue](https://github.com/stescobedo92/SqlStudio/issues)
 
-## Primera consulta
+![SQL Studio in light mode, with Object Explorer, a sales query and the result grid](docs/studio.png)
 
-1. Si usas el paquete compilado, extrae su contenido completo. Conserva `driver/` junto a `sql-studio.exe` en Windows o `sql-studio` en Linux. Debes tener el [runtime de .NET](https://dotnet.microsoft.com/download/dotnet/10.0) 10 o superior y el comando `dotnet` en el PATH.
-2. Abre la aplicación. La conexión **Ejemplo local (SQLite)** carga 60 ventas ficticias en memoria. Prueba la consulta siguiente en **Nueva consulta** y pulsa **F5**. Al cerrar la sesión de ejemplo se descartan sus datos.
-3. Para trabajar con SQL Server, pulsa **Conectar**, elige el método de autenticación e indica el servidor. Si dejas la base en blanco, se usa la predeterminada de la cuenta. Verifica el servidor y la base seleccionados antes de ejecutar. El formulario abre una pestaña con una consulta de identificación que puedes revisar antes de pulsar **F5**.
+## Run SQL Studio
+
+1. Install the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or a newer major runtime. The SQL driver uses the `dotnet` executable.
+2. Download the archive for your system and compare its SHA-256 digest with `SHA256SUMS` on the release page. Extract the complete archive.
+3. Launch SQL Studio. The **Local sample (SQLite)** connection creates an in-memory database with 60 fictional sales. Closing the sample session discards changes.
+
+| System | Archive suffix | How to start |
+| --- | --- | --- |
+| Windows x64 | `windows-x64.zip` | Open `sql-studio.exe`. Keep the adjacent `driver` directory. |
+| Linux x64 | `linux-x64.tar.gz` | Run `./sql-studio` from a graphical desktop. Keep the adjacent `driver` directory. The build targets Ubuntu 24.04. Install fontconfig and a monospace font such as DejaVu Sans Mono. |
+| macOS 14+ on Apple Silicon | `macos-arm64.zip` | Open `SQL Studio.app` with the arm64 .NET runtime installed. |
+| macOS 14+ on Intel | `macos-x64.zip` | Open `SQL Studio.app` with the x64 .NET runtime installed. |
+
+The macOS bundles use ad hoc signatures and are not notarized. Windows packages do not carry a publisher signature.
+
+## Try a query
+
+Select **New query** on the sample connection, paste this query and press **F5**.
 
 ```sql
--- Ejecutar en Ejemplo local
-SELECT Ciudad, COUNT(*) AS Pedidos, ROUND(SUM(Total), 2) AS Importe
-FROM Ventas
-GROUP BY Ciudad
-ORDER BY Importe DESC;
+SELECT City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue
+FROM Sales
+GROUP BY City
+ORDER BY Revenue DESC;
 ```
 
-## Conectarse a SQL Server
+Use **View** to choose **Light theme** or **Dark theme** and **English** or **Español**. English and the light theme are the defaults. Both settings persist across launches. Switching languages preserves SQL text, result data and database object names.
 
-| Método | Qué indicar |
+![SQL Studio in dark mode showing the same query and results](docs/dark.png)
+
+## Connect to a server
+
+Choose **Connect**, select a sign-in method and enter the server and database. Check the active server and database before running a script. The first query on a real connection is ready for review and only runs when you ask.
+
+| Sign-in method | Connection details |
 | --- | --- |
-| Windows | Servidor o `servidor\instancia`. Usa la identidad de la sesión de Windows. En Linux y macOS la autenticación integrada requiere Kerberos configurado y un ticket válido. Consulta los [requisitos de Microsoft](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/authentication-sql-server). |
-| SQL Server | Servidor, nombre de inicio de sesión SQL y contraseña. El servidor debe admitir este método. |
-| Microsoft Entra ID | Servidor compatible y, si hace falta, base de datos. La cuenta es opcional. Completa la [autenticación interactiva de Microsoft](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/azure-active-directory-authentication) en el navegador, incluida la verificación adicional si se solicita. |
+| Windows | Use a hostname or `server\instance`. Integrated authentication uses the current Windows identity. On Linux and macOS it requires [Kerberos configuration](https://learn.microsoft.com/en-us/sql/connect/ado-net/sql/authentication-sql-server) and a valid ticket. |
+| SQL Server | Enter a SQL login and password. The instance must allow SQL authentication. |
+| Microsoft Entra ID | Enter a server configured for Entra authentication. Optionally provide your account as a sign-in hint. Complete Microsoft sign-in and any MFA challenge. |
+| Azure SQL | Enter the logical server name or a host such as `example.database.windows.net`, the target database and an optional Entra account. SQL Studio uses encrypted TCP and Microsoft Entra interactive sign-in. |
 
-El controlador solicita cifrado y valida el certificado de forma predeterminada. **Confiar en el certificado del servidor** omite la validación y se reserva para entornos de prueba controlados con una instancia conocida. La opción está desactivada para Entra ID. El programa envía la contraseña por la entrada privada del proceso y la retira del formulario al enviarla. No guarda las credenciales en archivos ni en los argumentos del proceso.
+For **Azure SQL Database**, your client must be able to reach the SQL endpoint and your identity must have access to the selected database. Open another connection to work in a different database. Azure SQL Database [does not switch databases with USE](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/use-transact-sql).
 
-Las consultas se ejecutan con los permisos de la cuenta. Revisa los scripts antes de ejecutarlos. **Esc** solicita la cancelación. Una segunda pulsación durante la cancelación cierra la sesión. La cancelación no revierte los cambios que el servidor ya confirmó.
+SQL Studio requests encrypted connections and validates server certificates by default. **Trust server certificate** skips validation for a known test instance. Entra connections always validate the certificate. SQL Studio passes the SQL password through a private pipe to the driver and clears the field on submission. Its settings file contains only language and theme. Microsoft sign-in services may maintain their own session state.
 
-## Cómo se construye cada vista
+### Troubleshoot sign-in
 
-1. **Ventana y distribución.** [main.rs](src/main.rs) carga las fuentes y registra la vista raíz de WarpUI. En [ui/mod.rs](src/ui/mod.rs), `Metrics` calcula el ancho del explorador y las alturas del editor y los resultados. Arrastra los separadores para ajustar esos tamaños.
-2. **Menús y herramientas.** [chrome.rs](src/ui/chrome.rs) dibuja Archivo, Editar, Ver, Consulta, Conexión y Ayuda. Los botones, el teclado y los menús envían los mismos comandos a [actions.rs](src/actions.rs).
-3. **Conexiones.** [popup.rs](src/ui/popup.rs) muestra los campos del método elegido y enmascara la contraseña. [studio.rs](src/studio.rs) mantiene las sesiones y las pestañas. [db.rs](src/db.rs) intercambia solicitudes JSON con [Program.cs](driver/Program.cs) por tuberías sin abrir un puerto local.
-4. **Explorador izquierdo.** [explorer.rs](src/ui/explorer.rs) muestra las bases accesibles y agrupa tablas, vistas y procedimientos de la base activa. Solo prepara las filas visibles. Al elegir una tabla se abre una consulta `SELECT TOP (100)` para revisar. Usa **Conexión → Actualizar catálogo** después de cambiar la estructura. Al pulsar un servidor desconectado puedes volver a conectarte y conservar las pestañas.
-5. **Editor superior.** [query.rs](src/ui/query.rs) dibuja pestañas, líneas, selección y cursor. [editor.rs](src/editor.rs) maneja la edición, el resaltado y los separadores `GO` en su propia línea para SQL Server. **F5** o **Ctrl+Enter** ejecuta la selección si existe y, en otro caso, todo el documento. Se procesa una operación por conexión a la vez.
-6. **Resultados inferiores.** [results.rs](src/ui/results.rs) muestra la cuadrícula o los mensajes de SQL Server. Las flechas junto a las pestañas cambian de resultado. Selecciona una celda y usa **Ctrl+C** para copiarla. **Copiar** copia la tabla y **CSV** exporta el resultado activo mediante [files.rs](src/actions/files.rs).
+If sign-in fails, open **Details** to read the driver message. Remove identifying information before sharing diagnostics. On Windows, interactive sign-in uses [Web Account Manager](https://github.com/dotnet/SqlClient/blob/v7.1.2/src/Microsoft.Data.SqlClient.Extensions/Azure/src/PackageReadme.md#interactive-authentication-in-windowless-windows-hosts) with the SQL Studio window as its parent. On other platforms, follow the browser prompt.
 
-| Tecla | Acción |
+## Execute scripts
+
+**F5** and **Ctrl+Enter** execute the selection if present, otherwise the whole script. SQL Studio passes statements to the connected database engine. Supported syntax depends on the engine, its version and your permissions. Syntax highlighting is independent of execution.
+
+- On SQL Server, use T-SQL for queries, DML, DDL, stored procedures, transactions, permissions and administrative operations. A standalone `GO` separates batches. `GO 3` repeats the previous batch three times. The editor ignores separators inside strings, quoted identifiers and comments.
+- The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
+- Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
+- **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
+- Select a table in **Object Explorer** to prepare a query. Use **Connection → Refresh catalog** after schema changes. Drag the pane dividers to resize the workspace.
+
+| Shortcut | Action |
 | --- | --- |
-| Ctrl+N, Ctrl+O, Ctrl+S | Crear una pestaña, abrir un archivo SQL UTF-8 o guardar como |
-| Ctrl+Tab, Ctrl+W | Cambiar de pestaña o cerrar la activa |
-| Ctrl+Z, Ctrl+Y | Deshacer o rehacer |
-| F8, Ctrl+R | Mostrar u ocultar el explorador o los resultados |
-| Mayús + rueda | Desplazar horizontalmente el editor o la tabla |
+| Ctrl+N / Ctrl+O / Ctrl+S | New tab, open a UTF-8 script or save as |
+| Ctrl+Tab / Ctrl+W | Next tab or close the current tab |
+| Ctrl+Z / Ctrl+Y | Undo or redo |
+| F8 / Ctrl+R | Toggle Object Explorer or the results pane |
+| Ctrl+C | Copy selected text or a selected cell |
+| Shift + mouse wheel | Scroll horizontally |
 
-## Límites de esta versión
+Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. The CSV writer quotes fields, represents nulls as `NULL` and prefixes formula-like text with an apostrophe.
 
-- El editor admite archivos de hasta 4 MiB. El controlador asigna a cada comando SQL un tiempo de espera de 60 segundos.
-- Se muestran hasta 32 resultados por ejecución, 1 000 filas por resultado, 256 columnas y 8 192 unidades UTF-16 por celda de texto o 4 096 bytes en binario. Hay un presupuesto adicional de unos cuatro millones de caracteres para el conjunto de filas. Usa paginación en la consulta para recorrer tablas mayores.
-- El indicador **(límite)** avisa de resultados recortados. Consulta **Mensajes** para ver avisos. Copiar y exportar usan los datos cargados. El CSV representa los nulos como `NULL` y antepone una comilla simple a textos que podrían interpretarse como fórmulas.
-- Se validaron la interfaz y las consultas de ejemplo en Windows x64 y Ubuntu 26.04 x64 bajo WSL. Se probaron Windows y SQL Server Authentication con LocalDB en Windows. La prueba del proveedor de Entra se ejecuta sin iniciar sesión. Quedan pendientes la validación con un tenant real, Kerberos en Linux y la compilación en macOS.
+### Limits
 
-## Compilar y probar
+The editor accepts files up to 4 MiB. Each SQL command has a 60-second timeout. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
 
-Instala Rust estable con Cargo, Git, las herramientas nativas de compilación y el SDK de .NET 10 o superior. Se usó Rust 1.99. En Windows se requieren las herramientas de C++ de Visual Studio, Windows SDK y libclang. En Linux se necesitan un escritorio gráfico, fontconfig con `fc-list` y una fuente monoespaciada como DejaVu Sans Mono. En Ubuntu, las dependencias nativas de desarrollo incluyen `build-essential clang libclang-dev pkgconf libfontconfig-dev libfreetype-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev libxkbcommon-dev libssl-dev fonts-dejavu-core`.
+## Build from source
+
+Install stable Rust, Cargo, Git, a native compiler and the .NET 10 SDK or newer. On Windows install Visual Studio C++ Build Tools, the Windows SDK and libclang. On macOS install Xcode with Metal tools and set `MACOSX_DEPLOYMENT_TARGET=14.0`. The [workflow](.github/workflows/release.yml) lists the Ubuntu development packages.
 
 ```sh
 cargo run --locked
@@ -66,12 +92,27 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ```
 
-[build.rs](build.rs) publica el controlador en el directorio del perfil. Si cambias su código en Windows, cierra las sesiones antes de recompilar para liberar las DLL. Las versiones se fijan en [Cargo.lock](Cargo.lock) y [packages.lock.json](driver/packages.lock.json). Para abrir el ejemplo anterior de WarpUI usa `cargo run --locked --example gpu`.
+[build.rs](build.rs) publishes the [.NET driver](driver/Program.cs) beside the Rust binary. Close running Windows sessions before rebuilding changed driver files. [Cargo.lock](Cargo.lock) and [packages.lock.json](driver/packages.lock.json) pin dependencies.
 
-### Pruebas opcionales
+### Code map
 
-- Para la prueba integrada, define `SQLSTUDIO_TEST_SERVER` con el nombre de una instancia de prueba a la que puedas acceder con autenticación integrada. Ejecuta `cargo test --locked --all-targets -- --include-ignored`. Verifica metadatos, tipos, mensajes, cancelación y cambio de base a `tempdb`. Para LocalDB, la prueba confía en su certificado local.
-- Para capturar las vistas, usa `cargo run --locked --features visual-test -- --check-ui` con un adaptador que permita copiar la superficie. Se probó con `WGPU_BACKEND=vulkan`. En Windows ejecuta la prueba desde una consola de desarrollo con encabezados de C y libclang disponibles. Las capturas de datos ficticios se guardan en `target/frames`.
-- Si el servidor de prueba es LocalDB, la prueba gráfica también abre el formulario de Windows y ejecuta la consulta inicial. Si se proporcionan `SQLSTUDIO_TEST_LOCAL_USER` y `SQLSTUDIO_TEST_LOCAL_PASSWORD` de una cuenta temporal, repite el recorrido con autenticación SQL. Las capturas se generan antes de abrir las conexiones reales.
+| Component | Implementation |
+| --- | --- |
+| Window and layout | [WarpUI entry point](src/main.rs) and [pane metrics](src/ui/mod.rs) |
+| Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs) and [input routing](src/actions.rs) |
+| Session management | [Connection state](src/studio.rs) and [driver protocol](src/db.rs) |
+| Object Explorer | [Visible tree rows](src/ui/explorer.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs) and [query tabs](src/ui/query.rs) |
+| Results | [Grid](src/ui/results.rs) and [CSV export](src/actions/files.rs) |
 
-[Licencia de WarpUI](docs/WarpUI-LICENSE-MIT.txt) · [Licencia de los iconos Lucide](assets/icons/LICENSE)
+### Optional verification
+
+Set `SQLSTUDIO_TEST_SERVER` to a **test** SQL Server instance accessible through integrated authentication. Run `cargo test --locked --all-targets -- --include-ignored`. The integration test uses temporary tables, executes transactions and changes the session database to `tempdb`. It trusts the local certificate for LocalDB only.
+
+Use `cargo run --locked --features visual-test -- --check-ui` to exercise the window and save sample screenshots under `target/frames`. This requires a graphics backend that supports surface copies, such as Vulkan on the test machine. For Windows use a developer shell with C headers and libclang. With a LocalDB test server, the visual test also checks Windows authentication after taking the screenshots. Set `SQLSTUDIO_TEST_LOCAL_USER` and `SQLSTUDIO_TEST_LOCAL_PASSWORD` only for a disposable local SQL account.
+
+### Releases
+
+[GitHub Actions](.github/workflows/release.yml) builds and tests all four native packages on pull requests and pushes to `master`. A push of a tag matching the exact [SemVer](https://semver.org/) package version in Cargo.toml, prefixed with `v`, publishes the archives and SHA-256 checksums after all builds pass. Pre-release identifiers produce GitHub prereleases. Notes come from `docs/releases/<tag>.md` when available.
+
+[WarpUI](https://github.com/warpdotdev/warp/tree/6d363ca25408de4fd165809ec2acb0e23fea8960/crates/warpui) · [WarpUI license](docs/WarpUI-LICENSE-MIT.txt) · [Lucide icon license](assets/icons/LICENSE)
