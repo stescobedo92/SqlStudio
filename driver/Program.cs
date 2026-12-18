@@ -1,0 +1,255 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
+
+// Un proceso por sesión. El protocolo es JSON por tuberías privadas, sin puertos ni argumentos secretos.
+Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+var output = Console.Out;
+Console.SetOut(TextWriter.Null);
+var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+using var session = new Session();
+CancellationTokenSource? cancel = null;
+Task pending = Task.CompletedTask;
+while (Console.ReadLine() is { } line)
+{
+    var request = JsonSerializer.Deserialize<Request>(line, json) ?? throw new InvalidDataException();
+    if (request.Op == "cancel")
+    {
+        cancel?.Cancel();
+        continue;
+    }
+    await pending;
+    cancel?.Dispose();
+    cancel = new CancellationTokenSource();
+    var token = cancel.Token;
+    pending = Task.Run(async () =>
+    {
+        var response = await session.Handle(request, token);
+        await output.WriteLineAsync(JsonSerializer.Serialize(response, json));
+        await output.FlushAsync();
+    });
+}
+cancel?.Cancel();
+await pending;
+cancel?.Dispose();
+
+record Request(string Op, string? Auth, string? Server, string? Database, string? User,
+               string? Password, bool Trust, string[]? Batches);
+record DbObject(string Schema, string Name, string Kind);
+record Grid(string[] Columns, List<string?[]> Rows, bool Truncated);
+sealed class Reply
+{
+    public string? Error { get; set; }
+    public string Database { get; set; } = "";
+    public List<string> Databases { get; } = [];
+    public List<DbObject> Objects { get; } = [];
+    public List<Grid> Sets { get; } = [];
+    public List<string> Messages { get; } = [];
+    public long Affected { get; set; }
+    public long Elapsed { get; set; }
+    public bool Connected { get; set; }
+}
+
+sealed class Session : IDisposable
+{
+    DbConnection? db;
+    Reply current = new();
+    int budget;
+
+    static SqlConnection SqlServer(Request r)
+    {
+        if (string.IsNullOrWhiteSpace(r.Server)) throw new ArgumentException("Falta el servidor.");
+        var options = new SqlConnectionStringBuilder
+        {
+            DataSource = r.Server,
+            InitialCatalog = r.Database ?? "",
+            ApplicationName = "SQL Studio",
+            Pooling = false,
+            Encrypt = SqlConnectionEncryptOption.Mandatory,
+            TrustServerCertificate = r.Trust && r.Auth != "entra",
+            ConnectTimeout = r.Auth == "entra" ? 120 : 15,
+            PersistSecurityInfo = false
+        };
+        switch (r.Auth)
+        {
+            case "windows":
+                options.IntegratedSecurity = true;
+                break;
+            case "entra":
+                options.Authentication = SqlAuthenticationMethod.ActiveDirectoryInteractive;
+                if (!string.IsNullOrWhiteSpace(r.User)) options.UserID = r.User;
+                break;
+            case "sql":
+                if (string.IsNullOrWhiteSpace(r.User)) throw new ArgumentException("Falta el usuario.");
+                options.Authentication = SqlAuthenticationMethod.SqlPassword;
+                options.UserID = r.User;
+                options.Password = r.Password ?? "";
+                break;
+            default:
+                throw new ArgumentException("Autenticación desconocida.");
+        }
+        return new SqlConnection(options.ConnectionString);
+    }
+
+    public async Task<Reply> Handle(Request request, CancellationToken token)
+    {
+        current = new Reply();
+        budget = 4_000_000;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            switch (request.Op)
+            {
+                case "connect" when db is null:
+                    bool demo = request.Auth == "demo";
+                    db = demo ? new SqliteConnection("Data Source=:memory:;Pooling=False") : SqlServer(request);
+                    if (db is SqlConnection sql)
+                        sql.InfoMessage += (_, e) => Message(e.Message);
+                    await db.OpenAsync(token);
+                    if (demo)
+                    {
+                        using var seed = db.CreateCommand();
+                        seed.CommandText = Sample.Data;
+                        await seed.ExecuteNonQueryAsync(token);
+                    }
+                    await Catalog(db, token);
+                    break;
+                case "catalog" when db != null:
+                    if (db is SqlConnection && !string.IsNullOrWhiteSpace(request.Database)
+                        && db.Database != request.Database)
+                        await db.ChangeDatabaseAsync(request.Database, token);
+                    await Catalog(db, token);
+                    break;
+                case "query" when db != null:
+                    foreach (var batch in request.Batches ?? [])
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await Execute(db, batch, token);
+                    }
+                    break;
+                default:
+                    throw new InvalidOperationException("No hay una sesión abierta.");
+            }
+        }
+        catch (OperationCanceledException) { current.Error = "Operación cancelada."; }
+        catch (SqlException e)
+        {
+            current.Error = token.IsCancellationRequested ? "Operación cancelada." :
+                $"SQL Server · {e.Number} · línea {e.LineNumber}\n{e.Message}";
+        }
+        catch (Exception e) { current.Error = e.Message; }
+        current.Elapsed = watch.ElapsedMilliseconds;
+        current.Connected = db?.State == ConnectionState.Open;
+        if (current.Connected) current.Database = db!.Database;
+        return current;
+    }
+
+    void Message(string message)
+    {
+        if (current.Messages.Count < 250) current.Messages.Add(message[..Math.Min(message.Length, 4096)]);
+    }
+
+    async Task Catalog(DbConnection conn, CancellationToken token)
+    {
+        bool demo = conn is SqliteConnection;
+        using var cmd = conn.CreateCommand();
+        if (demo) current.Databases.Add(conn.Database);
+        else
+        {
+            cmd.CommandText = "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name";
+            try
+            {
+                using var databases = await cmd.ExecuteReaderAsync(token);
+                while (await databases.ReadAsync(token)) current.Databases.Add(databases.GetString(0));
+            }
+            catch (SqlException e) when (!token.IsCancellationRequested) { Message(e.Message); }
+            if (!current.Databases.Contains(conn.Database)) current.Databases.Add(conn.Database);
+        }
+        cmd.CommandText = demo
+            ? "SELECT 'main', name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            : """
+              SELECT SCHEMA_NAME(schema_id), name,
+              CASE type WHEN 'U' THEN 'table' WHEN 'V' THEN 'view' ELSE 'proc' END
+              FROM sys.objects WHERE type IN ('U','V','P') AND is_ms_shipped = 0
+              ORDER BY 1, 2
+              """;
+        using var reader = await cmd.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+            current.Objects.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+    }
+
+    async Task Execute(DbConnection conn, string batch, CancellationToken token)
+    {
+        using var command = conn.CreateCommand();
+        command.CommandTimeout = 60;
+        command.CommandText = batch;
+        using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token);
+        do
+        {
+            if (reader.FieldCount == 0) continue;
+            if (current.Sets.Count >= 32 || budget <= 0)
+            {
+                Message("Se alcanzó el límite de resultados visibles.");
+                continue;
+            }
+            int columns = Math.Min(reader.FieldCount, 256);
+            var names = Enumerable.Range(0, columns).Select(i =>
+                string.IsNullOrEmpty(reader.GetName(i)) ? $"Columna {i + 1}" : reader.GetName(i)).ToArray();
+            var rows = new List<string?[]>();
+            bool truncated = columns < reader.FieldCount;
+            while (await reader.ReadAsync(token))
+            {
+                if (rows.Count == 1000 || budget <= 0) { truncated = true; break; }
+                var row = new string?[columns];
+                for (int i = 0; i < columns; ++i)
+                {
+                    row[i] = await ReadCell(reader, i, token);
+                    budget -= (row[i]?.Length ?? 0) + 16;
+                }
+                rows.Add(row);
+            }
+            current.Sets.Add(new(names, rows, truncated));
+        } while (await reader.NextResultAsync(token));
+        current.Affected += Math.Max(0, reader.RecordsAffected);
+    }
+
+    static async Task<string?> ReadCell(DbDataReader reader, int i, CancellationToken token)
+    {
+        if (await reader.IsDBNullAsync(i, token)) return null;
+        const int limit = 8192;
+        if (reader is SqlDataReader sql)
+        {
+            if (sql.GetFieldType(i) == typeof(string))
+            {
+                using var text = sql.GetTextReader(i);
+                var buffer = new char[limit + 1];
+                int count = await text.ReadBlockAsync(buffer, token);
+                return count > limit ? new string(buffer, 0, limit) + "…" : new string(buffer, 0, count);
+            }
+            if (sql.GetFieldType(i) == typeof(byte[]))
+            {
+                using var stream = sql.GetStream(i);
+                var bytes = new byte[limit / 2 + 1];
+                int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
+                return "0x" + Convert.ToHexString(bytes, 0, Math.Min(count, limit / 2)) + (count > limit / 2 ? "…" : "");
+            }
+            if (sql.GetDataTypeName(i) is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
+        }
+        string value = reader.GetValue(i) switch
+        {
+            DateTime date => date.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            DateTimeOffset offset => offset.ToString("O", CultureInfo.InvariantCulture),
+            byte[] bytes => "0x" + Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, limit / 2)))
+                + (bytes.Length > limit / 2 ? "…" : ""),
+            var item => Convert.ToString(item, CultureInfo.InvariantCulture) ?? ""
+        };
+        return value.Length > limit ? value[..limit] + "…" : value;
+    }
+
+    public void Dispose() => db?.Dispose();
+}

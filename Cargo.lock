@@ -1922,13 +1922,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpu-rs"
-version = "0.1.0"
-dependencies = [
- "warpui",
-]
-
-[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4506,6 +4499,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "sql-studio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "serde",
+ "serde_json",
+ "warpui",
 ]
 
 [[package]]

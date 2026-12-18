@@ -1,0 +1,270 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::{env, thread};
+
+use anyhow::{Context, Result, ensure};
+use futures::channel::oneshot;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Auth {
+    Demo,
+    #[default]
+    Windows,
+    Sql,
+    Entra,
+}
+
+impl Auth {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Demo => "SQLite en memoria",
+            Self::Windows => "Windows",
+            Self::Sql => "SQL Server",
+            Self::Entra => "Microsoft Entra ID",
+        }
+    }
+}
+
+// No derivar Debug para solicitudes con credenciales o SQL.
+#[derive(Serialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum Request {
+    Connect {
+        auth: Auth,
+        server: String,
+        database: String,
+        user: String,
+        password: String,
+        trust: bool,
+    },
+    Query {
+        batches: Vec<String>,
+    },
+    Catalog {
+        database: String,
+    },
+    Cancel,
+}
+
+impl Request {
+    pub fn demo() -> Self {
+        Self::Connect {
+            auth: Auth::Demo,
+            server: String::new(),
+            database: String::new(),
+            user: String::new(),
+            password: String::new(),
+            trust: false,
+        }
+    }
+}
+
+#[derive(Deserialize, Debug)]
+pub struct DbObject {
+    pub schema: String,
+    pub name: String,
+    pub kind: String,
+}
+
+impl DbObject {
+    pub fn qualified(&self, demo: bool) -> String {
+        if demo {
+            format!("\"{}\"", self.name.replace('"', "\"\""))
+        } else {
+            format!(
+                "[{}].[{}]",
+                self.schema.replace(']', "]]"),
+                self.name.replace(']', "]]")
+            )
+        }
+    }
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Grid {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub truncated: bool,
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct Reply {
+    pub connected: bool,
+    pub database: String,
+    pub databases: Vec<String>,
+    pub objects: Vec<DbObject>,
+    pub sets: Vec<Grid>,
+    pub messages: Vec<String>,
+    pub error: Option<String>,
+    pub elapsed: u64,
+    pub affected: u64,
+}
+
+/// Una sesión admite una consulta a la vez. La escritura de Cancel es independiente de la lectura.
+pub struct Bridge {
+    child: Child,
+    input: Arc<Mutex<ChildStdin>>,
+    output: Arc<Mutex<BufReader<ChildStdout>>>,
+}
+
+impl Bridge {
+    pub fn open() -> Result<Self> {
+        let exe = env::current_exe()?;
+        let root = exe.parent().context("Carpeta de aplicación desconocida")?;
+        let root = if cfg!(test) {
+            root.parent().unwrap_or(root)
+        } else {
+            root
+        };
+        let driver = root.join("driver").join("SqlBridge.dll");
+        ensure!(
+            driver.is_file(),
+            "Falta el controlador en {}",
+            driver.display()
+        );
+        let mut command = Command::new("dotnet");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let mut child = command
+            .arg(driver)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("No se pudo iniciar .NET 10 o superior")?;
+        let input = child.stdin.take().context("No se abrió la entrada")?;
+        let output = child.stdout.take().context("No se abrió la salida")?;
+        Ok(Self {
+            child,
+            input: Arc::new(Mutex::new(input)),
+            output: Arc::new(Mutex::new(BufReader::new(output))),
+        })
+    }
+
+    pub fn send(&self, request: Request) -> impl Future<Output = Result<Reply>> + Send + 'static {
+        let input = self.input.clone();
+        let output = self.output.clone();
+        let (sender, receiver) = oneshot::channel();
+        let task = thread::Builder::new().name("sql-io".into()).spawn(move || {
+            let result = (|| -> Result<Reply> {
+                let mut line = serde_json::to_vec(&request)?;
+                line.push(b'\n');
+                drop(request);
+                input
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Entrada cerrada"))?
+                    .write_all(&line)?;
+                drop(line);
+                let mut response = String::new();
+                let count = output
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Salida cerrada"))?
+                    .read_line(&mut response)?;
+                ensure!(
+                    count != 0,
+                    "El controlador terminó. Comprueba la instalación de .NET."
+                );
+                serde_json::from_str(&response).context("Respuesta no válida del controlador")
+            })();
+            let _ = sender.send(result);
+        });
+        async move {
+            task?;
+            receiver.await.context("La sesión dejó de responder")?
+        }
+    }
+
+    pub fn cancel(&self) -> Result<()> {
+        let mut input = self
+            .input
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Enviando la petición. Vuelve a intentar."))?;
+        serde_json::to_writer(&mut *input, &Request::Cancel)?;
+        input.write_all(b"\n")?;
+        Ok(())
+    }
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+
+    #[test]
+    fn demo_executes_queries_and_recovers_from_errors() -> Result<()> {
+        let session = Bridge::open()?;
+        let reply = block_on(session.send(Request::demo()))?;
+        assert!(reply.connected && reply.objects.len() >= 4, "{reply:?}");
+        let query = |sql: &str| {
+            block_on(session.send(Request::Query {
+                batches: vec![sql.into()],
+            }))
+        };
+        assert!(query("invalid syntax").unwrap().error.is_some());
+        let reply = query("SELECT COUNT(*) FROM Ventas; SELECT NULL, 'México';")?;
+        assert_eq!(reply.sets[0].rows[0][0].as_deref(), Some("60"));
+        assert_eq!(reply.sets[1].rows[0], [None, Some("México".into())]);
+        let reply = query("SELECT a.Id FROM Clientes a, Pedidos b, Productos c")?;
+        assert!(reply.sets[0].truncated);
+        assert_eq!(reply.sets[0].rows.len(), 1000);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_integrated() -> Result<()> {
+        let session = Bridge::open()?;
+        let server = env::var("SQLSTUDIO_TEST_SERVER")?;
+        let reply = block_on(session.send(Request::Connect {
+            auth: Auth::Windows,
+            trust: server.to_lowercase().starts_with("(localdb)\\"),
+            server,
+            database: "master".into(),
+            user: String::new(),
+            password: String::new(),
+        }))?;
+        assert!(reply.connected && reply.error.is_none(), "{reply:?}");
+        assert!(reply.databases.iter().any(|name| name == "master"));
+        let reply = block_on(session.send(Request::Query {
+            batches: vec![
+                "SELECT N'México', NULL, 10.12, 0xABCD; PRINT 'OK';".into(),
+                "SELECT DB_NAME();".into(),
+            ],
+        }))?;
+        assert_eq!(reply.error, None);
+        assert_eq!(
+            reply.sets[0].rows[0],
+            [
+                Some("México".into()),
+                None,
+                Some("10.12".into()),
+                Some("0xABCD".into())
+            ]
+        );
+        assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("master"));
+        assert!(reply.messages.iter().any(|m| m == "OK"));
+        let wait = session.send(Request::Query {
+            batches: vec!["WAITFOR DELAY '00:00:10';".into()],
+        });
+        thread::sleep(std::time::Duration::from_millis(400));
+        session.cancel()?;
+        let stopped = block_on(wait)?;
+        assert!(
+            stopped.error.is_some() && stopped.elapsed < 9000,
+            "{stopped:?}"
+        );
+        Ok(())
+    }
+}
