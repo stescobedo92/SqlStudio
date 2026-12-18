@@ -1,4 +1,4 @@
-# SQL Studio
+# <img src="assets/app/sql-studio.png" width="36" height="36" alt=""> SQL Studio
 
 SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Database**. Browse database objects on the left, edit a script above the results, and switch between the grid and server messages without leaving the query tab.
 
@@ -20,6 +20,20 @@ SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Da
 | macOS 14+ on Intel | `macos-x64.zip` | Open `SQL Studio.app` with the x64 .NET runtime installed. |
 
 The macOS bundles use ad hoc signatures and are not notarized. Windows packages do not carry a publisher signature.
+
+### Linux application menu
+
+To show SQL Studio in your application menu and associate its icon with X11 and Wayland windows, keep the extracted folder in a permanent location. Run these commands from inside it with `~/.local/bin` on your desktop session's `PATH`.
+
+```sh
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/sql-studio" "$HOME/.local/bin/sql-studio"
+install -Dm644 share/applications/*.desktop -t "$data/applications"
+install -Dm644 share/icons/hicolor/512x512/apps/*.png -t "$data/icons/hicolor/512x512/apps"
+```
+
+If you move the extracted folder, update the symbolic link to its new location.
 
 ## Try a query
 
@@ -114,5 +128,9 @@ Use `cargo run --locked --features visual-test -- --check-ui` to exercise the wi
 ### Releases
 
 [GitHub Actions](.github/workflows/release.yml) builds and tests all four native packages on pull requests and pushes to `master`. A push of a tag matching the exact [SemVer](https://semver.org/) package version in Cargo.toml, prefixed with `v`, publishes the archives and SHA-256 checksums after all builds pass. Pre-release identifiers produce GitHub prereleases. Notes come from `docs/releases/<tag>.md` when available.
+
+### Application icon
+
+The [source SVG](assets/app/sql-studio.svg) uses the same Lucide database symbol and colors as the title bar. To refresh the checked-in assets after changing it, run `npx --package=@tauri-apps/cli@2.13.1 tauri icon assets/app/sql-studio.svg --output target/sql-studio-icons`. Copy `icon.png`, `icon.ico` and `icon.icns` to `assets/app/` with the base name `sql-studio`. Regular builds use these files directly.
 
 [WarpUI](https://github.com/warpdotdev/warp/tree/6d363ca25408de4fd165809ec2acb0e23fea8960/crates/warpui) · [WarpUI license](docs/WarpUI-LICENSE-MIT.txt) · [Lucide icon license](assets/icons/LICENSE)

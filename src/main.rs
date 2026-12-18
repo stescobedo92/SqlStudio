@@ -17,11 +17,16 @@ use warpui::platform::{
 };
 use warpui::{AddWindowOptions, AppContext, AssetProvider, SingletonEntity};
 
+const APP_ICON: &str = "sql-studio.png";
+#[cfg(any(windows, target_os = "linux"))]
+const APP_ID: &str = "com.stescobedo92.sqlstudio";
+
 struct Icons;
 impl AssetProvider for Icons {
     fn get(&self, path: &str) -> Result<Cow<'_, [u8]>> {
         macro_rules! icons {
             ($($name:literal),*) => {match path {
+                APP_ICON => include_bytes!("../assets/app/sql-studio.png").as_slice(),
                 $(concat!($name,".svg") => include_bytes!(concat!("../assets/icons/",$name,".svg")).as_slice(),)*
                 _ => bail!("Icono desconocido"),
             }};
@@ -122,7 +127,26 @@ fn main() -> Result<()> {
         on_should_close_window: Some(Box::new(|_, app| confirm_close(app))),
         ..Default::default()
     };
-    AppBuilder::new(callbacks, Box::new(Icons), None).run(|ctx| {
+    let mut app = AppBuilder::new(callbacks, Box::new(Icons), None);
+    #[cfg(target_os = "windows")]
+    {
+        use warpui::platform::windows::AppBuilderExt;
+        app.set_app_user_model_id(APP_ID.into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use warpui::platform::linux::AppBuilderExt;
+        app.set_window_class(APP_ID.into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use warpui::platform::mac::AppExt;
+        // Finder loads the bundle icon. Direct launches such as cargo run need one too.
+        app.set_dev_icon(Cow::Borrowed(include_bytes!(
+            "../assets/app/sql-studio.icns"
+        )));
+    }
+    app.run(|ctx| {
         let fonts = match Fonts::load(ctx) {
             Ok(f) => f,
             Err(e) => return ctx.terminate_app(TerminationMode::Cancellable, Some(Err(e))),

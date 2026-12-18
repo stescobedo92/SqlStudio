@@ -255,9 +255,9 @@ impl Canvas<'_> {
             let x = (m.w - 440.) / 2.;
             let y = (m.h - 183.) / 2.;
             self.panel(r(x, y, 440., 183.));
-            self.icon(x + 20., y + 21., "database.svg", BLUE, 24.);
+            self.app_icon(x + 16., y + 15., 36.);
             self.text(
-                r(x + 54., y + 19., 320., 27.),
+                r(x + 62., y + 19., 320., 27.),
                 concat!("SQL Studio  ·  ", env!("CARGO_PKG_VERSION")),
                 INK,
                 19.,
@@ -340,9 +340,9 @@ impl Canvas<'_> {
                 );
                 return;
             }
-            self.icon(x + 23., y + 19., "database.svg", BLUE, 23.);
+            self.app_icon(x + 18., y + 13., 34.);
             self.text(
-                r(x + 55., y + 17., w - 97., 27.),
+                r(x + 62., y + 17., w - 105., 27.),
                 if f.auth == Auth::Azure {
                     t(
                         "Azure SQL with Microsoft Entra ID",

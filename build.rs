@@ -6,6 +6,18 @@ use std::{
 };
 
 fn main() {
+    if env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        const ICON: &str = "assets/app/sql-studio.ico";
+        println!("cargo:rerun-if-changed={ICON}");
+        // WarpUI loads IDI_ICON (0x101) for both the window and the taskbar.
+        winresource::WindowsResource::new()
+            .set_icon_with_id(ICON, "257")
+            .set("ProductName", "SQL Studio")
+            .set("FileDescription", "SQL Studio")
+            .compile_for("sql-studio")
+            .expect("embed the Windows application icon");
+    }
+
     let mut inputs = DefaultHasher::new();
     for file in [
         "Program.cs",

@@ -14,8 +14,9 @@ use crate::{
     actions::Input,
     studio::{Cmd, Menu, Studio},
 };
+use warpui::assets::asset_cache::AssetSource;
 use warpui::color::ColorU;
-use warpui::elements::{CornerRadius, Icon, Point, Radius, Rect, Text};
+use warpui::elements::{CacheOption, CornerRadius, Icon, Image, Point, Radius, Rect, Text};
 use warpui::event::DispatchedEvent;
 use warpui::fonts::{Properties, Weight};
 use warpui::geometry::vector::{Vector2F, vec2f};
@@ -157,6 +158,15 @@ impl Canvas<'_> {
                 .with_background_color(c.color(self.theme))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)))
                 .finish(),
+        );
+    }
+    fn app_icon(&mut self, x: f32, y: f32, size: f32) {
+        let source = AssetSource::Bundled {
+            path: crate::APP_ICON,
+        };
+        self.part(
+            r(x, y, size, size),
+            Image::new(source, CacheOption::BySize).finish(),
         );
     }
     fn icon(&mut self, x: f32, y: f32, name: &'static str, c: Tone, size: f32) {

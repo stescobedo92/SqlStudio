@@ -34,7 +34,6 @@ pub(super) const STATUS: Tone = Tone(0x1361a9, 0x184a78);
 pub(super) const COMMENT: Tone = Tone(0x19814b, 0x77c698);
 pub(super) const CONTROL_HOT: Tone = Tone(0x334c6e, 0x34475f);
 pub(super) const MENU_HOT: Tone = Tone(0x385275, 0x2e4057);
-pub(super) const LOGO: Tone = Tone(0x7fceff, 0x7fceff);
 pub(super) const FUNCTION: Tone = Tone(0x852394, 0xd9a2ff);
 pub(super) const NUMBER: Tone = Tone(0x9e4c14, 0xffc681);
 pub(super) const FAILURE: Tone = Tone(0xa73039, 0x863340);

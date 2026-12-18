@@ -68,7 +68,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 ensure!(reply.error.is_none(), "Windows sign-in parent: {:?}", reply.error);
             }
             for stage in [
-                "studio", "dark", "spanish", "menu", "sql", "entra", "azure", "diagnostic", "windows", "editor", "result",
+                "studio", "dark", "spanish", "menu", "about", "sql", "entra", "azure", "diagnostic", "windows", "editor", "result",
             ] {
                 ui.spawn(move |s, ctx| -> Result<()> {
                     match stage {
@@ -87,7 +87,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             press(s, ctx, Cmd::SetLanguage(Language::En));
                             press(s, ctx, Cmd::OpenMenu(Menu::File));
                         }
+                        "about" => press(s, ctx, Cmd::About),
                         "sql" => {
+                            press(s, ctx, Cmd::Dismiss);
                             press(s, ctx, Cmd::Connect);
                             press(s, ctx, Cmd::Auth(Auth::Sql));
                         }

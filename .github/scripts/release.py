@@ -12,6 +12,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+APP_ID = "com.stescobedo92.sqlstudio"
+ICON = Path("assets/app/sql-studio.png")
+
 
 def version():
     # Let Cargo parse SemVer, including identifiers in pre-release versions.
@@ -42,10 +45,13 @@ def package(target, value):
     with tempfile.TemporaryDirectory() as temp:
         stage = Path(temp) / name
         stage.mkdir()
-        for path in ["README.md", "docs/studio.png", "docs/dark.png", "docs/WarpUI-LICENSE-MIT.txt", "assets/icons/LICENSE"]:
+        for path in [
+            "README.md", ICON, ICON.with_suffix(".svg"), "docs/studio.png", "docs/dark.png",
+            "docs/WarpUI-LICENSE-MIT.txt", "assets/icons/LICENSE",
+        ]:
             (stage / path).parent.mkdir(exist_ok=True, parents=True)
             shutil.copy2(path, stage / path)
-        folder = stage
+        folder = resources = stage
         if system == "macos":
             app = stage / "SQL Studio.app"
             folder = app / "Contents/MacOS"
@@ -53,7 +59,8 @@ def package(target, value):
             info = {
                 "CFBundleName": "SQL Studio",
                 "CFBundleExecutable": executable,
-                "CFBundleIdentifier": "com.stescobedo92.sqlstudio",
+                "CFBundleIdentifier": APP_ID,
+                "CFBundleIconFile": "sql-studio.icns",
                 "CFBundleVersion": value.split("-")[0].split("+")[0],
                 "CFBundleShortVersionString": value.split("-")[0].split("+")[0],
                 "CFBundlePackageType": "APPL",
@@ -61,10 +68,21 @@ def package(target, value):
                 "NSHighResolutionCapable": True,
             }
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+            resources = app / "Contents/Resources"
+            resources.mkdir()
+            shutil.copy2("assets/app/sql-studio.icns", resources / info["CFBundleIconFile"])
+        if system == "linux":
+            desktop = stage / "share/applications" / f"{APP_ID}.desktop"
+            icon = stage / "share/icons/hicolor/512x512/apps" / f"{APP_ID}.png"
+            desktop.parent.mkdir(parents=True)
+            icon.parent.mkdir(parents=True)
+            shutil.copy2(Path("assets/linux") / desktop.name, desktop)
+            shutil.copy2(ICON, icon)
+            subprocess.run(["desktop-file-validate", desktop], check=True)
         shutil.copy2(base / executable, folder / executable)
         # Managed assemblies are resources for the external .NET host. macOS
         # expects only native signed executables inside Contents/MacOS.
-        driver = (app / "Contents/Resources" if system == "macos" else folder) / "driver"
+        driver = resources / "driver"
         shutil.copytree(base / "driver", driver, ignore=shutil.ignore_patterns("*.pdb", ".inputs"))
         subprocess.run(["dotnet", driver / "SqlBridge.dll", "--check-auth"], check=True)
         if system == "macos":

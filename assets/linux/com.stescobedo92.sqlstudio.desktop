@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SQL Studio
+Comment=Browse databases and run SQL queries
+Comment[es]=Explora bases de datos y ejecuta consultas SQL
+Exec=sql-studio
+Icon=com.stescobedo92.sqlstudio
+StartupWMClass=com.stescobedo92.sqlstudio
+Categories=Development;Database;
+Terminal=false

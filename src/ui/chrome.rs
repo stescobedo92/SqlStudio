@@ -35,8 +35,8 @@ impl Canvas<'_> {
         let t = s.t();
         let d = conn.doc();
         self.rect(r(0., 0., m.w, 37.), DARK);
-        self.icon(13., 8., "database.svg", LOGO, 21.);
-        self.text(r(42., 8., 110., 24.), "SQL Studio", WHITE, 16., true);
+        self.app_icon(6., 2., 33.);
+        self.text(r(46., 8., 106., 24.), "SQL Studio", WHITE, 16., true);
         let mut x = 152.;
         for (menu, title, width) in menus(t) {
             if x + width > m.w - 116. {
