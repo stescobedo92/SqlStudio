@@ -28,6 +28,7 @@ fn main() {
         "AgentSchema.cs",
         "DatabaseTask.cs",
         "TaskQuery.cs",
+        "TaskProtocol.cs",
         "TaskChecks.cs",
         "Subscriptions.cs",
         "Sample.cs",

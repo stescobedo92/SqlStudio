@@ -46,6 +46,9 @@ impl Live {
             "fields" => t("Columns", "Columnas"),
             "keys" => t("Foreign keys", "Claves foráneas"),
             "round" => t("Model call", "Llamada al modelo"),
+            "resume" => t("Retrying response", "Reintentando respuesta"),
+            "summary" => t("Preparing answer", "Preparando respuesta"),
+            "incomplete" => t("Task incomplete", "Tarea incompleta"),
             "validate" => t("Validate SQL", "Validar SQL"),
             "query" => t("Run SQL", "Ejecutar SQL"),
             "rows" => t("Rows returned", "Filas devueltas"),
@@ -95,13 +98,19 @@ impl Live {
                     | "fields"
                     | "keys"
                     | "round"
+                    | "summary"
+                    | "resume"
+                    | "incomplete"
                     | "validate"
                     | "query"
                     | "rows"
                     | "retry"
                     | "blocked"
             ) {
-                if event.phase == "round" {
+                if matches!(
+                    event.phase.as_str(),
+                    "round" | "summary" | "resume" | "incomplete"
+                ) {
                     text.clear();
                     self.turn.blocks.clear();
                 }
@@ -199,7 +208,8 @@ mod tests {
         };
         live.advance(vec![event("writing", "wrong"), event("retry", "207")]);
         live.advance(vec![
-            event("round", "2/8"),
+            event("resume", "Incomplete reply"),
+            event("round", "2/12"),
             event("query", "SELECT COUNT(*) FROM main.Orders"),
             Activity {
                 phase: "grid".into(),
@@ -214,9 +224,15 @@ mod tests {
             event("writing", "fixed"),
         ]);
         assert!(live.show_steps());
-        assert_eq!(live.turn.steps.len(), 3);
+        assert_eq!(live.turn.steps.len(), 4);
         assert_eq!(live.turn.answer.content, "fixed");
         assert_eq!(live.turn.results[0].rows[0][0].as_deref(), Some("60"));
+        live.advance(vec![
+            event("summary", "12/12"),
+            event("writing", "Final answer"),
+        ]);
+        assert_eq!(live.turn.answer.content, "Final answer");
+        assert_eq!(live.turn.results.len(), 1);
     }
 
     #[test]

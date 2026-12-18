@@ -129,11 +129,11 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 ("columns", "main.Orders"),
                 ("columns", "main.Customers"),
                 ("keys", "Orders.CustomerId → Customers.Id"),
-                ("round", "1/8 · sonnet"),
+                ("round", "1/12 · sonnet"),
                 ("validate", "SELECT COUNT(*) AS total"),
                 ("query", sql),
                 ("rows", "1"),
-                ("round", "2/8 · sonnet"),
+                ("round", "2/12 · sonnet"),
             ]
             .into_iter()
             .map(|(phase, text)| sql_studio::db::Activity {

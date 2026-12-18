@@ -64,31 +64,61 @@ sealed partial class Session
 
 // Validate the full parsed batch, including CTEs and nested table sources.
 // SQL Server permissions still apply to every read and approved write.
-sealed class ReadQuery(AgentSchema? schema) : TSqlFragmentVisitor
+sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFragmentVisitor
 {
+    readonly HashSet<string> ctes = new(StringComparer.Ordinal);
     bool allowed = true;
 
-    public static bool Accepts(string sql, AgentSchema? schema = null)
+    public static bool Accepts(string sql, HashSet<(string Schema, string Name)>? sources = null)
     {
         if (sql.Length is 0 or > 65_536 || sql.Contains('\0')) return false;
         var parser = new TSql170Parser(initialQuotedIdentifiers: true);
         var tree = parser.Parse(new StringReader(sql), out var errors);
         if (errors.Count > 0 || tree is not TSqlScript { Batches: [{ Statements: [SelectStatement { Into: null } select] }] })
             return false;
-        var visitor = new ReadQuery(schema);
+        return CheckSelect(select, sources);
+    }
+
+    // A model sometimes puts independent reads in one request. Only split a
+    // batch when every statement parses and passes the same read-only policy.
+    public static string[] SeparateReads(string sql, int remaining)
+    {
+        if (remaining < 2 || sql.Length > 32_768 || sql.Contains('\0') ||
+            !sql.AsSpan().TrimEnd().TrimEnd(';').Contains(';')) return [sql];
+        var tree = new TSql170Parser(initialQuotedIdentifiers: true).Parse(new StringReader(sql),out var errors);
+        if (errors.Count > 0 || tree is not TSqlScript { Batches: [var batch] } ||
+            batch.Statements.Count < 2 || batch.Statements.Count > remaining) return [sql];
+        var reads = new List<string>();
+        foreach (var statement in batch.Statements)
+        {
+            if (statement is not SelectStatement { Into: null } select || !CheckSelect(select, [])) return [sql];
+            reads.Add(sql.Substring(select.StartOffset,select.FragmentLength));
+        }
+        return reads.ToArray();
+    }
+
+    static bool CheckSelect(SelectStatement select, HashSet<(string Schema, string Name)>? sources)
+    {
+        var visitor = new ReadQuery(sources);
+        if (select.WithCtesAndXmlNamespaces is { } clause)
+            foreach (var cte in clause.CommonTableExpressions)
+                visitor.ctes.Add(cte.ExpressionName.Value);
         select.Accept(visitor);
         return visitor.allowed;
     }
 
     public override void Visit(TSqlFragment node)
     {
-        if (schema != null)
+        if (sources != null)
         {
-            // Autonomous reads must use schema-qualified objects the agent has
-            // inspected. Exclude rowset providers, table functions and locking hints.
-            if (node is NamedTableReference source &&
-                !schema.Inspected(source.SchemaObject.SchemaIdentifier?.Value, source.SchemaObject.BaseIdentifier.Value))
-                allowed = false;
+            // CTE names are local to the one verified SELECT. The visitor still
+            // visits each CTE body and checks every physical table it references.
+            if (node is NamedTableReference source)
+            {
+                var name = source.SchemaObject.BaseIdentifier.Value;
+                if (source.SchemaObject.SchemaIdentifier is { } owner) sources.Add((owner.Value, name));
+                else if (!ctes.Contains(name)) allowed = false;
+            }
             if (node is TableReference and not (NamedTableReference or QualifiedJoin or UnqualifiedJoin
                 or JoinParenthesisTableReference or QueryDerivedTable or InlineDerivedTable)
                 or TableHint or OptimizerHint or VariableReference or GlobalVariableExpression)
@@ -105,7 +135,18 @@ sealed class ReadQuery(AgentSchema? schema) : TSqlFragmentVisitor
 
     public static void Check()
     {
-        if (!Accepts("SELECT COUNT_BIG(*) AS total FROM [dbo].[Sample];") ||
+        HashSet<(string, string)> sources = [];
+        if (SeparateReads("SELECT ';' AS s; SELECT 2;",2).Length != 2 ||
+            SeparateReads("SELECT 1; DELETE FROM dbo.t;",2).Length != 1 ||
+            SeparateReads("SELECT 1; SELECT * INTO dbo.t FROM dbo.s;",2).Length != 1 ||
+            SeparateReads("SELECT 1; SELECT 2;",1).Length != 1 ||
+            !Accepts(";WITH x AS (SELECT * FROM dbo.t) SELECT * FROM x",sources) ||
+            !sources.SetEquals([("dbo","t")]) ||
+            Accepts("WITH x AS (SELECT * FROM other.db.t) SELECT * FROM x",[]) ||
+            Accepts("WITH x AS (SELECT * FROM dbo.t) DELETE FROM x",[]) ||
+            Accepts("WITH x AS (SELECT * FROM dbo.t WITH (XLOCK)) SELECT * FROM x",[]) ||
+            Accepts("SELECT * FROM unqualified",[]) ||
+            !Accepts("SELECT COUNT_BIG(*) AS total FROM [dbo].[Sample];") ||
             !Accepts("WITH x AS (SELECT 1 n) SELECT n FROM x;") ||
             Accepts("SELECT 1; DELETE FROM dbo.t;") || Accepts("SELECT * INTO dbo.t FROM dbo.s;") ||
             Accepts("SELECT NEXT VALUE FOR dbo.s;") || Accepts("SELECT * FROM other.dbo.t;") ||

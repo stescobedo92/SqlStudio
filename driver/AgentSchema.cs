@@ -16,8 +16,21 @@ sealed class AgentSchema(DbConnection db, Action<string, string> trace)
     static string Name(DbObject o) => o.Schema + "." + o.Name;
     static string Normalize(string text) => text.Replace("[", "").Replace("]", "").Replace("\"", "");
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-    public bool Inspected(string? schema, string name) => inspected.Keys.Any(o =>
-        (schema == null ? db is SqliteConnection : Same(o.Schema, schema)) && Same(o.Name, name));
+    // Resolve only physical sources in the current catalog. A local CTE alias
+    // must never be treated as a separate table or an external lookup.
+    public async Task<bool> EnsureSources(HashSet<(string Schema, string Name)> sources, CancellationToken token)
+    {
+        if (sources.Count > 16) return false;
+        foreach (var (owner, name) in sources)
+        {
+            var matches = catalog.Where(o => Same(o.Schema, owner) && Same(o.Name, name)).Take(2).ToArray();
+            var item = matches.Length == 1 ? matches[0] : matches.FirstOrDefault(o => o.Schema == owner && o.Name == name);
+            if (item == null) return false;
+            if (!inspected.ContainsKey(item)) await Inspect(item, token);
+            if (!inspected.ContainsKey(item)) return false;
+        }
+        return true;
+    }
 
     DbCommand Command(string sql, params (string, string)[] args)
     {

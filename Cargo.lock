@@ -4951,7 +4951,7 @@ dependencies = [
 
 [[package]]
 name = "sql-studio"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "chacha20poly1305",

@@ -71,9 +71,29 @@ sealed partial class Session
             Read("SELECT COUNT(*) FROM main.Orders"),"Safe.");
         if (guarded.Sets.Count != 1 || guarded.Sets[0].Rows[0][0] != "60")
             throw new InvalidDataException("Task write protection failed.");
-        var capped = await Run(task, Read("SELECT 1"), Read("SELECT 2"), Read("SELECT 3"),
-            Read("SELECT 4"), Read("SELECT 5"), "Finished.");
-        if (capped.Sets.Count != MaxReads || !events.Any(e => e.Phase == "blocked"))
+        const string cte = "WITH x AS (SELECT ';' AS txt FROM main.Orders LIMIT 1) SELECT txt FROM x; -- literal";
+        var recovered = await Run(task, "```sql run\nSELECT 0;\n```\n```sql\nSELECT",
+            "Inspecting orders.\n```json\n" + Read(cte) + "\n```", "Done");
+        if (recovered.Sets.Count != 1 || recovered.Sets[0].Rows[0][0] != ";" ||
+            !events.Any(e => e.Phase == "resume")) throw new InvalidDataException("Partial SQL recovery failed.");
+        var multi = await Run(task, "```sql run\nSELECT 1;\n```\n```sql run\nSELECT 2;\n```",
+            "[" + Read("SELECT 3") + "," + Read(join) + "]", "Four grids");
+        if (multi.Sets.Count != 4 || multi.Sets[3].Rows[0][0] != "Ana Torres")
+            throw new InvalidDataException("Independent reads did not complete.");
+        var trailing = await Run(task, "Getting the result.\n" + Read("SELECT 42"), "Complete");
+        if (trailing.Sets.Count != 1 || trailing.Sets[0].Rows[0][0] != "42")
+            throw new InvalidDataException("Final tool request was ignored.");
+        var failed = await Run(task, Read(join), "```sql\nSELECT 2", "```sql\nSELECT 3", "```sql\nSELECT 4");
+        if (failed.Sets.Count != 1 || !failed.Answer!.Contains(join) || !events.Any(e => e.Phase == "incomplete"))
+            throw new InvalidDataException("Lost completed results after interruption.");
+        var askOnly = await Run(task with { Agent=false, Action="schema" }, "```sql run\nSELECT 1;\n```");
+        if (askOnly.Sets.Count > 0) throw new InvalidDataException("Executed a proposal in Ask mode.");
+        var proposal = await Run(task, "```sql\nSELECT 1;\n```","```sql\nSELECT 1;\n```");
+        if (proposal.Sets.Count > 0) throw new InvalidDataException("Executed an example.");
+        var capped = await Run(task, Enumerable.Range(1,MaxReads).Select(n => Read("SELECT " + n))
+            .Append("Finished.").ToArray());
+        if (capped.Sets.Count != MaxReads || !events.Any(e => e.Phase == "summary") ||
+            !capped.Answer!.Contains("Finished."))
             throw new InvalidDataException("Read limit exceeded.");
         var wide = await Run(task, Read("SELECT Id, CustomerId, Id, Id, Id, Id, Id FROM main.Orders"), "Done");
         var preview = events.Single(e => e.Grid != null).Grid!;

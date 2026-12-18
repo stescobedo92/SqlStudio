@@ -218,9 +218,21 @@ static class Subscriptions
             stream.Phase("starting");
             var response = await Run(path, Arguments(codex, r.Model), prompt, 180, token,
                 line => stream.ClientLine(codex, line));
+            if (response.Exit == 0) stream.CheckCompletion(r.Language == "es");
             string? answer = response.Exit == 0 ? stream.Answer : null;
             if (!string.IsNullOrWhiteSpace(answer) && answer.Length <= 128_000) return (Ready, answer);
             if (!await Check(path, codex, token)) return (SignedOut, null);
+        }
+        catch (IncompleteReplyException) { throw; }
+        catch (JsonException) when (!token.IsCancellationRequested)
+        {
+            throw new IncompleteReplyException(r.Language == "es"
+                ? "El cliente interrumpió la respuesta." : "The client stream was interrupted.");
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new IncompleteReplyException(r.Language == "es"
+                ? "El cliente de IA superó el tiempo de espera." : "The AI client timed out.");
         }
         catch (Exception) when (!token.IsCancellationRequested) { /* Never expose vendor stderr or account data. */ }
         throw new InvalidOperationException(r.Language == "es"
@@ -240,6 +252,11 @@ static class Subscriptions
         if (codex.Answer != "OK") return false;
         codex.ClientLine(true, """{"type":"turn.failed"}""");
         if (codex.Answer != null) return false;
+        var cutoff = new ChatStream(null);
+        cutoff.ClientLine(false, """{"type":"result","stop_reason":"max_tokens","result":"SELECT 1","is_error":false}""");
+        if (cutoff.Answer != null) return false;
+        try { cutoff.CheckCompletion(false); return false; }
+        catch (IncompleteReplyException) { }
         var claude = new ChatStream(events.Add);
         claude.ClientLine(false, """{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking"}}}""");
         claude.ClientLine(false, """{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"private"}}}""");

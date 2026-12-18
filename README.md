@@ -150,7 +150,9 @@ The archive excludes separate SQL attachments, result grids, approvals, account 
 
 SQL Studio looks up names in the connected database. The assistant can search for tables, views and columns, inspect key relationships and submit a single read-only query per step. SQL Server checks object and column references before execution. A rejected query returns a diagnostic so the assistant can adjust its SQL. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
 
-A task can use up to eight model calls and four read attempts in five minutes. Each call can count against your plan or API quota. **Stop** cancels a running request. The footer shows elapsed time and public events reported by the client, including **Thinking** when available. Internal reasoning stays private.
+Each task allows up to 12 model calls and eight read attempts in ten minutes. One call is reserved for the final answer when the task reaches its limit. Each call, including retries, can count against your plan or API quota. If a provider cuts off a response, SQL Studio discards the incomplete instruction and can request a shorter, complete step up to twice. Completed reads and their grids remain available, and Activity identifies the interrupted step.
+
+Read-only common table expressions (`WITH … SELECT`) can reference inspected tables and views. Ordinary SQL examples in a reply stay available for manual review. **Stop** cancels a running request. The footer shows elapsed time and public events reported by the client, including **Thinking** when available. Internal reasoning stays private.
 
 ![SQL Studio inspecting a foreign key and counting orders with matching customers](docs/assistant.png)
 

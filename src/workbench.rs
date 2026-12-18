@@ -233,7 +233,11 @@ impl Chat {
             return None;
         }
         let (sql, _) = self.code(e.id)?;
-        let word = sql.split_ascii_whitespace().next()?;
+        let word = sql
+            .trim_start()
+            .trim_start_matches(';')
+            .split_ascii_whitespace()
+            .next()?;
         (word.eq_ignore_ascii_case("select") || word.eq_ignore_ascii_case("with")).then_some(sql)
     }
     pub fn database_task(&self) -> bool {

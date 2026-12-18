@@ -5,11 +5,15 @@ using System.Text.Json;
 // reasoning, tool arguments, usage, identifiers or log messages cross the pipe.
 sealed record ChatActivity(string Phase, string? Text = null, Grid? Grid = null);
 
+// Only a fresh, complete response can be used as a tool call. A broken stream
+// never becomes a request by appending more text to its partial SQL.
+sealed class IncompleteReplyException(string message) : IOException(message);
+
 sealed class ChatStream(Action<ChatActivity>? publish)
 {
     readonly StringBuilder answer = new();
     string? phase;
-    bool failed, complete;
+    bool failed, complete, interrupted, stopped;
 
     public void Phase(string name)
     {
@@ -27,8 +31,31 @@ sealed class ChatStream(Action<ChatActivity>? publish)
         publish?.Invoke(new(phase, text));
     }
 
-    public string? Answer => !failed && complete && answer.Length is > 0 and <= 128_000
+    public string? Answer => !failed && !interrupted && complete && answer.Length is > 0 and <= 128_000
         ? answer.ToString() : null;
+
+    public void CheckCompletion(bool spanish)
+    {
+        if (!failed && (interrupted || !complete || string.IsNullOrWhiteSpace(Answer)))
+            throw new IncompleteReplyException(spanish
+                ? "El proveedor interrumpió la respuesta. Se descartó el SQL incompleto."
+                : "The provider cut the response short. Incomplete SQL was discarded.");
+    }
+
+    void FinishReason(string? reason)
+    {
+        switch (reason)
+        {
+            case "max_tokens": case "length": case "model_context_window_exceeded": case "pause_turn":
+                interrupted = true;
+                break;
+            case "stop": case "end_turn": case "stop_sequence":
+                stopped = true;
+                break;
+            case null: break;
+            default: failed = true; break;
+        }
+    }
 
     static string? Field(JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) &&
@@ -70,6 +97,7 @@ sealed class ChatStream(Action<ChatActivity>? publish)
         else if (type == "result")
         {
             failed |= root.TryGetProperty("is_error", out var error) && error.ValueKind == JsonValueKind.True;
+            FinishReason(Field(root, "stop_reason"));
             string? result = Field(root, "result");
             answer.Clear();
             if (!failed && result is { Length: <= 128_000 }) answer.Append(result);
@@ -91,6 +119,9 @@ sealed class ChatStream(Action<ChatActivity>? publish)
                 var delta = evt.GetProperty("delta");
                 if (Field(delta, "type") == "text_delta") Append(Field(delta, "text"));
                 break;
+            case "message_delta":
+                if (evt.TryGetProperty("delta", out var finish)) FinishReason(Field(finish, "stop_reason"));
+                break;
             case "error": failed = true; break;
         }
     }
@@ -106,10 +137,10 @@ sealed class ChatStream(Action<ChatActivity>? publish)
             ClaudeEvent(root);
             if (Field(root, "type") == "message_stop") complete = true;
         }
-        else if (root.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0 &&
-                 choices[0].TryGetProperty("delta", out var delta))
+        else if (root.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
         {
-            Append(Field(delta, "content"));
+            FinishReason(Field(choices[0], "finish_reason"));
+            if (choices[0].TryGetProperty("delta", out var delta)) Append(Field(delta, "content"));
         }
     }
 
@@ -128,6 +159,10 @@ sealed class ChatStream(Action<ChatActivity>? publish)
                 data.Clear();
             }
         }, token, () => complete || failed);
+        // Some compatible servers end the stream directly after the final
+        // event, with no blank line or separate [DONE] sentinel.
+        if (!complete && !failed && data.Length > 0) ServerEvent(claude, data.ToString());
+        if (!claude && stopped) complete = true;
     }
 
     // Bound the input before allocating lines, including a stream with no newline.

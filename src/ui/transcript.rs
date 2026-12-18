@@ -310,7 +310,10 @@ fn task_steps(rows: &mut Vec<Row>, turn: &crate::chat::Turn, s: &Studio, w: f32,
             rows.push(Row::Step(title, true));
             code_rows(rows, detail, true, cols);
         } else {
-            let style = if step.phase == "retry" || step.phase == "blocked" {
+            let style = if matches!(
+                step.phase.as_str(),
+                "retry" | "blocked" | "resume" | "incomplete"
+            ) {
                 Style::Emphasis
             } else {
                 Style::Body
@@ -689,8 +692,8 @@ impl Canvas<'_> {
                     "Agente · permitir consultas de solo lectura",
                 ),
                 t(
-                    "Inspect schema and run up to four verified SELECTs.",
-                    "Consulta el esquema y ejecuta hasta cuatro SELECT verificados.",
+                    "Inspect schema and run up to eight verified SELECTs.",
+                    "Consulta el esquema y ejecuta hasta ocho SELECT verificados.",
                 ),
             ),
         ] {
@@ -759,8 +762,8 @@ impl Canvas<'_> {
         self.text(
             r(left, y + 291., inner, 20.),
             t(
-                "Up to 8 model calls. Changes require separate approval.",
-                "Hasta 8 llamadas al modelo. Los cambios requieren otro permiso.",
+                "Up to 12 model calls in 10 min. Changes need separate approval.",
+                "Hasta 12 llamadas en 10 min. Los cambios requieren otro permiso.",
             ),
             DIM,
             13.,

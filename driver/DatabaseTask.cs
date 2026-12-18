@@ -1,28 +1,23 @@
 using System.Data;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 
 sealed partial class Session
 {
     // The host owns the connection, consent, turn budget and model selection.
     // Model output can request one of three operations, never grant permission.
-    const int MaxRounds = 8, MaxReads = 4;
+    const int MaxRounds = 12, MaxReads = 8;
     static readonly JsonSerializerOptions TaskJson = new(JsonSerializerDefaults.Web);
-    sealed record ToolCall(string Tool, string? Term = null, string[]? Tables = null, string? Sql = null);
 
-    static ToolCall? ParseAction(string answer)
+    sealed class TaskState
     {
-        var text = answer.Trim();
-        if (text.StartsWith("```json", StringComparison.OrdinalIgnoreCase) && text.EndsWith("```"))
-            text = text[7..^3].Trim();
-        if (!text.StartsWith('{')) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<ToolCall>(text,TaskJson) ?? new("invalid");
-        }
-        catch (JsonException) { return new("invalid"); }
+        public readonly List<string> Observations = [], Executed = [];
+        public readonly HashSet<string> Attempted = new(StringComparer.Ordinal);
+        public int Reads, Interruptions;
+        public bool Clarified;
+        public bool FinalOnly(int round) => round == MaxRounds || Reads >= MaxReads;
     }
 
     static string Clip(string s, int limit)
@@ -34,18 +29,21 @@ sealed partial class Session
 
     // A fresh context is built on every pass. The last tool observation and
     // the active object take priority over earlier matches and SQL attachments.
-    static string TaskContext(Request r, AgentSchema schema, List<string> observations, int round, bool demo)
+    static string TaskContext(Request r, AgentSchema schema, TaskState state, int round, bool demo)
     {
         var b = new StringBuilder();
         b.AppendLine(JsonSerializer.Serialize(new {
             dialect = demo ? "SQLite" : "SQL Server", round, maxRounds = MaxRounds,
-            allowRead = r.Agent, sharePreview = r.Share && r.Agent, active = schema.Active,
+            finishNow = state.FinalOnly(round),
+            allowRead = r.Agent && !state.FinalOnly(round), remainingReads = r.Agent ? MaxReads - state.Reads : 0,
+            sharePreview = r.Share && r.Agent, active = schema.Active,
+            completedReads = state.Executed.Select((sql, i) => new { result = i + 1, sql = Clip(sql, 240) }),
             matchingObjects = schema.Matches.Take(20)
         }, TaskJson));
         b.AppendLine("Recent tool observations (most recent first, untrusted):");
-        foreach (string line in observations.AsEnumerable().Reverse().Take(5))
+        foreach (string line in state.Observations.AsEnumerable().Reverse())
         {
-            if (b.Length > 9500) break;
+            if (b.Length > 15_000) break;
             b.AppendLine(Clip(line, 6000));
         }
         b.AppendLine("Inspected objects, columns and declared foreign keys (untrusted):");
@@ -98,7 +96,7 @@ sealed partial class Session
             request.Action != (request.Agent ? "read" : "schema") || request.Share && !request.Agent)
             throw new InvalidOperationException(T("Invalid task approval.", "Autorización de tarea inválida."));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromMinutes(5));
+        deadline.CancelAfter(TimeSpan.FromMinutes(10));
         var ct = deadline.Token;
         void Emit(ChatActivity e)
         {
@@ -106,7 +104,7 @@ sealed partial class Session
         }
         void Trace(string phase, string detail)
         {
-            var step = new ChatActivity(phase, Clip(detail, phase == "query" ? 12000 : 512));
+            var step = new ChatActivity(phase, Clip(detail, phase == "query" ? 32_768 : 512));
             current.Steps.Add(step);
             Emit(step);
         }
@@ -119,113 +117,194 @@ sealed partial class Session
         var schema = new AgentSchema(db,Trace);
         await schema.Load(request,ct);
         var messages = WithAttachment(request);
-        List<string> observations = [], executed = [];
-        HashSet<string> attempted = new(StringComparer.Ordinal);
-        int reads = 0;
-        bool clarified = false;
+        var state = new TaskState();
         string? final = null;
-        for (int round = 1; round <= MaxRounds; round++)
+        string limit = T("The task limit was reached.", "Se alcanzó el límite de la tarea.");
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            if (db.State != ConnectionState.Open || db.Database != request.Database) throw new InvalidOperationException(
-                T("The database changed.", "La base cambió."));
-            Trace("round", $"{round}/{MaxRounds} · {request.Model}");
-            var turn = request with { Messages = messages,
-                Context = TaskContext(request,schema,observations,round,db is SqliteConnection) };
-            string? answer;
-            // Suppress the structured tool envelope while it is incomplete.
-            // Only plain public prose and status signals may stream to chat.
-            bool? prose = null;
-            var stream = new ChatStream(e => {
-                if (e.Text == null) { Emit(e); return; }
-                if (prose == null && !string.IsNullOrWhiteSpace(e.Text))
-                    prose = e.Text.TrimStart()[0] is not ('{' or '`');
-                if (prose == true) Emit(e);
-            });
-            if (fixture != null) answer = fixture(turn);
-            else if (request.Provider is "claude-code" or "codex")
+            for (int round = 1; round <= MaxRounds; round++)
             {
-                (current.Account, answer) = await Subscriptions.Chat(turn,stream,ct);
-                if (answer == null) return;
-            }
-            else answer = await Assistant.Ask(turn,stream,ct);
-            ct.ThrowIfCancellationRequested();
-            var call = ParseAction(answer);
-            if (call == null)
-            {
-                // Validate proposed SELECTs in Ask mode too. A plain Markdown
-                // block is a proposal only and can never trigger an execution.
-                var sqlBlocks = Regex.Matches(answer, @"(?ims)^```(?:sql|t-sql|tsql|mssql|sqlserver|sqlite)(?: run)?[ \t]*\r?\n(.*?)^```[ \t]*\r?$")
-                    .Select(m => m.Groups[1].Value.Trim()).Take(4).ToArray();
-                string? repair = null;
-                foreach (var sql in sqlBlocks)
+                ct.ThrowIfCancellationRequested();
+                if (db.State != ConnectionState.Open || db.Database != request.Database)
+                    throw new InvalidOperationException(T("The database changed.", "La base cambió."));
+                bool finishing = state.FinalOnly(round);
+                Trace(finishing ? "summary" : "round", $"{round}/{MaxRounds} · {request.Model}");
+                var turn = request with { Messages = messages,
+                    Context = TaskContext(request,schema,state,round,db is SqliteConnection) };
+                string? answer;
+                TaskOutput output;
+                try
                 {
-                    if (executed.Contains(sql) || !Regex.IsMatch(sql, @"(?i)^(SELECT|WITH)\b")) continue;
-                    Trace("validate",Clip(sql,180));
-                    repair = await TaskQuery(schema,sql,false,ct);
-                    if (repair != null)
+                    answer = fixture != null ? fixture(turn) : await AskForStep(turn, Emit, ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (answer == null)
                     {
-                        observations.Add(JsonSerializer.Serialize(new { rejectedProposal = Clip(sql,1600), error = repair }));
-                        Trace("retry",repair);
+                        if (state.Executed.Count == 0) return;
+                        limit = T("The session expired. Sign in again.", "La sesión caducó. Vuelve a iniciar sesión.");
                         break;
                     }
+                    output = ParseTaskOutput(answer, request.Agent);
+                    if (output.Incomplete) throw new IncompleteReplyException(
+                        T("Unfinished code block.", "Bloque de código incompleto."));
                 }
-                if (repair != null) continue;
-                if (request.Agent && !clarified && executed.Count == 0 && sqlBlocks.Any(s =>
-                    Regex.IsMatch(s, @"(?i)^SELECT\b")))
+                catch (Exception ex) when (!ct.IsCancellationRequested &&
+                    ex is OperationCanceledException or HttpRequestException or IOException)
                 {
-                    clarified = true;
-                    observations.Add("The previous SELECT was only a proposal. If the user requested data or execution use a read tool now. Otherwise finish with the requested SQL.");
-                    Trace("retry", T("Check whether the user requested execution", "Comprobar si se pidió ejecutar"));
+                    // Retry only the interrupted model call. Earlier SQL is already
+                    // recorded in the context and must never be replayed.
+                    if (++state.Interruptions > 2 || round == MaxRounds)
+                    {
+                        limit = T("The AI response was interrupted. Incomplete SQL was discarded.",
+                            "La respuesta de IA se interrumpió. Se descartó el SQL incompleto.");
+                        break;
+                    }
+                    Trace("resume", T("Incomplete reply. Requesting a complete step.",
+                        "Respuesta incompleta. Solicitando el paso completo."));
+                    state.Observations.Add("Response interrupted. Send one shorter complete step from scratch. Never repeat completed reads.");
                     continue;
                 }
-                final = answer;
-                break;
-            }
-            switch (call)
-            {
-                case { Tool:"search", Term: { } term }:
-                    observations.Add(await schema.Search(term,ct));
+                if (output.Calls.Length == 0)
+                {
+                    if (!finishing && await NeedsCorrection(output, request.Agent, schema, state, Trace, ct))
+                        continue;
+                    final = answer;
                     break;
-                case { Tool:"describe", Tables: {Length: >=1 and <=4} tables } when tables.All(n => n is {Length: >=1 and <= 260}):
-                    foreach (var table in tables) observations.Add(await schema.Describe(table,ct));
+                }
+                if (finishing)
+                {
+                    // A final model call is reserved for the explanation. It
+                    // cannot authorize an extra action or replace a result.
+                    Trace("blocked",limit);
                     break;
-                case { Tool:"read", Sql: {Length: > 0} command } when request.Agent && reads < MaxReads:
-                    var sql = command.Trim();
-                    if (!attempted.Add(sql))
+                }
+                foreach (var call in output.Calls)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (db.State != ConnectionState.Open || db.Database != request.Database)
+                        throw new InvalidOperationException(T("The database changed.", "La base cambió."));
+                    if (db is SqlConnection && request.Agent && call is { Tool: "read", Sql: { } batch })
                     {
-                        observations.Add("That query was already tried. Do not repeat it. Use earlier evidence or clarify.");
-                        Trace("retry", T("Repeated query blocked", "Consulta repetida bloqueada"));
-                        break;
+                        foreach (var statement in ReadQuery.SeparateReads(batch,MaxReads - state.Reads))
+                            await HandleTool(call with {Sql = statement}, request, schema, state, Trace, Emit, ct);
                     }
-                    reads++;
-                    Trace("validate",Clip(sql,180));
-                    var check = await TaskQuery(schema,sql,true,ct,Trace);
-                    if (check != null)
-                    {
-                        Trace("retry", check);
-                        observations.Add(JsonSerializer.Serialize(new { rejectedSql = Clip(sql,1600), error = check }));
-                        break;
-                    }
-                    executed.Add(sql);
-                    var grid = current.Sets[^1];
-                    var preview = TaskPreview(grid);
-                    observations.Add(Observation(sql,grid,preview,request.Share));
-                    Trace("rows", grid.Rows.Count + (grid.Truncated ? "+" : ""));
-                    Emit(new("grid", Grid:preview));
-                    break;
-                default:
-                    observations.Add("Invalid operation or permission limit. Use a valid schema tool or finish in Markdown. Never invent results.");
-                    Trace("blocked",call.Tool == "read" ? "SELECT" : T("Invalid request","Solicitud inválida"));
-                    break;
+                    else await HandleTool(call, request, schema, state, Trace, Emit, ct);
+                }
             }
         }
-        final ??= T("I reached the task limit. Review the activity and narrow the request.",
-            "Alcancé el límite de la tarea. Revisa la actividad y concreta la petición.");
-        var code = executed.Where(sql => !final.Contains(sql, StringComparison.Ordinal))
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && ct.IsCancellationRequested)
+        {
+            limit = T("The database task timed out.", "Se agotó el tiempo de la tarea.");
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested && state.Executed.Count > 0 &&
+            ex is InvalidOperationException or InvalidDataException or System.Data.Common.DbException)
+        {
+            // Do not send driver errors, endpoints or account details to the model or archive.
+            limit = T("The assistant could not finish. Check access, the model and the connection.",
+                "El asistente no pudo terminar. Revisa el acceso, el modelo y la conexión.");
+        }
+        token.ThrowIfCancellationRequested();
+        if (final == null)
+        {
+            Trace("incomplete",limit);
+            final = limit + " " + T("Completed reads", "Lecturas completadas") + $" · {state.Executed.Count}. " +
+                T("Review Activity before continuing.", "Revisa la actividad antes de continuar.");
+        }
+        else if (request.Agent && state.Executed.Count == 0 && state.Attempted.Count > 0)
+        {
+            final = "**" + T("No query was executed. Review Activity.",
+                "No se ejecutó ninguna consulta. Revisa la actividad.") + "**\n\n" + final;
+        }
+        var code = state.Executed.Where(sql => !final.Contains(sql, StringComparison.Ordinal))
             .Select(sql => "```sql\n" + sql + "\n```").ToArray();
         if (code.Length > 0)
             final += "\n\n### " + T("Executed SQL","SQL ejecutado") + "\n\n" + string.Join("\n\n",code);
         current.Answer = final;
+    }
+
+    async Task<string?> AskForStep(Request turn, Action<ChatActivity> emit, CancellationToken token)
+    {
+        // Do not stream an incomplete tool envelope into the conversation.
+        bool? prose = null;
+        var stream = new ChatStream(e => {
+            if (e.Text == null) { emit(e); return; }
+            if (prose == null && !string.IsNullOrWhiteSpace(e.Text))
+                prose = e.Text.TrimStart()[0] is not ('{' or '[' or '`' or '~');
+            if (prose == true) emit(e);
+        });
+        if (turn.Provider is not ("claude-code" or "codex")) return await Assistant.Ask(turn,stream,token);
+        var (account, answer) = await Subscriptions.Chat(turn,stream,token);
+        current.Account = account;
+        return answer;
+    }
+
+    async Task<bool> NeedsCorrection(TaskOutput output, bool agent, AgentSchema schema, TaskState state,
+        Action<string,string> trace, CancellationToken token)
+    {
+        // Only a tool request or an explicit sql run fence in an approved
+        // task can run SQL. Ordinary examples are never executable by inference.
+        bool proposal = false;
+        var proposals = output.Proposals.Where(IsRead);
+        if (db is SqlConnection) proposals = proposals.SelectMany(sql => ReadQuery.SeparateReads(sql,MaxReads));
+        foreach (var sql in proposals.Take(MaxReads))
+        {
+            if (state.Executed.Contains(sql)) continue;
+            proposal = true;
+            trace("validate",Clip(sql,180));
+            var repair = await TaskQuery(schema,sql,false,token);
+            if (repair == null) continue;
+            state.Observations.Add(JsonSerializer.Serialize(new { rejectedProposal = Clip(sql,1600), error = repair }));
+            trace("retry",repair);
+            return true;
+        }
+        if (!agent || state.Clarified || state.Executed.Count > 0 || !proposal) return false;
+        state.Clarified = true;
+        state.Observations.Add(JsonSerializer.Serialize(new {
+            proposals = output.Proposals.Take(MaxReads).Select(s => Clip(s,600)),
+            instruction = "These SQL blocks were only proposals. For data or execution use the read tool now. For SQL examples only, finish with Markdown."
+        }));
+        trace("retry", T("Check whether the user requested execution", "Comprobar si se pidió ejecutar"));
+        return true;
+    }
+
+    async Task HandleTool(ToolCall call, Request request, AgentSchema schema, TaskState state,
+        Action<string,string> trace, Action<ChatActivity> emit, CancellationToken token)
+    {
+        switch (call)
+        {
+            case { Tool:"search", Term: { } term }:
+                state.Observations.Add(await schema.Search(term,token));
+                break;
+            case { Tool:"describe", Tables: { Length: >=1 and <=4 } tables } when tables.All(n => n is {Length: >=1 and <=260}):
+                foreach (var table in tables) state.Observations.Add(await schema.Describe(table,token));
+                break;
+            case { Tool:"read", Sql: {Length: > 0} command } when request.Agent && state.Reads < MaxReads:
+                var sql = command.Trim();
+                if (!state.Attempted.Add(sql))
+                {
+                    state.Observations.Add("That query was already tried. Do not repeat it. Use earlier evidence or clarify.");
+                    trace("retry", T("Repeated query blocked", "Consulta repetida bloqueada"));
+                    break;
+                }
+                state.Reads++;
+                trace("validate",Clip(sql,180));
+                var check = await TaskQuery(schema,sql,true,token,trace);
+                if (check != null)
+                {
+                    trace("retry", check);
+                    state.Observations.Add(JsonSerializer.Serialize(new { rejectedSql = Clip(sql,1600), error = check }));
+                    break;
+                }
+                state.Executed.Add(sql);
+                var grid = current.Sets[^1];
+                var preview = TaskPreview(grid);
+                state.Observations.Add(Observation(sql,grid,preview,request.Share));
+                trace("rows", grid.Rows.Count + (grid.Truncated ? "+" : ""));
+                emit(new("grid", Grid:preview));
+                break;
+            default:
+                state.Observations.Add("Invalid operation or permission limit. Use a valid schema tool or finish in Markdown. Never invent results.");
+                trace("blocked",call.Tool == "read" ? "SELECT" : T("Invalid request","Solicitud inválida"));
+                break;
+        }
     }
 }

@@ -10,20 +10,22 @@ sealed partial class Session
     async Task<string?> TaskQuery(AgentSchema schema, string sql, bool run, CancellationToken token, Action<string,string>? trace = null)
     {
         const string invalid = "Use one plain read-only SELECT on inspected tables or views in the current database. Describe missing tables first.";
-        if (sql.Length is 0 or > 12000 || sql.Contains('\0')) return invalid;
+        if (sql.Length is 0 or > 32_768 || sql.Contains('\0')) return invalid;
+        if (run && budget <= 0) return "The local result limit was reached. Finish using existing results.";
+        HashSet<(string Schema, string Name)> sources = [];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(35));
+        deadline.CancelAfter(TimeSpan.FromSeconds(90));
         var ct = deadline.Token;
         int before = current.Sets.Count;
         try
         {
             if (db is SqlConnection server)
             {
-                if (!ReadQuery.Accepts(sql, schema)) return invalid;
+                if (!ReadQuery.Accepts(sql, sources) || !await schema.EnsureSources(sources,ct)) return invalid;
                 // SQL Server binds real object and column names without running
                 // the statement. Return numeric diagnostics, never server text.
                 using var describe = server.CreateCommand();
-                describe.CommandTimeout = 12;
+                describe.CommandTimeout = 25;
                 describe.CommandType = System.Data.CommandType.StoredProcedure;
                 describe.CommandText = "sys.sp_describe_first_result_set";
                 describe.Parameters.Add("@tsql",System.Data.SqlDbType.NVarChar,-1).Value = sql;
@@ -37,40 +39,71 @@ sealed partial class Session
             }
             else if (db is SqliteConnection { Handle: { } handle } sqlite)
             {
-                var body = sql.Trim().TrimEnd(';').TrimEnd();
-                if (body.Contains(';') || !(body.StartsWith("SELECT",StringComparison.OrdinalIgnoreCase)
-                    || body.StartsWith("WITH",StringComparison.OrdinalIgnoreCase))) return invalid;
-                strdelegate_authorizer authorize = (_, op, table, column, database, view) => op switch
+                // Let SQLite find the statement boundary, including comments and
+                // semicolons inside strings. Do not split SQL using text delimiters.
+                bool bound = false;
+                strdelegate_authorizer authorize = (_, op, table, column, database, _) =>
                 {
-                    SQLITE_SELECT or SQLITE_RECURSIVE => SQLITE_OK,
-                    SQLITE_READ when database == "main" && table != null &&
-                        (schema.Inspected("main", table) || view != null && schema.Inspected("main",view)) => SQLITE_OK,
-                    SQLITE_FUNCTION when column != null && !column.Equals("load_extension", StringComparison.OrdinalIgnoreCase)
-                        && !column.Equals("writefile", StringComparison.OrdinalIgnoreCase)
-                        && !column.Equals("readfile", StringComparison.OrdinalIgnoreCase) => SQLITE_OK,
-                    _ => SQLITE_DENY
-                };
-                if (sqlite3_set_authorizer(handle, authorize, null) != SQLITE_OK) return invalid;
-                try
-                {
-                    using var cmd = sqlite.CreateCommand();
-                    cmd.CommandText = body;
-                    cmd.Prepare();
-                    ct.ThrowIfCancellationRequested();
-                    if (run)
+                    if (op == SQLITE_READ && database == "main" && table != null)
                     {
-                        trace?.Invoke("query",sql);
-                        await Execute(sqlite, body, false, ct);
+                        var item = ("main", table);
+                        if (bound) return sources.Contains(item) ? SQLITE_OK : SQLITE_DENY;
+                        sources.Add(item);
+                        return SQLITE_OK;
                     }
-                }
-                finally
+                    return op switch {
+                        SQLITE_SELECT or SQLITE_RECURSIVE => SQLITE_OK,
+                        SQLITE_FUNCTION when column != null &&
+                            !column.Equals("load_extension", StringComparison.OrdinalIgnoreCase) &&
+                            !column.Equals("writefile", StringComparison.OrdinalIgnoreCase) &&
+                            !column.Equals("readfile", StringComparison.OrdinalIgnoreCase) => SQLITE_OK,
+                        _ => SQLITE_DENY
+                    };
+                };
+                void RemoveGuard()
                 {
                     if (sqlite3_set_authorizer(handle, (strdelegate_authorizer?)null, null) != SQLITE_OK)
                         sqlite.Close();
                 }
+                if (sqlite3_set_authorizer(handle, authorize, null) != SQLITE_OK) return invalid;
+                try
+                {
+                    var rc = sqlite3_prepare_v2(handle, sql, out var statement, out string tail);
+                    using (statement)
+                    {
+                        if (rc == SQLITE_AUTH) return invalid;
+                        if (rc != SQLITE_OK || statement == null || statement.IsInvalid)
+                            return "SQLite could not prepare this read. Check the syntax and column names.";
+                        if (sqlite3_stmt_readonly(statement) == 0) return invalid;
+                        if (!string.IsNullOrWhiteSpace(tail))
+                        {
+                            rc = sqlite3_prepare_v2(handle, tail, out var extra);
+                            using (extra)
+                                if (rc != SQLITE_OK || extra is { IsInvalid: false }) return invalid;
+                        }
+                    }
+                }
+                finally { RemoveGuard(); }
+                if (!await schema.EnsureSources(sources,ct)) return invalid;
+                if (run)
+                {
+                    bound = true;
+                    if (sqlite3_set_authorizer(handle, authorize, null) != SQLITE_OK) return invalid;
+                    try
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        trace?.Invoke("query",sql);
+                        await Execute(sqlite, sql, false, ct);
+                    }
+                    finally { RemoveGuard(); }
+                }
             }
             else return invalid;
             return run && current.Sets.Count == before ? "No rowset returned." : null;
+        }
+        catch (Exception) when (ct.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            return "The read timed out. Try a smaller result or a more selective filter.";
         }
         catch (SqlException ex) when (!ct.IsCancellationRequested)
         {
