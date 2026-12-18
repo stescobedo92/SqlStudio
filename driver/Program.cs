@@ -66,6 +66,7 @@ sealed class Session : IDisposable
     DbConnection? db;
     Reply current = new();
     int budget;
+    bool cellTruncated;
     const int CellLimit = 8192;
     // La sesión procesa un solo lector a la vez. Reutilizar los búferes entre filas.
     readonly char[] textBuffer = new char[CellLimit + 1];
@@ -238,6 +239,7 @@ sealed class Session : IDisposable
             var names = Enumerable.Range(0, columns).Select(i =>
                 string.IsNullOrEmpty(reader.GetName(i)) ? $"Columna {i + 1}" : reader.GetName(i)).ToArray();
             var rows = new List<string?[]>();
+            cellTruncated = false;
             bool truncated = columns < reader.FieldCount;
             while (await reader.ReadAsync(token))
             {
@@ -250,7 +252,8 @@ sealed class Session : IDisposable
                 }
                 rows.Add(row);
             }
-            current.Sets.Add(new(names, rows, truncated));
+            if (cellTruncated) Message("Se acortaron valores largos en el resultado " + (current.Sets.Count + 1) + ".");
+            current.Sets.Add(new(names, rows, truncated || cellTruncated));
         } while (await reader.NextResultAsync(token));
         current.Affected += Math.Max(0, reader.RecordsAffected);
     }
@@ -266,26 +269,40 @@ sealed class Session : IDisposable
                 using var text = sql.GetTextReader(i);
                 var buffer = textBuffer;
                 int count = await text.ReadBlockAsync(buffer, token);
-                return count > limit ? new string(buffer, 0, limit) + "…" : new string(buffer, 0, count);
+                return count > limit ? Shorten(buffer) : new string(buffer, 0, count);
             }
             if (sql.GetFieldType(i) == typeof(byte[]))
             {
                 using var stream = sql.GetStream(i);
                 var bytes = binaryBuffer;
                 int count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, token);
-                return "0x" + Convert.ToHexString(bytes, 0, Math.Min(count, limit / 2)) + (count > limit / 2 ? "…" : "");
+                return Binary(bytes.AsSpan(0, count));
             }
             if (sql.GetDataTypeName(i) is "decimal" or "numeric") return sql.GetSqlDecimal(i).ToString();
         }
-        string value = reader.GetValue(i) switch
+        var raw = reader.GetValue(i);
+        if (raw is byte[] data) return Binary(data);
+        string value = raw switch
         {
             DateTime date => date.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
             DateTimeOffset offset => offset.ToString("O", CultureInfo.InvariantCulture),
-            byte[] bytes => "0x" + Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, limit / 2)))
-                + (bytes.Length > limit / 2 ? "…" : ""),
             var item => Convert.ToString(item, CultureInfo.InvariantCulture) ?? ""
         };
-        return value.Length > limit ? value[..limit] + "…" : value;
+        return value.Length > limit ? Shorten(value) : value;
+    }
+
+    string Shorten(ReadOnlySpan<char> value)
+    {
+        cellTruncated = true;
+        int end = char.IsHighSurrogate(value[CellLimit - 1]) ? CellLimit - 1 : CellLimit;
+        return string.Concat(value[..end], "…");
+    }
+
+    string Binary(ReadOnlySpan<byte> value)
+    {
+        if (value.Length <= CellLimit / 2) return "0x" + Convert.ToHexString(value);
+        cellTruncated = true;
+        return "0x" + Convert.ToHexString(value[..(CellLimit / 2)]) + "…";
     }
 
     public void Dispose() => db?.Dispose();

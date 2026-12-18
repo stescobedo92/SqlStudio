@@ -247,6 +247,11 @@ mod tests {
         let reply = query("SELECT a.Id FROM Clientes a, Pedidos b, Productos c")?;
         assert!(reply.sets[0].truncated);
         assert_eq!(reply.sets[0].rows.len(), 1000);
+        let reply = query("SELECT printf('%08191d', 1) || '😀' AS texto;")?;
+        assert!(reply.sets[0].truncated);
+        let text = reply.sets[0].rows[0][0].as_ref().unwrap();
+        assert!(text.ends_with("1…"));
+        assert!(!text.contains('�'));
         Ok(())
     }
 
