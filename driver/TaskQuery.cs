@@ -21,7 +21,10 @@ sealed partial class Session
         {
             if (db is SqlConnection server)
             {
-                if (!ReadQuery.Accepts(sql, sources) || !await schema.EnsureSources(sources,ct)) return invalid;
+                if (!ReadQuery.Accepts(sql, sources, out var function))
+                    return function == null ? invalid : function + " is not available in agent reads. " +
+                        "Use aggregate, string, date, math, conversion or JSON functions on inspected columns.";
+                if (!await schema.EnsureSources(sources,ct)) return invalid;
                 // SQL Server binds real object and column names without running
                 // the statement. Return numeric diagnostics, never server text.
                 using var describe = server.CreateCommand();

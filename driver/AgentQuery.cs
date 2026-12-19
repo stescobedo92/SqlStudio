@@ -68,15 +68,43 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
 {
     readonly HashSet<string> ctes = new(StringComparer.Ordinal);
     bool allowed = true;
+    string? refused;
 
-    public static bool Accepts(string sql, HashSet<(string Schema, string Name)>? sources = null)
+    // Ordinary value functions for an agent read. Everything else is refused,
+    // which keeps metadata, security and session functions out by default.
+    static readonly HashSet<string> Functions = new(StringComparer.OrdinalIgnoreCase)
     {
+        "COUNT", "COUNT_BIG", "SUM", "AVG", "MIN", "MAX", "STDEV", "STDEVP", "VAR", "VARP", "STRING_AGG",
+        "APPROX_COUNT_DISTINCT", "CHECKSUM_AGG", "GROUPING", "GROUPING_ID",
+        "ROW_NUMBER", "RANK", "DENSE_RANK", "NTILE", "LAG", "LEAD", "FIRST_VALUE", "LAST_VALUE",
+        "CUME_DIST", "PERCENT_RANK", "PERCENTILE_CONT", "PERCENTILE_DISC",
+        "LEN", "DATALENGTH", "SUBSTRING", "CHARINDEX", "PATINDEX", "REPLACE", "REPLICATE", "REVERSE", "STUFF",
+        "LTRIM", "RTRIM", "TRIM", "UPPER", "LOWER", "CONCAT", "CONCAT_WS", "FORMAT", "STR", "SPACE", "QUOTENAME",
+        "ASCII", "UNICODE", "CHAR", "NCHAR", "TRANSLATE", "STRING_ESCAPE", "SOUNDEX", "DIFFERENCE", "LEFT", "RIGHT",
+        "GETDATE", "GETUTCDATE", "SYSDATETIME", "SYSUTCDATETIME", "SYSDATETIMEOFFSET", "DATEADD", "DATEDIFF",
+        "DATEDIFF_BIG", "DATEPART", "DATENAME", "DATEFROMPARTS", "DATETIMEFROMPARTS", "DATETIME2FROMPARTS",
+        "SMALLDATETIMEFROMPARTS", "TIMEFROMPARTS", "DATETIMEOFFSETFROMPARTS", "EOMONTH", "YEAR", "MONTH", "DAY",
+        "ISDATE", "SWITCHOFFSET", "TODATETIMEOFFSET", "DATETRUNC", "DATE_BUCKET",
+        "ABS", "CEILING", "FLOOR", "ROUND", "POWER", "SQRT", "SQUARE", "SIGN", "EXP", "LOG", "LOG10", "PI", "RAND",
+        "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "ATN2", "COT", "DEGREES", "RADIANS",
+        "ISNULL", "NULLIF", "COALESCE", "IIF", "CHOOSE", "ISNUMERIC", "GREATEST", "LEAST",
+        "JSON_VALUE", "JSON_QUERY", "ISJSON", "JSON_PATH_EXISTS", "JSON_OBJECT", "JSON_ARRAY",
+        "NEWID", "CHECKSUM", "BINARY_CHECKSUM", "HASHBYTES"
+    };
+
+    public static bool Accepts(string sql, HashSet<(string Schema, string Name)>? sources = null) =>
+        Accepts(sql, sources, out _);
+
+    // function names the first refused built-in, so the model can replace it.
+    public static bool Accepts(string sql, HashSet<(string Schema, string Name)>? sources, out string? function)
+    {
+        function = null;
         if (sql.Length is 0 or > 65_536 || sql.Contains('\0')) return false;
         var parser = new TSql170Parser(initialQuotedIdentifiers: true);
         var tree = parser.Parse(new StringReader(sql), out var errors);
         if (errors.Count > 0 || tree is not TSqlScript { Batches: [{ Statements: [SelectStatement { Into: null } select] }] })
             return false;
-        return CheckSelect(select, sources);
+        return CheckSelect(select, sources, out function);
     }
 
     // A model sometimes puts independent reads in one request. Only split a
@@ -97,7 +125,10 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
         return reads.ToArray();
     }
 
-    static bool CheckSelect(SelectStatement select, HashSet<(string Schema, string Name)>? sources)
+    static bool CheckSelect(SelectStatement select, HashSet<(string Schema, string Name)>? sources) =>
+        CheckSelect(select, sources, out _);
+
+    static bool CheckSelect(SelectStatement select, HashSet<(string Schema, string Name)>? sources, out string? function)
     {
         var visitor = new ReadQuery(sources);
         // Visit each CTE with only itself and the earlier names in scope,
@@ -109,6 +140,7 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
                 cte.Accept(visitor);
             }
         select.Accept(visitor);
+        function = visitor.refused;
         return visitor.allowed;
     }
 
@@ -127,6 +159,17 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
             if (node is TableReference and not (NamedTableReference or QualifiedJoin or UnqualifiedJoin
                 or JoinParenthesisTableReference or QueryDerivedTable or InlineDerivedTable)
                 or TableHint or OptimizerHint or VariableReference or GlobalVariableExpression)
+                allowed = false;
+            if (node is FunctionCall { CallTarget: null } call && !Functions.Contains(call.FunctionName.Value))
+            {
+                allowed = false;
+                // Report a plain identifier only, never free text from the SQL.
+                var called = call.FunctionName.Value;
+                if (refused == null && called.Length <= 64 && called.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+                    refused = called.ToUpperInvariant();
+            }
+            if (node is ParameterlessCall { ParameterlessCallType: not ParameterlessCallType.CurrentTimestamp }
+                or OdbcFunctionCall or PartitionFunctionCall or IdentityFunctionCall)
                 allowed = false;
         }
         if (node is DataModificationTableReference or SelectSetVariable or NextValueForExpression
@@ -164,5 +207,18 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
             !Accepts("WITH a AS (SELECT 1 AS n), b AS (SELECT n FROM a) SELECT n FROM b",[]) ||
             !Accepts("WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n",[]))
             throw new InvalidDataException("CTE scope check failed.");
+        // Metadata and security functions return definitions, principals and
+        // secrets without naming a table, so the source list never sees them.
+        if (Accepts("SELECT OBJECT_DEFINITION(OBJECT_ID(N'dbo.p')) AS d",[]) ||
+            Accepts("SELECT LOGINPROPERTY(N'sa', N'PasswordHash') AS h",[]) ||
+            Accepts("SELECT Name, DB_NAME(1) AS n FROM dbo.t",[]) ||
+            Accepts("SELECT CURRENT_USER AS u",[]) || Accepts("SELECT {fn USER()} AS u",[]) ||
+            Accepts("SELECT Name, DB_NAME(1) AS n FROM dbo.t",[],out var refused) || refused != "DB_NAME" ||
+            Accepts("SELECT [x y](1) AS n",[],out refused) || refused != null ||
+            !Accepts("SELECT City, COUNT_BIG(*) AS n, MAX(LEN(Name)) AS w, CAST(SUM(Total) AS decimal(18,2)) AS t, " +
+                "COALESCE(LEFT(City, 3), N'-') AS c, ROW_NUMBER() OVER (ORDER BY City) AS r, " +
+                "DATEADD(day, 1, CURRENT_TIMESTAMP) AS d FROM dbo.t GROUP BY City",[]) ||
+            !Accepts("SELECT DB_NAME() AS n;"))
+            throw new InvalidDataException("Function scope check failed.");
     }
 }

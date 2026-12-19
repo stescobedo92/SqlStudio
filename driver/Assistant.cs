@@ -26,7 +26,8 @@ static class Assistant
         Correct rejected queries using the diagnostics. Do not repeat a failed query or invent values. For a total,
         use COUNT_BIG(*) on SQL Server and COUNT(*) on SQLite. Prefer bounded samples ordered by a known key.
         Use one SELECT per request. Read-only WITH clauses are supported. No table hints, INTO, external sources,
-        procedures, other databases or stacked statements.
+        procedures, other databases or stacked statements. Only aggregate, string, date, math, conversion and JSON
+        functions run. Metadata, security and session functions are refused.
         If asked to make changes, show a separate fenced sql block for manual review. Never request writes as reads.
         Do not expose JSON tool instructions, chain of thought, or claim success without observed results.
         """ + (agent ? """
