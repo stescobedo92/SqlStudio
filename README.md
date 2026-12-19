@@ -8,7 +8,7 @@ SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Da
 
 ## Run SQL Studio
 
-Download the package for your computer from [GitHub Releases](https://github.com/stescobedo92/SqlStudio/releases/latest). Compare its SHA-256 digest with the matching filename in `SHA256SUMS` on the same release.
+Download the package for your computer from [GitHub Releases](https://github.com/stescobedo92/SqlStudio/releases/latest). Compare its SHA-256 digest with the matching filename in `SHA256SUMS` on the same release. Releases after v0.6.1 also carry a build provenance attestation. With the [GitHub CLI](https://cli.github.com/), `gh attestation verify <file> --repo stescobedo92/SqlStudio` confirms that this repository's workflow built the file.
 
 | System | Package suffix | How to start |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ The editor accepts files up to 4 MiB. Editor commands have a 60-second timeout. 
 
 ## Build from source
 
-Install stable Rust, Cargo, Git, a native compiler and the .NET 10 SDK or newer. On Windows install Visual Studio C++ Build Tools, the Windows SDK and libclang. On macOS install Xcode with Metal tools and set `MACOSX_DEPLOYMENT_TARGET=14.0`. The [workflow](.github/workflows/release.yml) lists the Ubuntu development packages.
+Install [rustup](https://rustup.rs/), Git, a native compiler and the .NET 10 SDK or newer. rustup installs the compiler version pinned in [rust-toolchain.toml](rust-toolchain.toml). On Windows install Visual Studio C++ Build Tools, the Windows SDK and libclang. On macOS install Xcode with Metal tools and set `MACOSX_DEPLOYMENT_TARGET=14.0`. The [workflow](.github/workflows/release.yml) lists the Ubuntu development packages.
 
 ```sh
 cargo run --locked
@@ -213,7 +213,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 ```
 
-[build.rs](build.rs) publishes the [.NET driver](driver/Program.cs) beside the Rust binary. Close running Windows sessions before rebuilding changed driver files. [Cargo.lock](Cargo.lock) and [packages.lock.json](driver/packages.lock.json) pin dependencies.
+[build.rs](build.rs) publishes the [.NET driver](driver/Program.cs) beside the Rust binary. Close running Windows sessions before rebuilding changed driver files. [Cargo.lock](Cargo.lock) and [packages.lock.json](driver/packages.lock.json) pin dependencies. The driver restores packages from nuget.org only, as set in [nuget.config](driver/nuget.config).
 
 ### Code map
 
@@ -236,6 +236,8 @@ Use `cargo run --locked --features visual-test -- --check-ui` to exercise the wi
 ### Releases
 
 [GitHub Actions](.github/workflows/release.yml) builds and tests all four native packages on pull requests and pushes to `master`. On each Mac runner the workflow mounts the DMG, copies the app, ejects the image, verifies the signatures and runs a sample query using the bundled driver. A push of a tag matching the exact [SemVer](https://semver.org/) package version in Cargo.toml, prefixed with `v`, publishes the packages and SHA-256 checksums after all builds pass. Pre-release identifiers produce GitHub prereleases. Notes come from `docs/releases/<tag>.md` when available.
+
+A tag build starts without a build cache. Publishing also requires the [dependency advisory check](deny.toml) to pass, and it attests the provenance of each package. [Dependabot](.github/dependabot.yml) proposes updates for crates, NuGet packages, workflow actions and the pinned Rust toolchain.
 
 ### Application icon
 

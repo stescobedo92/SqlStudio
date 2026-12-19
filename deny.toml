@@ -1,0 +1,9 @@
+# Checked in CI with `cargo deny check advisories`.
+# A known vulnerability always fails. Unmaintained and unsound advisories fail
+# for direct dependencies only. The others arrive through WarpUI.
+[advisories]
+unmaintained = "workspace"
+unsound = "workspace"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained and has no reported vulnerability. It formats the chat history time." },
+]

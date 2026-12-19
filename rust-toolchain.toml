@@ -1,0 +1,6 @@
+# One compiler for local builds, CI and released packages. Dependabot proposes
+# each new version, so an upgrade is a reviewed change.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
