@@ -752,8 +752,8 @@ impl Canvas<'_> {
         self.text(
             r(left, y + 269., inner, 20.),
             t(
-                "The model receives relevant schema, diagnostics and row counts.",
-                "El modelo recibe el esquema pertinente, diagnósticos y conteos.",
+                "Without sharing, the model sees schema, diagnostics and rough counts.",
+                "Sin compartir, el modelo ve esquema, diagnósticos y conteos aproximados.",
             ),
             DIM,
             13.,

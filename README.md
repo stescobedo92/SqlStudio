@@ -158,9 +158,9 @@ Read-only common table expressions (`WITH … SELECT`) can reference inspected t
 
 ### Control access to your data
 
-The selected provider receives the prompt, recent conversation, SQL dialect and any attachment. Database tasks also share relevant schema information, generated SQL, diagnostic codes and result metadata such as column names and row counts. A table preview identifies its active object, even when you leave the SQL attachment off.
+The selected provider receives the prompt, recent conversation, SQL dialect and any attachment. Database tasks also share relevant schema information, generated SQL, validation codes and result column names. A table preview identifies its active object, even when you leave the SQL attachment off.
 
-Result values stay local by default. To let the model analyze values, select the sharing option when approving the task. It includes up to five rows and six columns from each result with long values shortened. A count query returns one row. The actual count appears in SQL Studio even when the model cannot see that value.
+Result values stay local by default. Without sharing, the model learns only whether each result is empty, has one row, has several rows or reached the display limit. A query that fails while reading rows reports a generic error. A model that set out to do so could still infer a little about your data from those signals, so choose **Ask** or a restricted database account when that matters. To let the model analyze values, select the sharing option when approving the task. It includes the exact row count and up to five rows and six columns from each result with long values shortened. A count query returns one row. The actual count appears in SQL Studio even when the model cannot see that value.
 
 **Run** on a completed SQL block opens a separate review for that block. Check the target and SQL before choosing **Allow once**. Agent mode requires **Allow changes for this block only** to run a statement outside the supported read-only subset. Task approval never permits writes. Use **Send preview** after a manual run to share a limited result for a follow-up. Switching providers starts a fresh conversation. Use a database account with the minimum permissions needed for your work.
 

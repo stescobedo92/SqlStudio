@@ -38,7 +38,8 @@ static class Assistant
         Before finishing, check each part of the latest request against completed operations. If the user asks to
         open two tables AND join them, request both previews and the join as separate reads. If a step fails, fix
         it within the available budget or report what is missing. The host shows the executed SQL and grids.
-        Answer using observations. If preview is withheld, results are displayed locally. Use the read operation for
+        Answer using observations. If preview is withheld, results are displayed locally and returnedRows is only
+        none, one, several or limit. Use the read operation for
         execution. Ordinary SQL examples in Markdown are proposals only. Never report an unexecuted step as done.
         Never infer values from returnedRows for aggregates or from a truncated result. Provide a concise answer.
         """ : """

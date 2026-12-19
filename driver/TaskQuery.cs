@@ -5,14 +5,20 @@ using static SQLitePCL.raw;
 
 sealed partial class Session
 {
+    const string ReadFailed = "The read failed while running. Check data types and conversions, then send a different query.";
+
     // Validation is always local. A rejected command never falls back to the
     // regular script path. Only the manual approval dialog can authorize writes.
-    async Task<string?> TaskQuery(AgentSchema schema, string sql, bool run, CancellationToken token, Action<string,string>? trace = null)
+    async Task<string?> TaskQuery(AgentSchema schema, string sql, bool run, CancellationToken token,
+        Action<string,string>? trace = null, bool share = false)
     {
         const string invalid = "Use one plain read-only SELECT on inspected tables or views in the current database. Describe missing tables first.";
         if (sql.Length is 0 or > 32_768 || sql.Contains('\0')) return invalid;
         if (run && budget <= 0) return "The local result limit was reached. Finish using existing results.";
         HashSet<(string Schema, string Name)> sources = [];
+        // Validation never reads rows, so its codes say nothing about values.
+        // A failure while reading can depend on them, as in 1/(CASE WHEN ...).
+        bool reading = false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(90));
         var ct = deadline.Token;
@@ -37,6 +43,7 @@ sealed partial class Session
                 if (run)
                 {
                     trace?.Invoke("query",sql);
+                    reading = true;
                     await Execute(server, sql, true, ct);
                 }
             }
@@ -96,6 +103,7 @@ sealed partial class Session
                     {
                         ct.ThrowIfCancellationRequested();
                         trace?.Invoke("query",sql);
+                        reading = true;
                         await Execute(sqlite, sql, false, ct);
                     }
                     finally { RemoveGuard(); }
@@ -110,12 +118,14 @@ sealed partial class Session
         }
         catch (SqlException ex) when (!ct.IsCancellationRequested)
         {
+            if (reading && !share) return ReadFailed;
             var specific = ex.Errors.Cast<SqlError>().FirstOrDefault(e => e.Number is 207 or 208 or 209 or 4104 or 229);
             return Diagnostic(specific?.Number ?? ex.Number);
         }
         catch (SqliteException ex) when (!ct.IsCancellationRequested)
         {
-            return ex.SqliteErrorCode == SQLITE_AUTH ? invalid :
+            if (ex.SqliteErrorCode == SQLITE_AUTH) return invalid;
+            return reading && !share ? ReadFailed :
                 "SQLite " + ex.SqliteErrorCode + ". Check the syntax, table and column names against the schema.";
         }
         finally

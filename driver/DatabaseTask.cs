@@ -83,10 +83,23 @@ sealed partial class Session
         return new Grid(columns,rows,kinds,limited);
     }
 
-    static string Observation(string sql, Grid grid, Grid preview, bool share) =>
-        JsonSerializer.Serialize(new {
+    // An exact count or a truncation flag can carry a value out of a result,
+    // for example through TOP (expression). Without sharing, report a band.
+    static string RowBand(Grid grid) => grid.Truncated ? "limit" : grid.Rows.Count switch
+    {
+        0 => "none",
+        1 => "one",
+        _ => "several"
+    };
+
+    static string Observation(string sql, Grid grid, Grid preview, bool share) => share
+        ? JsonSerializer.Serialize(new {
             executed = Clip(sql,1600), returnedRows = grid.Rows.Count, grid.Truncated,
-            preview.Columns, preview = share ? preview.Rows : null, previewLimited = preview.Truncated
+            preview.Columns, preview = preview.Rows, previewLimited = preview.Truncated
+        },TaskJson)
+        : JsonSerializer.Serialize(new {
+            executed = Clip(sql,1600), returnedRows = RowBand(grid), preview.Columns,
+            preview = (List<string?[]>?)null
         },TaskJson);
 
     async Task RunDatabaseTask(Request request, CancellationToken token, Func<Request,string>? fixture = null)
@@ -287,7 +300,7 @@ sealed partial class Session
                 }
                 state.Reads++;
                 trace("validate",Clip(sql,180));
-                var check = await TaskQuery(schema,sql,true,token,trace);
+                var check = await TaskQuery(schema,sql,true,token,trace,request.Share);
                 if (check != null)
                 {
                     trace("retry", check);

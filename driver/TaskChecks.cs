@@ -102,5 +102,37 @@ sealed partial class Session
             throw new InvalidDataException("Live result preview exceeded its limits or replaced the full grid.");
         var limited = await Run(task, Enumerable.Repeat(Read("SELECT Id FROM main.Orders LIMIT 1"), MaxRounds).ToArray());
         if (limited.Sets.Count != 1 || limited.Answer == null) throw new InvalidDataException("Duplicate execution.");
+
+        // Without sharing, a query could still turn a value into an exact row
+        // count or a runtime error. Only a coarse band and a fixed message leave.
+        async Task<string> Observed(Request r, string sql)
+        {
+            session.current = new Reply();
+            session.budget = 4_000_000;
+            events.Clear();
+            var contexts = new List<string>();
+            await session.RunDatabaseTask(r,CancellationToken.None, turn =>
+            {
+                contexts.Add(turn.Context!);
+                return contexts.Count == 1 ? Read(sql) : "Done";
+            });
+            return contexts[^1];
+        }
+        static string Band(string name) => "\"returnedRows\":\"" + name + "\"";
+        const string several = "SELECT Id FROM main.Orders LIMIT 37";
+        var hidden = await Observed(task,several);
+        if (session.current.Sets[0].Rows.Count != 37 || !hidden.Contains(Band("several")) ||
+            hidden.Contains("\"returnedRows\":37") || hidden.Contains("previewLimited") ||
+            !(await Observed(task with {Share=true},several)).Contains("\"returnedRows\":37") ||
+            !(await Observed(task,"SELECT Id FROM main.Orders WHERE 1 = 0")).Contains(Band("none")) ||
+            !(await Observed(task,"SELECT COUNT(*) AS total FROM main.Orders")).Contains(Band("one")) ||
+            !(await Observed(task,"SELECT a.Id FROM main.Orders a, main.Orders b")).Contains(Band("limit")))
+            throw new InvalidDataException("Exact row count left the computer without sharing.");
+        const string overflow = "SELECT abs(-9223372036854775807 - 1) AS x";
+        await Observed(task,overflow);
+        bool generic = events.Any(e => e.Phase == "retry" && e.Text == ReadFailed);
+        await Observed(task with {Share=true},overflow);
+        if (!generic || !events.Any(e => e.Phase == "retry" && e.Text!.StartsWith("SQLite ")))
+            throw new InvalidDataException("Runtime error detail left the computer without sharing.");
     }
 }
