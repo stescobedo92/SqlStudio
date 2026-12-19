@@ -100,9 +100,14 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
     static bool CheckSelect(SelectStatement select, HashSet<(string Schema, string Name)>? sources)
     {
         var visitor = new ReadQuery(sources);
+        // Visit each CTE with only itself and the earlier names in scope,
+        // which is how SQL Server binds them. A rejection is never undone.
         if (select.WithCtesAndXmlNamespaces is { } clause)
             foreach (var cte in clause.CommonTableExpressions)
+            {
                 visitor.ctes.Add(cte.ExpressionName.Value);
+                cte.Accept(visitor);
+            }
         select.Accept(visitor);
         return visitor.allowed;
     }
@@ -152,5 +157,12 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
             Accepts("SELECT NEXT VALUE FOR dbo.s;") || Accepts("SELECT * FROM other.dbo.t;") ||
             Accepts("SELECT * FROM linked..dbo.t;") || Accepts("SELECT * FROM OPENQUERY(linked, 'SELECT 1')") || Accepts("EXEC dbo.proc;"))
             throw new InvalidDataException("SQL approval check failed.");
+        // SQL Server binds an unqualified name to a real object unless a CTE
+        // with that name is already declared. A later CTE never makes it local.
+        if (Accepts("WITH a AS (SELECT * FROM later), later AS (SELECT 1 AS c) SELECT * FROM a",[]) ||
+            Accepts("WITH a AS (SELECT v FROM #t), [#t] AS (SELECT 1 AS c) SELECT v FROM a",[]) ||
+            !Accepts("WITH a AS (SELECT 1 AS n), b AS (SELECT n FROM a) SELECT n FROM b",[]) ||
+            !Accepts("WITH n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 3) SELECT i FROM n",[]))
+            throw new InvalidDataException("CTE scope check failed.");
     }
 }
