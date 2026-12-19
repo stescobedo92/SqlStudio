@@ -133,6 +133,8 @@ For local inference or separate API billing, choose one of the following options
 | OpenAI · API | In **Settings**, enter a session key or set `OPENAI_API_KEY` before launching SQL Studio. Select a model that supports Chat Completions. |
 | Claude · API | In **Settings**, enter a session key or set `ANTHROPIC_API_KEY` before launching SQL Studio. Select a model that supports the Messages API. |
 
+SQL Studio sends Ollama requests to whichever process listens on that local port and cannot tell Ollama from another program. On a computer you share, start Ollama under your own account before you choose it. A different process on the port would receive your prompts and schema, and its replies would direct the agent's reads.
+
 ### Resume a conversation
 
 Open **AI Chat → History** and select a conversation for the current connection and database. The newest chats appear first, with the opening question, provider, mode and local time. A conversation that is still open takes you to its tab. Otherwise it opens in the current tab. Use **+** to start a new conversation or **×** on a history row to delete it after confirmation.
@@ -150,7 +152,9 @@ The archive excludes separate SQL attachments, result grids, approvals, account 
 3. Review the database, server, tab and model. **Allow reads** grants permission for this task alone. For help writing SQL, choose **Ask** and **Use schema**. In that mode the assistant can inspect metadata and validate proposed queries without fetching their results.
 4. Expand **Activity** to follow the catalog search, column and foreign key inspection, model calls, SQL checks, corrections and execution. Read the result previews in chat and switch between result sets in **Results**. The editor keeps your original script.
 
-SQL Studio looks up names in the connected database. The assistant can search for tables, views and columns, inspect key relationships and submit a single read-only query per step. SQL Server checks object and column references before execution. A rejected query returns a diagnostic so the assistant can adjust its SQL. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
+SQL Studio looks up names in the connected database. The assistant can search for tables, views and columns, inspect key relationships and submit a single read-only query per step. SQL Server checks object and column references before execution. A rejected query returns a diagnostic so the assistant can adjust its SQL.
+
+An agent read can name only inspected tables and views, plus common table expressions declared earlier in the same query. It can call aggregate, string, date, math, conversion and JSON functions. Functions that return metadata, security or session details are refused. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
 
 Each task allows up to 12 model calls and eight read attempts in ten minutes. One call is reserved for the final answer when the task reaches its limit. Each call, including retries, can count against your plan or API quota. If a provider cuts off a response, SQL Studio discards the incomplete instruction and can request a shorter, complete step up to twice. Completed reads and their grids remain available, and Activity identifies the interrupted step.
 
