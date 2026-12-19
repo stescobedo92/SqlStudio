@@ -108,6 +108,8 @@ Right-click a connected server, **Databases** or a database to choose **New Quer
 
 Install Git and configure its identity and credential helper. Choose **Select Repository** in the status bar or open the **Git** menu. Open a trusted checkout, clone an HTTPS URL into a parent folder or initialize a folder and connect an HTTPS remote as `origin`. Keep credentials out of URLs.
 
+A repository can tell Git to run programs through its own settings and hooks. When SQL Studio finds any in a folder it did not create, it names them and asks before Git uses that repository. Choose **Trust** only for a source you know. The answer lasts until you quit, and repositories you clone or create here need no question.
+
 The right panel lists SQL files and Git status. Open a file to review it, save the tab in the repository, then use **Commit tab** to commit that file alone. **Pull** uses fast-forward only. Reopen scripts after pulling to see changes on disk. **Push** sends the current branch and its commits to `origin` after confirmation.
 
 ## Ask an AI assistant

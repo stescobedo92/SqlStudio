@@ -640,7 +640,13 @@ impl Studio {
                 if self.desk.prompt.take().is_some() {
                     return;
                 }
-                if self.confirm.take().is_none() {
+                let closed = self.confirm.take();
+                if closed == Some(Cmd::Tool(Work::TrustRepo)) {
+                    self.desk.review = None;
+                    self.desk.notice =
+                        t("Repository left untouched.", "No se tocó el repositorio.").into();
+                }
+                if closed.is_none() {
                     if let Some(f) = &mut self.form
                         && f.details
                     {
@@ -873,6 +879,7 @@ impl Studio {
             Cmd::Tool(Work::RunBlock(id)) => self.run_approved(id, ctx),
             Cmd::Tool(Work::Task) => self.start_task(ctx),
             Cmd::Tool(Work::Forget(id)) => self.delete_session(id, ctx),
+            Cmd::Tool(Work::TrustRepo) => self.trust_repo(ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::Disconnect => {

@@ -538,6 +538,14 @@ impl Canvas<'_> {
                     ),
                     t("Delete", "Eliminar"),
                 ),
+                Cmd::Tool(Tool::TrustRepo) => (
+                    t("Trust this repository?", "¿Confiar en este repositorio?"),
+                    t(
+                        "Its Git settings or hooks can run programs on this computer.",
+                        "Sus ajustes o hooks de Git pueden ejecutar programas aquí.",
+                    ),
+                    t("Trust", "Confiar"),
+                ),
                 Cmd::Remove => (
                     t("Delete connection?", "¿Eliminar conexión?"),
                     t(
@@ -585,6 +593,17 @@ impl Canvas<'_> {
                 self.text(
                     r(x + 20., y + 81., 400., 20.),
                     s.conn().title(t),
+                    RED,
+                    13.5,
+                    true,
+                );
+            }
+            if confirm == Cmd::Tool(Tool::TrustRepo)
+                && let Some(review) = &s.desk.review
+            {
+                self.text(
+                    r(x + 20., y + 81., 400., 20.),
+                    review.summary(),
                     RED,
                     13.5,
                     true,

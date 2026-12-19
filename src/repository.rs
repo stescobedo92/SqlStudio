@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{Read, Seek},
     path::{Path, PathBuf},
@@ -12,6 +12,44 @@ pub struct Repo {
     pub root: PathBuf,
     pub branch: String,
     pub files: Vec<(String, String)>,
+    /// This call cloned or initialized it, so it holds nothing from a third party.
+    pub created: bool,
+}
+
+/// A repository whose own settings or hooks would make Git run programs.
+/// Nothing has run yet. The operation waits for the user's decision.
+pub struct Review {
+    pub dir: PathBuf,
+    pub root: PathBuf,
+    pub findings: Vec<String>,
+    pub op: Operation,
+}
+
+impl Review {
+    /// One dialog line: the first findings and how many more there are.
+    pub fn summary(&self) -> String {
+        let mut line = String::new();
+        let mut shown = 0;
+        for item in &self.findings {
+            if shown > 0 && line.chars().count() + item.chars().count() + 3 > 50 {
+                break;
+            }
+            if shown > 0 {
+                line.push_str(" · ");
+            }
+            line.push_str(item);
+            shown += 1;
+        }
+        if shown < self.findings.len() {
+            line.push_str(&format!(" · +{}", self.findings.len() - shown));
+        }
+        line
+    }
+}
+
+pub enum Outcome {
+    Ready(Repo),
+    Review(Review),
 }
 
 pub enum Operation {
@@ -24,8 +62,20 @@ pub enum Operation {
     Push,
 }
 
-// Git owns authentication. Never run a shell or put credentials in a URL.
+// An operation the user asked for. It can run the hooks of a repository that
+// passed the review or that the user trusts.
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    run(dir, args, false)
+}
+
+// Looking at a repository runs nothing from it. Git skips the fsmonitor
+// command and leaves the index alone, so post-index-change never starts.
+fn probe(dir: &Path, args: &[&str]) -> Result<String> {
+    run(dir, args, true)
+}
+
+// Git owns authentication. Never run a shell or put credentials in a URL.
+fn run(dir: &Path, args: &[&str], probe: bool) -> Result<String> {
     let mut cmd = Command::new("git");
     #[cfg(windows)]
     {
@@ -34,10 +84,19 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     }
     let mut output = tempfile::tempfile()?;
     let mut errors = tempfile::tempfile()?;
+    cmd.arg("-C").arg(dir).args([
+        "--literal-pathspecs",
+        "-c",
+        "color.ui=false",
+        // A folder that merely looks like a bare repository is not one.
+        "-c",
+        "safe.bareRepository=explicit",
+    ]);
+    if probe {
+        cmd.args(["-c", "core.fsmonitor=false"])
+            .env("GIT_OPTIONAL_LOCKS", "0");
+    }
     let mut child = cmd
-        .arg("-C")
-        .arg(dir)
-        .args(["--literal-pathspecs", "-c", "color.ui=false"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -104,20 +163,158 @@ fn clone_name(url: &str) -> Result<&str> {
     Ok(name)
 }
 
+// Local settings that only describe the repository. Any other key waits for
+// the user's decision, since many of them name a program for Git to run.
+fn plain(key: &str) -> bool {
+    let Some((section, rest)) = key.split_once('.') else {
+        return false;
+    };
+    // remote.origin.url has a subsection. core.bare has none.
+    let (scope, name) = match rest.rsplit_once('.') {
+        Some((scope, name)) => (Some(scope), name),
+        None => (None, rest),
+    };
+    match (section, scope) {
+        ("core", None) => matches!(
+            name,
+            "repositoryformatversion"
+                | "filemode"
+                | "bare"
+                | "logallrefupdates"
+                | "symlinks"
+                | "ignorecase"
+                | "precomposeunicode"
+                | "autocrlf"
+                | "eol"
+                | "safecrlf"
+                | "longpaths"
+                | "quotepath"
+                | "protectntfs"
+                | "protecthfs"
+                | "hidedotfiles"
+                | "fscache"
+                | "worktree"
+                | "sparsecheckout"
+                | "sparsecheckoutcone"
+                | "untrackedcache"
+                | "splitindex"
+                | "preloadindex"
+                | "trustctime"
+                | "checkstat"
+                | "sharedrepository"
+                | "abbrev"
+                | "compression"
+        ),
+        ("user", None) => matches!(name, "name" | "email" | "signingkey"),
+        ("init", None) => name == "defaultbranch",
+        ("commit" | "tag", None) => name == "gpgsign",
+        ("gpg", None) => name == "format",
+        ("pull", None) => matches!(name, "rebase" | "ff"),
+        ("push", None) => matches!(name, "default" | "autosetupremote" | "followtags"),
+        ("fetch", None) => matches!(name, "prune" | "prunetags"),
+        ("merge", None) => matches!(name, "ff" | "conflictstyle"),
+        ("rebase", None) => matches!(name, "autostash" | "autosquash"),
+        ("extensions", None) => matches!(
+            name,
+            "objectformat" | "partialclone" | "refstorage" | "preciousobjects" | "noop"
+        ),
+        ("lfs", None) => name == "repositoryformatversion",
+        ("lfs", Some(_)) => name == "access",
+        ("remote", Some(_)) => matches!(
+            name,
+            "url"
+                | "pushurl"
+                | "fetch"
+                | "push"
+                | "tagopt"
+                | "prune"
+                | "prunetags"
+                | "mirror"
+                | "promisor"
+                | "partialclonefilter"
+                | "skipdefaultupdate"
+                | "gh-resolved"
+        ),
+        ("submodule", Some(_)) => matches!(name, "url" | "active" | "branch" | "path" | "ignore"),
+        ("branch", Some(_)) => true,
+        (
+            "color" | "gui" | "advice" | "gc" | "pack" | "index" | "feature" | "maintenance"
+            | "status" | "log",
+            _,
+        ) => true,
+        _ => false,
+    }
+}
+
+// What the repository itself asks Git to run or reach. Reading its settings
+// and listing its hooks folder starts none of it.
+fn review(root: &Path) -> Result<Vec<String>> {
+    let keys = probe(root, &["config", "--local", "--list", "--name-only", "-z"])?;
+    let mut found: Vec<String> = keys
+        .split_terminator('\0')
+        .filter(|key| !plain(key))
+        .map(|key| key.chars().take(48).collect())
+        .collect();
+    // Git answers with a path relative to the root, or with an absolute one.
+    let common = probe(root, &["rev-parse", "--git-common-dir"])?;
+    let hooks = root
+        .join(common.trim_end_matches(['\n', '\r']))
+        .join("hooks");
+    if let Ok(entries) = fs::read_dir(hooks) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".sample") {
+                let name: String = name.chars().take(40).collect();
+                found.push(format!("hooks/{name}"));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
 impl Repo {
-    pub fn run(mut dir: PathBuf, op: Operation) -> Result<Self> {
-        match op {
+    pub fn run(mut dir: PathBuf, op: Operation, trusted: &HashSet<PathBuf>) -> Result<Outcome> {
+        // A repository made here holds only what Git and the user's own
+        // template put in it. Nothing from a third party is inside yet.
+        let mut created = false;
+        match &op {
             Operation::Clone(url) => {
-                let name = clone_name(&url)?;
+                let name = clone_name(url)?;
                 ensure!(!dir.join(name).exists(), "Destination already exists.");
-                git(&dir, &["clone", "--quiet", "--", &url, name])?;
+                git(&dir, &["clone", "--quiet", "--", url, name])?;
                 dir.push(name);
+                created = true;
+            }
+            Operation::Init if !dir.join(".git").exists() => {
+                git(&dir, &["init"])?;
+                created = true;
             }
             Operation::Attach(url) => {
-                clone_name(&url)?;
+                clone_name(url)?;
+            }
+            _ => {}
+        }
+        let root = PathBuf::from(
+            probe(&dir, &["rev-parse", "--show-toplevel"])?.trim_end_matches(['\n', '\r']),
+        );
+        if !created && !trusted.contains(&root) {
+            let findings = review(&root)?;
+            if !findings.is_empty() {
+                return Ok(Outcome::Review(Review {
+                    dir,
+                    root,
+                    findings,
+                    op,
+                }));
+            }
+        }
+        match op {
+            Operation::Attach(url) => {
                 git(&dir, &["remote", "add", "origin", &url])?;
             }
-            Operation::Init => {
+            Operation::Init if !created => {
                 git(&dir, &["init"])?;
             }
             Operation::Commit(file, message) => {
@@ -141,13 +338,12 @@ impl Repo {
             Operation::Push => {
                 git(&dir, &["push", "--set-upstream", "origin", "HEAD"])?;
             }
-            Operation::Open => {}
+            Operation::Open | Operation::Clone(_) | Operation::Init => {}
         }
-        let root = PathBuf::from(
-            git(&dir, &["rev-parse", "--show-toplevel"])?.trim_end_matches(['\n', '\r']),
-        );
-        let branch = git(&root, &["branch", "--show-current"])?.trim().to_owned();
-        let status = git(
+        let branch = probe(&root, &["branch", "--show-current"])?
+            .trim()
+            .to_owned();
+        let status = probe(
             &root,
             &[
                 "status",
@@ -161,7 +357,7 @@ impl Repo {
             .split_terminator('\0')
             .filter_map(|l| Some((l.get(3..)?, l.get(..2)?.trim())))
             .collect();
-        let listing = git(
+        let listing = probe(
             &root,
             &[
                 "ls-files",
@@ -183,11 +379,12 @@ impl Repo {
             .collect::<Vec<_>>();
         files.sort_by(|a, b| a.1.is_empty().cmp(&b.1.is_empty()).then(a.0.cmp(&b.0)));
         files.dedup();
-        Ok(Self {
+        Ok(Outcome::Ready(Self {
             root,
             branch,
             files,
-        })
+            created,
+        }))
     }
 
     pub fn read(&self, index: usize) -> Result<(PathBuf, String)> {
@@ -210,6 +407,173 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ready(outcome: Outcome) -> Repo {
+        match outcome {
+            Outcome::Ready(repo) => repo,
+            Outcome::Review(review) => panic!("needs review: {:?}", review.findings),
+        }
+    }
+
+    // A hook that leaves a file beside the checkout if Git ever runs it.
+    fn hook(dir: &Path, name: &str, marker: &str) -> Result<()> {
+        let path = dir.join(".git/hooks").join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(&path, format!("#!/bin/sh\necho run > ../{marker}\n"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn asks_before_using_a_repository_that_defines_git_commands() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("checkout");
+        fs::create_dir(&dir)?;
+        fs::write(dir.join("a.sql"), "SELECT 1;")?;
+        let nobody = HashSet::new();
+        assert!(ready(Repo::run(dir.clone(), Operation::Init, &nobody)?).created);
+        // Stage the file and touch it, so that a status call has an index to refresh.
+        git(&dir, &["add", "--", "a.sql"])?;
+        fs::write(dir.join("a.sql"), "SELECT 1;")?;
+        // What an extracted archive or a shared folder can carry inside .git.
+        let command = "echo run > ../fsmonitor-ran; false";
+        git(&dir, &["config", "core.fsmonitor", command])?;
+        hook(&dir, "post-index-change", "hook-ran")?;
+
+        let Outcome::Review(review) = Repo::run(dir.clone(), Operation::Open, &nobody)? else {
+            panic!("opened without asking");
+        };
+        assert!(review.findings.contains(&"core.fsmonitor".to_string()));
+        assert!(
+            review
+                .findings
+                .contains(&"hooks/post-index-change".to_string())
+        );
+        assert!(matches!(review.op, Operation::Open));
+
+        // After the user's decision the files are listed, and looking still runs nothing.
+        let trusted = HashSet::from([review.root.clone()]);
+        let repo = ready(Repo::run(dir.clone(), Operation::Open, &trusted)?);
+        assert_eq!(repo.files.len(), 1);
+        assert!(!repo.created);
+        assert!(!temp.path().join("fsmonitor-ran").exists());
+        assert!(!temp.path().join("hook-ran").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn hooks_wait_for_trust_before_a_commit() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("checkout");
+        fs::create_dir(&dir)?;
+        let path = dir.join("a.sql");
+        fs::write(&path, "SELECT 1;")?;
+        let nobody = HashSet::new();
+        let repo = ready(Repo::run(dir.clone(), Operation::Init, &nobody)?);
+        hook(&dir, "pre-commit", "hook-ran")?;
+
+        let commit = Operation::Commit(path, "Save script".into());
+        let Outcome::Review(review) = Repo::run(repo.root, commit, &nobody)? else {
+            panic!("committed without asking");
+        };
+        assert!(review.findings.contains(&"hooks/pre-commit".to_string()));
+        assert!(matches!(review.op, Operation::Commit(..)));
+        assert!(!temp.path().join("hook-ran").exists());
+        assert!(git(&dir, &["rev-parse", "--verify", "HEAD"]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn review_summary_fits_one_line_and_counts_the_rest() {
+        let summary = |items: &[&str]| {
+            Review {
+                dir: PathBuf::new(),
+                root: PathBuf::new(),
+                findings: items.iter().map(|item| item.to_string()).collect(),
+                op: Operation::Open,
+            }
+            .summary()
+        };
+        assert_eq!(summary(&["core.fsmonitor"]), "core.fsmonitor");
+        assert_eq!(
+            summary(&["core.fsmonitor", "hooks/pre-commit"]),
+            "core.fsmonitor · hooks/pre-commit"
+        );
+        assert_eq!(
+            summary(&[
+                "core.fsmonitor",
+                "core.sshcommand",
+                "credential.helper",
+                "hooks/pre-commit",
+                "hooks/pre-push",
+            ]),
+            "core.fsmonitor · core.sshcommand · +3"
+        );
+    }
+
+    #[test]
+    fn only_descriptive_settings_skip_the_review() {
+        for key in [
+            "core.repositoryformatversion",
+            "core.filemode",
+            "core.bare",
+            "core.logallrefupdates",
+            "core.symlinks",
+            "core.ignorecase",
+            "core.worktree",
+            "remote.origin.url",
+            "remote.origin.fetch",
+            "branch.main.remote",
+            "branch.feature/Login.v2.merge",
+            "user.email",
+            "extensions.objectformat",
+            "submodule.lib/parser.url",
+            "lfs.repositoryformatversion",
+            "lfs.https://example.com/org/repo.git/info/lfs.access",
+        ] {
+            assert!(plain(key), "{key}");
+        }
+        for key in [
+            "core.fsmonitor",
+            "core.sshcommand",
+            "core.hookspath",
+            "core.askpass",
+            "core.gitproxy",
+            "core.editor",
+            "credential.helper",
+            "credential.https://example.com.helper",
+            "filter.pack.clean",
+            "diff.external",
+            "diff.pack.textconv",
+            "merge.pack.driver",
+            "url.https://elsewhere.example/.insteadof",
+            "remote.origin.uploadpack",
+            "remote.origin.receivepack",
+            "remote.origin.vcs",
+            "protocol.ext.allow",
+            "include.path",
+            "includeif.gitdir:/work/.path",
+            "extensions.worktreeconfig",
+            "submodule.lib.update",
+            "gpg.program",
+            "gpg.ssh.program",
+            "http.proxy",
+            "http.sslverify",
+            "alias.status",
+            "pager.status",
+            "lfs.customtransfer.agent.path",
+            "core.remote.url",
+            "core",
+            "",
+        ] {
+            assert!(!plain(key), "{key}");
+        }
+    }
+
     #[test]
     fn clone_urls_require_https_without_secrets() {
         for url in [
@@ -233,16 +597,19 @@ mod tests {
         let dir = temp.path().join("checkout");
         fs::create_dir(&dir)?;
         git(temp.path(), &["init", "--bare", "remote.git"])?;
-        let repo = Repo::run(dir.clone(), Operation::Init)?;
+        let repo = ready(Repo::run(dir.clone(), Operation::Init, &HashSet::new())?);
+        // The app trusts what it creates, including hooks from the developer's own template.
+        let trusted = HashSet::from([repo.root.clone()]);
         git(&dir, &["remote", "add", "origin", "../remote.git"])?;
         fs::write(dir.join("also.sql"), "SELECT 2;")?;
         git(&dir, &["add", "also.sql"])?;
         let path = dir.join("example 1.sql");
         fs::write(&path, "SELECT 1;")?;
-        Repo::run(
+        ready(Repo::run(
             dir.clone(),
             Operation::Commit(path, "Save sample script".into()),
-        )?;
+            &trusted,
+        )?);
         assert_eq!(
             git(&dir, &["ls-tree", "--name-only", "HEAD"])?.trim(),
             "example 1.sql"
@@ -251,11 +618,11 @@ mod tests {
             git(&dir, &["diff", "--cached", "--name-only"])?.trim(),
             "also.sql"
         );
-        Repo::run(dir.clone(), Operation::Push)?;
-        Repo::run(dir.clone(), Operation::Pull)?;
+        ready(Repo::run(dir.clone(), Operation::Push, &trusted)?);
+        ready(Repo::run(dir.clone(), Operation::Pull, &trusted)?);
         let remote = git(
-            &temp.path().join("remote.git"),
-            &["rev-parse", &repo.branch],
+            temp.path(),
+            &["--git-dir=remote.git", "rev-parse", &repo.branch],
         )?;
         assert_eq!(git(&dir, &["rev-parse", "HEAD"])?, remote);
         Ok(())
@@ -266,7 +633,11 @@ mod tests {
         let temp = tempfile::tempdir()?;
         fs::write(temp.path().join("a b.sql"), "SELECT 1;")?;
         fs::write(temp.path().join("notes.txt"), "unrelated")?;
-        let repo = Repo::run(temp.path().to_owned(), Operation::Init)?;
+        let repo = ready(Repo::run(
+            temp.path().to_owned(),
+            Operation::Init,
+            &HashSet::new(),
+        )?);
         assert_eq!(repo.files, vec![("a b.sql".to_string(), "??".to_string())]);
         assert_eq!(repo.read(0)?.1, "SELECT 1;");
         Ok(())

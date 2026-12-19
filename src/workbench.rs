@@ -5,7 +5,7 @@ pub use progress::Live;
 use crate::{
     catalog::Destination,
     chat::{Block, BlockId, Execution, Turn},
-    repository::{Operation, Repo},
+    repository::{Operation, Outcome, Repo, Review},
     studio::{Ctx, Document, Status, Studio},
 };
 use sql_studio::{
@@ -15,6 +15,7 @@ use sql_studio::{
     preferences::Translate,
 };
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -51,6 +52,7 @@ pub enum Tool {
     RefreshRepo,
     OpenSql(usize),
     CloseRepo,
+    TrustRepo,
     Agent(usize),
     Model(usize),
     Task,
@@ -166,6 +168,10 @@ pub struct Desk {
     pub models: [String; 5],
     keys: [String; 5],
     pub repo: Option<Repo>,
+    /// A repository that waits for the user's decision before Git uses it.
+    pub review: Option<Review>,
+    // Roots the user accepted or the app created. Kept for this session only.
+    trusted: HashSet<PathBuf>,
     pub git_busy: bool,
     pub notice: String,
     pub git_top: usize,
@@ -187,6 +193,8 @@ impl Default for Desk {
             models: MODELS.map(str::to_owned),
             keys: Default::default(),
             repo: None,
+            review: None,
+            trusted: HashSet::new(),
             git_busy: false,
             notice: String::new(),
             git_top: 0,
@@ -674,22 +682,57 @@ impl Studio {
         self.desk.panel = Some(Panel::Git);
         self.desk.notice.clear();
         let (tx, rx) = futures::channel::oneshot::channel();
+        let trusted = self.desk.trusted.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Repo::run(path, op));
+            let _ = tx.send(Repo::run(path, op, &trusted));
         });
         ctx.spawn(rx, |s, result, ctx| {
             s.desk.git_busy = false;
             match result {
-                Ok(Ok(repo)) => {
+                Ok(Ok(Outcome::Ready(repo))) => {
+                    if repo.created {
+                        s.desk.trusted.insert(repo.root.clone());
+                    }
                     s.desk.repo = Some(repo);
                     s.desk.git_top = 0;
                     s.desk.notice = s.t()("Repository updated", "Repositorio actualizado").into();
                 }
+                Ok(Ok(Outcome::Review(review))) => s.review_repo(review),
                 Ok(Err(e)) => s.desk.notice = e.to_string(),
                 Err(e) => s.desk.notice = e.to_string(),
             }
             ctx.notify();
         });
+    }
+
+    // Git has run nothing from this repository yet. Ask before it does, and
+    // never cover another dialog with the question.
+    fn review_repo(&mut self, review: Review) {
+        let t = self.t();
+        if self.confirm.is_some() || self.form.is_some() || self.desk.prompt.is_some() || self.about
+        {
+            self.desk.notice = t(
+                "This repository needs your review. Try again.",
+                "Este repositorio requiere tu revisión. Inténtalo de nuevo.",
+            )
+            .into();
+            return;
+        }
+        self.menu = None;
+        self.desk.notice = t(
+            "Waiting for your decision about this repository.",
+            "Esperando tu decisión sobre este repositorio.",
+        )
+        .into();
+        self.desk.review = Some(review);
+        self.confirm = Some(crate::studio::Cmd::Tool(Tool::TrustRepo));
+    }
+
+    pub fn trust_repo(&mut self, ctx: &mut Ctx<'_>) {
+        if let Some(review) = self.desk.review.take() {
+            self.desk.trusted.insert(review.root);
+            self.run_git(review.dir, review.op, ctx);
+        }
     }
 
     fn review_query(&mut self, id: BlockId, ctx: &mut Ctx<'_>) {
