@@ -11,14 +11,20 @@ fn table(grid: &Grid, csv: bool) -> String {
         if index > 0 {
             output.push(if csv { ',' } else { '\t' });
         }
+        // A spreadsheet evaluates a pasted cell the same way as an imported one.
+        let formula =
+            text.trim_start().starts_with(['=', '+', '-', '@']) && text.parse::<f64>().is_err();
         if csv {
             output.push('"');
-            if text.trim_start().starts_with(['=', '+', '-', '@']) && text.parse::<f64>().is_err() {
+            if formula {
                 output.push('\'');
             }
             output.push_str(&text.replace('"', "\"\""));
             output.push('"');
         } else {
+            if formula {
+                output.push('\'');
+            }
             output.push_str(&text.replace(['\t', '\r', '\n'], " "));
         }
         if index + 1 == grid.columns.len() {
@@ -199,6 +205,26 @@ mod tests {
             "002"
         );
         assert_eq!(doc.output_text(true, t).unwrap(), "\"id\"\r\n\"002\"\r\n");
+    }
+
+    #[test]
+    fn copied_tables_neutralize_formulas_like_csv() {
+        let g = Grid {
+            columns: vec!["A".into(), "B".into()],
+            kinds: Vec::new(),
+            rows: vec![
+                vec![
+                    Some("a\tb".into()),
+                    Some("=HYPERLINK(\"https://example.com\")".into()),
+                ],
+                vec![Some(" @SUM(A1)".into()), Some("-32".into())],
+            ],
+            truncated: false,
+        };
+        assert_eq!(
+            table(&g, false),
+            "A\tB\r\na b\t'=HYPERLINK(\"https://example.com\")\r\n' @SUM(A1)\t-32\r\n"
+        );
     }
 
     #[test]

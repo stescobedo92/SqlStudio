@@ -187,7 +187,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+C | Copy selected text or a selected cell |
 | Shift + mouse wheel | Scroll horizontally |
 
-Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. The CSV writer quotes fields, represents nulls as `NULL` and prefixes formula-like text with an apostrophe.
+Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. Both represent nulls as `NULL` and prefix formula-like text with an apostrophe, so a spreadsheet shows the value and never evaluates it. The CSV writer also quotes fields. Copying a single cell keeps its exact value.
 
 ### Copy query results as JSON
 
