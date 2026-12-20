@@ -12,6 +12,7 @@ use std::{
 };
 mod connections;
 mod find;
+mod format;
 mod safety;
 pub use find::Find;
 pub use safety::{Guarded, transaction_count};
@@ -132,6 +133,8 @@ pub enum Cmd {
     Transactions,
     /// Confirmation before SQL runs on a Production connection.
     RunProduction,
+    FormatSql,
+    ToggleComment,
 }
 
 #[derive(Default)]

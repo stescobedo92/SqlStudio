@@ -33,6 +33,7 @@ fn main() {
         "Subscriptions.cs",
         "Sample.cs",
         "Guard.cs",
+        "Format.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

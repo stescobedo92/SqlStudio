@@ -152,6 +152,19 @@ impl Editor {
             }
             "z" if control && multiline => self.history(shift),
             "y" if control && multiline => self.history(true),
+            "/" if control && multiline => self.toggle_comment(),
+            "left" if control => self.place(self.word_start(i), shift),
+            "right" if control => self.place(self.word_end(i), shift),
+            "backspace" | "delete" if control => {
+                if self.anchor == i {
+                    self.anchor = if key == "delete" {
+                        self.word_end(i)
+                    } else {
+                        self.word_start(i)
+                    };
+                }
+                self.replace("", multiline);
+            }
             "left" | "right" => {
                 let pos = if !shift && !self.selection().is_empty() {
                     if key == "left" {
@@ -197,7 +210,15 @@ impl Editor {
                 }
                 self.replace("", multiline);
             }
-            "enter" if multiline => self.replace("\n", true),
+            "enter" if multiline => {
+                let start = self.selection().start;
+                let line = self.text[..start].rfind('\n').map_or(0, |i| i + 1);
+                let indent = self.text[line..start].len()
+                    - self.text[line..start].trim_start_matches([' ', '\t']).len();
+                let text = format!("\n{}", &self.text[line..line + indent]);
+                self.replace(&text, true);
+            }
+            "tab" if multiline && (shift || self.selected().contains('\n')) => self.indent(shift),
             "tab" if multiline => self.replace("    ", true),
             _ => {}
         }
@@ -328,6 +349,132 @@ impl Editor {
         } else {
             self.text[..self.selection().start].matches('\n').count()
         }
+    }
+
+    /// The lines that a selection covers, without a final line it only touches at column 0.
+    fn block(&self) -> Range<usize> {
+        let range = self.selection();
+        let start = self.text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+        let end = if range.end > range.start && self.text[..range.end].ends_with('\n') {
+            range.end - 1
+        } else {
+            range.end
+                + self.text[range.end..]
+                    .find('\n')
+                    .unwrap_or(self.text.len() - range.end)
+        };
+        start..end.max(start)
+    }
+
+    /// Rewrites each line of the block as one undo step. Keeps a single-line
+    /// caret in place and selects the block when the selection had lines.
+    fn rewrite_lines(&mut self, change: impl Fn(&str) -> (String, usize, isize)) {
+        let block = self.block();
+        let lines: Vec<(String, usize, isize)> =
+            self.text[block.clone()].split('\n').map(change).collect();
+        let text = lines
+            .iter()
+            .map(|(l, _, _)| l.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if text == self.text[block.clone()] {
+            return;
+        }
+        let spans_lines = self.selected().contains('\n');
+        let (cursor, anchor) = (self.cursor, self.anchor);
+        self.edit(block.clone(), &text);
+        if spans_lines || lines.len() > 1 {
+            self.select(block.start..block.start + text.len());
+        } else {
+            let (_, at, delta) = lines[0];
+            let shift = |p: usize| {
+                if p >= block.start + at {
+                    p.saturating_add_signed(delta).max(block.start + at)
+                } else {
+                    p
+                }
+            };
+            self.cursor = shift(cursor);
+            self.anchor = shift(anchor);
+        }
+    }
+
+    /// Adds `-- ` to every non-blank line, or removes it when all of them have it.
+    pub fn toggle_comment(&mut self) {
+        let block = self.text[self.block()].to_owned();
+        let code: Vec<&str> = block.split('\n').filter(|l| !l.trim().is_empty()).collect();
+        if code.is_empty() {
+            return;
+        }
+        let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+        if code.iter().all(|l| l.trim_start().starts_with("--")) {
+            self.rewrite_lines(|line| {
+                let at = indent(line);
+                let rest = &line[at..];
+                let Some(body) = rest.strip_prefix("--") else {
+                    return (line.to_owned(), 0, 0);
+                };
+                let body = body.strip_prefix(' ').unwrap_or(body);
+                let removed = rest.len() - body.len();
+                (format!("{}{body}", &line[..at]), at, -(removed as isize))
+            });
+        } else {
+            let column = code.iter().map(|l| indent(l)).min().unwrap_or(0);
+            self.rewrite_lines(|line| {
+                if line.trim().is_empty() {
+                    return (line.to_owned(), 0, 0);
+                }
+                (
+                    format!("{}-- {}", &line[..column], &line[column..]),
+                    column,
+                    3,
+                )
+            });
+        }
+    }
+
+    /// Indents or outdents every line of the block by four spaces or one tab.
+    fn indent(&mut self, outdent: bool) {
+        self.rewrite_lines(|line| {
+            if outdent {
+                let n = if line.starts_with('\t') {
+                    1
+                } else {
+                    line.len() - line.trim_start_matches(' ').len()
+                }
+                .min(4);
+                (line[n..].to_owned(), 0, -(n as isize))
+            } else if line.is_empty() {
+                (String::new(), 0, 0)
+            } else {
+                (format!("    {line}"), 0, 4)
+            }
+        });
+    }
+
+    fn word_end(&self, from: usize) -> usize {
+        let rest = &self.text[from..];
+        let start = rest
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(rest.len());
+        let tail = &rest[start..];
+        let len = match tail.chars().next() {
+            Some(c) if is_word(c) => tail.find(|c| !is_word(c)),
+            Some(_) => tail.find(|c: char| is_word(c) || c.is_whitespace()),
+            None => Some(0),
+        }
+        .unwrap_or(tail.len());
+        from + start + len
+    }
+
+    fn word_start(&self, from: usize) -> usize {
+        let head = self.text[..from].trim_end();
+        let rest = match head.chars().next_back() {
+            Some(c) if is_word(c) => head.trim_end_matches(is_word),
+            Some(_) => head.trim_end_matches(|c: char| !is_word(c) && !c.is_whitespace()),
+            None => head,
+        };
+        rest.len()
     }
 }
 
@@ -973,6 +1120,106 @@ mod tests {
         assert_eq!(source_line(0, 0), 0);
         assert_eq!(line_start("a\nbc\n", 2), 5);
         assert_eq!(line_start("a\nbc", 9), 4);
+    }
+
+    #[test]
+    fn toggle_line_comments_as_one_undo_step() {
+        let mut e = Editor::new("SELECT 1");
+        e.key("/", true, false, true);
+        assert_eq!(e.text, "-- SELECT 1");
+        assert_eq!(e.location(), (0, 3));
+        e.key("/", true, false, true);
+        assert_eq!(e.text, "SELECT 1");
+        let source = "  a\n    b\n\n  c\nd";
+        let mut e = Editor::new(source);
+        e.click(0, 1, false);
+        e.click(4, 0, true);
+        e.key("/", true, false, true);
+        assert_eq!(e.text, "  -- a\n  --   b\n\n  -- c\nd");
+        assert_eq!(e.selected(), "  -- a\n  --   b\n\n  -- c");
+        e.key("/", true, false, true);
+        assert_eq!(e.text, source);
+        e.key("/", true, false, true);
+        e.history(false);
+        assert_eq!(e.text, source);
+        // A partly commented block gets comments on every line first.
+        let mut e = Editor::new("--a\nb");
+        e.key("a", true, false, true);
+        e.key("/", true, false, true);
+        assert_eq!(e.text, "-- --a\n-- b");
+        let mut field = Editor::new("x");
+        field.key("/", true, false, false);
+        assert_eq!(field.text, "x");
+    }
+
+    #[test]
+    fn tab_indents_selected_lines_and_shift_tab_outdents() {
+        let mut e = Editor::new("a\n  b\n\tc");
+        e.key("a", true, false, true);
+        e.key("tab", false, false, true);
+        assert_eq!(e.text, "    a\n      b\n    \tc");
+        e.key("tab", false, true, true);
+        assert_eq!(e.text, "a\n  b\n\tc");
+        e.key("tab", false, true, true);
+        assert_eq!(e.text, "a\nb\nc");
+        e.history(false);
+        assert_eq!(e.text, "a\n  b\n\tc");
+        let mut e = Editor::new("ab");
+        e.click(0, 1, false);
+        e.key("tab", false, false, true);
+        assert_eq!(e.text, "a    b");
+        e.key("tab", false, true, true);
+        assert_eq!(e.text, "a    b");
+        let mut e = Editor::new("      x");
+        e.key("tab", false, true, true);
+        assert_eq!(e.text, "  x");
+    }
+
+    #[test]
+    fn enter_keeps_the_current_indentation() {
+        let mut e = Editor::new("    SELECT a,");
+        e.key("end", false, false, true);
+        e.key("enter", false, false, true);
+        assert_eq!(e.text, "    SELECT a,\n    ");
+        assert_eq!(e.location(), (1, 4));
+        let mut e = Editor::new("\t  x");
+        e.click(0, 2, false);
+        e.key("enter", false, false, true);
+        assert_eq!(e.text, "\t \n\t  x");
+        e.history(false);
+        assert_eq!(e.text, "\t  x");
+        let mut field = Editor::new("  a");
+        field.key("enter", false, false, false);
+        assert_eq!(field.text, "  a");
+    }
+
+    #[test]
+    fn control_arrows_move_and_delete_by_word() {
+        let mut e = Editor::new("SELECT a.b_c, 42\n  FROM ñandú");
+        let mut stops = vec![];
+        for _ in 0..8 {
+            e.key("right", true, false, true);
+            stops.push(e.cursor);
+        }
+        assert_eq!(stops, [6, 8, 9, 12, 13, 16, 23, 31]);
+        e.key("left", true, false, true);
+        assert_eq!(e.cursor, 24);
+        e.key("left", true, true, true);
+        assert_eq!((e.cursor, e.selected()), (19, "FROM "));
+        e.key("end", true, false, true);
+        e.key("backspace", true, false, true);
+        assert_eq!(e.text, "SELECT a.b_c, 42\n  FROM ");
+        e.key("home", true, false, true);
+        e.key("delete", true, false, true);
+        assert_eq!(e.text, " a.b_c, 42\n  FROM ");
+        e.history(false);
+        assert_eq!(e.text, "SELECT a.b_c, 42\n  FROM ");
+        let mut field = Editor::new("user name");
+        field.key("end", false, false, false);
+        field.key("backspace", true, false, false);
+        assert_eq!(field.text, "user ");
+        field.key("left", true, false, false);
+        assert_eq!(field.cursor, 0);
     }
 
     #[test]

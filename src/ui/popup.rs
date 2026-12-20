@@ -33,6 +33,12 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 "Ctrl+G",
                 Tool(W::Prompt(Dialog::GoToLine)),
             ),
+            (
+                t("Toggle line comment", "Comentar líneas"),
+                "Ctrl+/",
+                ToggleComment,
+            ),
+            (t("Format SQL", "Formatear SQL"), "Ctrl+Shift+F", FormatSql),
         ],
         Menu::View => vec![
             (

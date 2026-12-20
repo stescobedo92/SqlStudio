@@ -194,6 +194,11 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+F / Ctrl+H | Find, or find and replace, in the current script |
 | Enter or F3 / Shift+Enter or Shift+F3 | Next or previous match while searching |
 | Ctrl+G | Go to a line |
+| Ctrl+Shift+F | Format the selection, or the whole script |
+| Ctrl+/ | Add or remove `-- ` on the current or selected lines |
+| Tab / Shift+Tab | Indent or outdent the selected lines |
+| Ctrl+Left / Ctrl+Right | Move by word. Add Shift to select |
+| Ctrl+Backspace / Ctrl+Delete | Delete the previous or next word |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+C | Copy selected text or a selected cell |
 | Shift + mouse wheel | Scroll horizontally |
@@ -205,6 +210,12 @@ Use the arrows beside **Results** to navigate multiple result sets. **Copy** cop
 **Ctrl+F** opens a bar over the editor that highlights every match and shows its position, such as **3 of 12**. Searches ignore case by default, including accented letters such as Ñ and É. **Aa** matches case and **ab** matches whole words. Selected text on one line becomes the search. **Ctrl+H** adds a replace field. **Replace** changes the selected match and moves to the next one. **Replace all** changes every match as one undo step. **Esc** closes the bar and returns to the editor.
 
 **Ctrl+G** moves the cursor to a line. A number beyond the script goes to its first or last line.
+
+### Format SQL and edit lines
+
+**Edit → Format SQL** (**Ctrl+Shift+F**) lays out the selection, or the whole script, with uppercase keywords, four-space indentation and each clause on its own line. Each batch goes through the T-SQL parser, which never runs it, and `GO` lines stay exactly as written. The result keeps every identifier, literal and number as typed, including `N` prefixes and the case of data type names. Only whitespace and keyword case change. If a batch has a syntax error, the script stays unchanged and the status bar names the first error and its line. The parser drops comments, so batches with comments stay as typed, and so does a batch whose layout would need any other change. The status bar counts both. One **Ctrl+Z** undoes the whole format. Format SQL reads T-SQL only, so the SQLite sample keeps its script as typed.
+
+**Enter** keeps the current line's indentation. **Tab** inserts four spaces, or indents every selected line when the selection spans lines. **Shift+Tab** outdents. **Ctrl+/** comments or uncomments lines as one undo step.
 
 ### Copy query results as JSON
 
@@ -241,7 +252,7 @@ cargo test --locked --all-targets
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
-| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs) and [query tabs](src/ui/query.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs) and [query tabs](src/ui/query.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 
 ### Optional verification

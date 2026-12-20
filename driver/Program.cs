@@ -16,6 +16,7 @@ if (args is ["--check-auth"])
     Subscriptions.CheckProtocol();
     ReadQuery.Check();
     ProductionGuard.Check();
+    Formatter.Check();
     return;
 }
 
@@ -86,6 +87,7 @@ sealed class Reply
     // @@TRANCOUNT read on the session after a query. Null when not read.
     public int? Transactions { get; set; }
     public bool ReadOnly { get; set; }
+    public List<Formatted> Formatted { get; } = [];
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -259,6 +261,15 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     break;
                 case "classify":
                     current.ReadOnly = ProductionGuard.ReadOnly(request.Batches ?? []);
+                    break;
+                case "format":
+                    current.Formatted.AddRange(Formatter.Format(request.Batches ?? [], out var invalid));
+                    if (invalid is { Line: var row, Message: var problem })
+                    {
+                        current.ErrorLine = row;
+                        current.Error = $"{T("Syntax error", "Error de sintaxis")} · {T("line", "línea")} {row}\n" +
+                            (problem ?? T("Invalid SQL.", "SQL no válido."));
+                    }
                     break;
                 case "transaction" when db is SqlConnection server && request.Action is "commit" or "rollback":
                     // Fixed statements only, and only from an explicit button in the app.

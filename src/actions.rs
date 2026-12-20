@@ -616,7 +616,8 @@ impl Studio {
             (true, "enter") | (_, "f5") => Cmd::Run,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
-            (true, "f") if !k.shift => Cmd::Find(false),
+            (true, "f") if k.shift => Cmd::FormatSql,
+            (true, "f") => Cmd::Find(false),
             (true, "h") if !k.shift => Cmd::Find(true),
             (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
             (_, "f3") => Cmd::FindNext(!k.shift),
@@ -674,7 +675,7 @@ impl Studio {
         } else {
             d.editor.key(key, ctrl, k.shift, true);
             if matches!(key, "backspace" | "delete" | "enter" | "tab")
-                || ctrl && matches!(key, "z" | "y")
+                || ctrl && matches!(key, "z" | "y" | "/")
             {
                 d.set_dirty(true);
             }
@@ -981,6 +982,18 @@ impl Studio {
             ReplaceAll => self.replace_all(),
             CloseFind => self.close_find(),
             GoToError => self.go_to_error(),
+            FormatSql => self.format_sql(ctx),
+            ToggleComment => {
+                let m = self.metrics();
+                self.grid_focus = false;
+                let doc = self.doc_mut();
+                let before = doc.editor.text.len();
+                doc.editor.toggle_comment();
+                doc.editor.reveal(m.lines, m.cols);
+                if doc.editor.text.len() != before {
+                    doc.set_dirty(true);
+                }
+            }
             _ => {}
         }
     }

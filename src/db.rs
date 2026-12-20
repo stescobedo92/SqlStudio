@@ -100,6 +100,10 @@ pub enum Request {
     Classify {
         batches: Vec<crate::editor::Batch>,
     },
+    /// Parses and lays out the batches. Never runs them.
+    Format {
+        batches: Vec<crate::editor::Batch>,
+    },
     /// Ends the session's open transaction with fixed SQL: `commit` or `rollback`.
     Transaction {
         action: &'static str,
@@ -214,6 +218,15 @@ pub struct Reply {
     pub transactions: Option<u32>,
     #[serde(default, rename = "readOnly")]
     pub read_only: bool,
+    #[serde(default)]
+    pub formatted: Vec<Formatted>,
+}
+
+/// One formatted batch, or the reason it stays as typed: `comments` or `tokens`.
+#[derive(Clone, Deserialize, Debug, Default, PartialEq, Eq)]
+pub struct Formatted {
+    pub text: Option<String>,
+    pub skipped: Option<String>,
 }
 
 /// Una sesión admite una consulta a la vez. La escritura de Cancel es independiente de la lectura.
@@ -753,6 +766,83 @@ mod tests {
         Ok(())
     }
 
+    fn format(bridge: &Bridge, sql: &[&str]) -> Result<Reply> {
+        block_on(bridge.send(Request::Format {
+            batches: texts(sql),
+        }))
+    }
+
+    #[test]
+    fn format_never_executes_anything() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let reply = format(&session, &["delete from Orders", "drop table Orders"])?;
+        assert_eq!(reply.error, None);
+        assert_eq!(
+            reply
+                .formatted
+                .iter()
+                .map(|f| f.text.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("DELETE FROM Orders"), Some("DROP TABLE Orders")]
+        );
+        let count = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
+    fn format_reports_the_first_parse_error_and_changes_nothing() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let mut batches = crate::editor::batches("select 1\nGO\nselect 2\nGO\nselect\nfrom t")
+            .map_err(|line| anyhow::anyhow!("GO on line {line}"))?;
+        batches.push("select 4".into());
+        let reply = block_on(parser.send(Request::Format { batches }))?;
+        assert!(reply.formatted.is_empty());
+        assert_eq!(reply.error_line, Some(6));
+        assert!(reply.error.unwrap().starts_with("Syntax error · line 6\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn format_leaves_batches_with_comments_unchanged() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let reply = format(
+            &parser,
+            &["select 1 -- one", "select /* two */ 2", "select 3"],
+        )?;
+        let skipped: Vec<_> = reply
+            .formatted
+            .iter()
+            .map(|f| f.skipped.as_deref())
+            .collect();
+        assert_eq!(skipped, [Some("comments"), Some("comments"), None]);
+        assert_eq!(reply.formatted[2].text.as_deref(), Some("SELECT 3"));
+        Ok(())
+    }
+
+    #[test]
+    fn format_refuses_a_batch_whose_tokens_would_change() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        // The generator writes `total = 1` as `1 AS total`, which moves tokens.
+        let reply = format(
+            &parser,
+            &[
+                "select total = 1 from t",
+                "select n'ñ' x, [A b], 1.50 from t",
+            ],
+        )?;
+        assert_eq!(reply.formatted[0].text, None);
+        assert_eq!(reply.formatted[0].skipped.as_deref(), Some("tokens"));
+        assert_eq!(
+            reply.formatted[1].text.as_deref(),
+            Some("SELECT n'ñ' x,\n       [A b],\n       1.50\nFROM t")
+        );
+        Ok(())
+    }
+
     #[test]
     fn sample_sessions_always_report_no_open_transaction() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
@@ -863,6 +953,20 @@ mod tests {
         let exists = run("SELECT OBJECT_ID('tempdb..#kept');")?;
         assert!(exists.sets[0].rows[0][0].is_some());
         run("DROP TABLE #kept;")?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_format_never_runs_the_script() -> Result<()> {
+        let session = local_server()?;
+        let formatted = format(&session, &["create table #fmt (id int)"])?;
+        assert_eq!(
+            formatted.formatted[0].text.as_deref(),
+            Some("CREATE TABLE #fmt (\n    id int\n)")
+        );
+        let exists = script(&session, "SELECT OBJECT_ID('tempdb..#fmt');")?;
+        assert_eq!(exists.sets[0].rows[0][0], None);
         Ok(())
     }
 
