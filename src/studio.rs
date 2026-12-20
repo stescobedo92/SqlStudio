@@ -14,8 +14,10 @@ mod connections;
 mod find;
 mod format;
 mod safety;
+mod view;
 pub use find::Find;
 pub use safety::{Guarded, transaction_count};
+pub use view::GridView;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
 
 use crate::{
@@ -135,6 +137,9 @@ pub enum Cmd {
     RunProduction,
     FormatSql,
     ToggleComment,
+    /// Sort the loaded rows by this column. Never re-queries the server.
+    Sort(usize),
+    GridFilter,
 }
 
 #[derive(Default)]
@@ -336,7 +341,14 @@ pub struct Document {
     pub output: Output,
     pub row: usize,
     pub col: usize,
+    /// The active cell as a view position and a column.
     pub selected: Option<(usize, usize)>,
+    /// The other corner of a Shift selection.
+    pub anchor: Option<(usize, usize)>,
+    /// One view per result set, created when the user sorts or filters it.
+    pub views: Vec<GridView>,
+    /// The filter box has the keyboard while the grid has focus.
+    pub filtering: bool,
     pub status: Status,
     /// Editor line where the last run's SQL started, for its error line.
     pub origin: usize,
@@ -357,6 +369,9 @@ impl Document {
             row: 0,
             col: 0,
             selected: None,
+            anchor: None,
+            views: Vec::new(),
+            filtering: false,
             status: Status::Ready,
             origin: 0,
         }
@@ -388,10 +403,18 @@ impl Document {
                 .as_ref()
                 .is_some_and(|(db, item)| db == database && item == object)
     }
+    /// Called after a new result arrives: its sets start in their loaded order.
     pub fn reset_grid(&mut self) {
+        self.reset_scroll();
+        self.views.clear();
+    }
+    /// Called when switching sets or panes: each set keeps its own view.
+    pub fn reset_scroll(&mut self) {
         self.row = 0;
         self.col = 0;
         self.selected = None;
+        self.anchor = None;
+        self.filtering = false;
     }
     pub fn json(&self) -> Option<&JsonView> {
         match &self.output {

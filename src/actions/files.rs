@@ -58,8 +58,21 @@ impl Document {
         match &self.output {
             Output::Json(view) if !csv => Some(view.text.clone()),
             Output::Messages if !csv => Some(self.result_messages(t)),
-            _ => self.grid().map(|grid| table(grid, csv)),
+            // Copy and CSV write the rows the view shows, in its order.
+            _ => self.view_grid().map(|grid| table(&grid, csv)),
         }
+    }
+
+    /// Ctrl+C in the grid. A single cell keeps its exact value. A range goes
+    /// through `table`, with its column names, like Copy.
+    pub(crate) fn copy_cells(&self) -> Option<String> {
+        let (rows, cols) = self.range()?;
+        if rows.start() == rows.end() && cols.start() == cols.end() {
+            let row = self.row_at(*rows.start())?;
+            let cell = self.grid()?.rows.get(row)?.get(*cols.start())?;
+            return Some(cell.as_deref().unwrap_or("NULL").into());
+        }
+        Some(table(&self.range_grid()?, false))
     }
 }
 
@@ -251,6 +264,39 @@ mod tests {
             table(&g, true),
             "\"A\"\r\n\"'\"\"=1+1\"\"\"\r\n\"' \"\"@SUM(A1)\"\r\n\"\"\"plain\"\"\"\r\n"
         );
+    }
+
+    #[test]
+    fn copies_follow_the_sorted_filtered_view_and_still_neutralize_formulas() {
+        let t = sql_studio::preferences::Language::En.translator();
+        let mut doc = Document::new("test.sql".into(), "");
+        doc.result.sets.push(Grid {
+            columns: vec!["A".into(), "B".into()],
+            kinds: vec!["sn".into(), "sn".into(), "sn".into()],
+            rows: vec![
+                vec![Some("=1+1".into()), Some("2".into())],
+                vec![Some("plain".into()), Some("1".into())],
+                vec![Some("@SUM(A1)".into()), Some("3".into())],
+            ],
+            truncated: false,
+        });
+        doc.sort_column(1);
+        doc.sort_column(1);
+        doc.edit_filter(|e| e.replace("1", false));
+        assert_eq!(
+            doc.output_text(false, t).unwrap(),
+            "A\tB\r\n'@SUM(A1)\t3\r\n'=1+1\t2\r\nplain\t1\r\n"
+        );
+        doc.edit_filter(|e| e.replace("+", false));
+        assert_eq!(
+            doc.output_text(true, t).unwrap(),
+            "\"A\",\"B\"\r\n\"'=1+1\",\"2\"\r\n"
+        );
+        assert_eq!(doc.result.sets[0].rows[0][0].as_deref(), Some("=1+1"));
+        doc.press_cell(0, 0, false);
+        assert_eq!(doc.copy_cells().as_deref(), Some("=1+1"));
+        doc.press_cell(0, 1, true);
+        assert_eq!(doc.copy_cells().as_deref(), Some("A\tB\r\n'=1+1\t2\r\n"));
     }
 
     #[test]

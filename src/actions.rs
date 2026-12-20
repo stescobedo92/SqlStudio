@@ -95,6 +95,9 @@ impl TypedActionView for Studio {
                 {
                     find.focused = false;
                 }
+                if *cmd != Cmd::GridFilter {
+                    self.doc_mut().filtering = false;
+                }
                 // Selecting a server can collapse the previous tree and move the clicked row.
                 let previous = self.last_session_click.take();
                 let target = if *count == 2
@@ -137,6 +140,10 @@ impl TypedActionView for Studio {
                         self.drag = *cmd;
                         self.point(*x, *y, *shift, *count);
                     }
+                    Cmd::Cell(i, j) => {
+                        self.doc_mut().press_cell(i, j, *shift);
+                        self.grid_focus = true;
+                    }
                     _ => self.command(*cmd, ctx),
                 }
             }
@@ -147,7 +154,7 @@ impl TypedActionView for Studio {
                 if self.confirm.is_none()
                     && !self.about
                     && self.menu.is_none()
-                    && !self.grid_focus
+                    && (!self.grid_focus || self.doc().filtering)
                     && !self.form.as_ref().is_some_and(|f| f.details)
                 {
                     let chars: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -349,7 +356,8 @@ impl Studio {
                         g.columns.len().saturating_sub(1),
                     );
                 } else {
-                    d.row = shifted(d.row, dy, g.rows.len().saturating_sub(m.rows));
+                    let visible = d.visible();
+                    d.row = shifted(d.row, dy, visible.saturating_sub(m.rows));
                 }
             }
         } else {
@@ -373,6 +381,13 @@ impl Studio {
     pub(crate) fn insert(&mut self, text: &str) {
         let t = self.t();
         let m = self.metrics();
+        if self.grid_focus && self.doc().filtering && self.form.is_none() {
+            let line = text.lines().next().unwrap_or_default();
+            if self.doc().filter_text().len() + line.len() <= 4096 {
+                self.doc_mut().edit_filter(|e| e.replace(line, false));
+            }
+            return;
+        }
         if self.desk.prompt.is_some() || self.desk.composing {
             let cols = self.extra_cols();
             if let Some(e) = self.extra_editor()
@@ -453,6 +468,20 @@ impl Studio {
             }
             return;
         }
+        if self.grid_focus && self.form.is_none() && self.doc().filtering {
+            if cmd == Cmd::Paste {
+                self.insert(&ctx.clipboard().read().plain_text);
+            } else if let Some(filter) = self.doc().view().map(|v| v.filter.selected())
+                && !filter.is_empty()
+            {
+                ctx.clipboard()
+                    .write(ClipboardContent::plain_text(filter.into()));
+                if cmd == Cmd::Cut {
+                    self.insert("");
+                }
+            }
+            return;
+        }
         if self.grid_focus && self.form.is_none() && self.doc().json().is_some() {
             if cmd == Cmd::Copy {
                 self.files(Cmd::CopyGrid, ctx);
@@ -467,13 +496,8 @@ impl Studio {
             return;
         }
         if self.grid_focus && self.form.is_none() {
-            let d = self.doc();
-            if let (Some(grid), Some((i, j))) = (d.grid(), d.selected)
-                && let Some(cell) = grid.rows.get(i).and_then(|r| r.get(j))
-            {
-                ctx.clipboard().write(ClipboardContent::plain_text(
-                    cell.as_deref().unwrap_or("NULL").into(),
-                ));
+            if let Some(text) = self.doc().copy_cells() {
+                ctx.clipboard().write(ClipboardContent::plain_text(text));
             }
             return;
         }
@@ -508,7 +532,11 @@ impl Studio {
                 self.command(Cmd::Dismiss, ctx);
             } else if self.desk.composing {
                 self.desk.composing = false;
-            } else if self.find_focused() || self.find.is_some() && !self.conn().busy {
+            } else if self.find_focused() {
+                self.close_find();
+            } else if self.grid_focus && self.doc_mut().clear_filter() {
+                // Esc empties the result filter before it stops a query.
+            } else if self.find.is_some() && !self.conn().busy {
                 self.close_find();
             } else if self.conn().busy {
                 self.command(Cmd::Stop, ctx);
@@ -631,32 +659,23 @@ impl Studio {
             self.find_key(key, ctrl, k.shift);
             return;
         }
+        if self.grid_focus && self.doc().filtering {
+            let d = self.doc_mut();
+            if matches!(key, "enter" | "tab" | "down") {
+                d.filtering = false;
+            } else {
+                d.edit_filter(|e| e.key(key, ctrl, k.shift, false));
+            }
+            return;
+        }
         if self.grid_focus
             && matches!(
                 key,
                 "up" | "down" | "left" | "right" | "pageup" | "pagedown"
             )
         {
-            let d = self.doc_mut();
-            if let Some(g) = d.grid() {
-                let (mut i, mut j) = d.selected.unwrap_or((0, 0));
-                match key {
-                    "up" => i = i.saturating_sub(1),
-                    "down" => i += 1,
-                    "left" => j = j.saturating_sub(1),
-                    "right" => j += 1,
-                    "pageup" => i = i.saturating_sub(m.rows),
-                    "pagedown" => i += m.rows,
-                    _ => {}
-                }
-                i = i.min(g.rows.len().saturating_sub(1));
-                j = j.min(g.columns.len().saturating_sub(1));
-                d.selected = Some((i, j));
-                d.row = d.row.min(i).max((i + 1).saturating_sub(m.rows));
-                if j < d.col || j >= d.col + ((m.right - m.x - 53.) / 320.).max(1.) as usize {
-                    d.col = j;
-                }
-            }
+            let cols = ((m.right - m.x - 53.) / 320.).max(1.) as usize;
+            self.doc_mut().move_cell(key, k.shift, m.rows, cols);
             return;
         }
         self.grid_focus = false;
@@ -923,11 +942,19 @@ impl Studio {
                 } else {
                     Output::Table
                 };
-                doc.reset_grid();
+                doc.reset_scroll();
                 self.grid_focus = doc.json().is_some();
             }
             Cell(i, j) => {
-                self.doc_mut().selected = Some((i, j));
+                self.doc_mut().press_cell(i, j, false);
+                self.grid_focus = true;
+            }
+            Sort(col) if self.doc().grid().is_some_and(|g| col < g.columns.len()) => {
+                self.doc_mut().sort_column(col);
+                self.grid_focus = true;
+            }
+            GridFilter if self.doc().grid().is_some() => {
+                self.doc_mut().filtering = true;
                 self.grid_focus = true;
             }
             NextCols => {

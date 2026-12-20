@@ -200,7 +200,8 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Left / Ctrl+Right | Move by word. Add Shift to select |
 | Ctrl+Backspace / Ctrl+Delete | Delete the previous or next word |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
-| Ctrl+C | Copy selected text or a selected cell |
+| Ctrl+C | Copy selected text, a selected cell or a range of cells |
+| Shift+click / Shift+arrows | Select a range of result cells |
 | Shift + mouse wheel | Scroll horizontally |
 
 Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. Both represent nulls as `NULL` and prefix formula-like text with an apostrophe, so a spreadsheet shows the value and never evaluates it. The CSV writer also quotes fields. Copying a single cell keeps its exact value.
@@ -216,6 +217,14 @@ Use the arrows beside **Results** to navigate multiple result sets. **Copy** cop
 **Edit → Format SQL** (**Ctrl+Shift+F**) lays out the selection, or the whole script, with uppercase keywords, four-space indentation and each clause on its own line. Each batch goes through the T-SQL parser, which never runs it, and `GO` lines stay exactly as written. The result keeps every identifier, literal and number as typed, including `N` prefixes and the case of data type names. Only whitespace and keyword case change. If a batch has a syntax error, the script stays unchanged and the status bar names the first error and its line. The parser drops comments, so batches with comments stay as typed, and so does a batch whose layout would need any other change. The status bar counts both. One **Ctrl+Z** undoes the whole format. Format SQL reads T-SQL only, so the SQLite sample keeps its script as typed.
 
 **Enter** keeps the current line's indentation. **Tab** inserts four spaces, or indents every selected line when the selection spans lines. **Shift+Tab** outdents. **Ctrl+/** comments or uncomments lines as one undo step.
+
+### Sort, filter and summarize results
+
+Click a column header to sort the loaded rows in ascending order, again for descending order and a third time to restore the loaded order. Numbers sort by value, including decimals and negatives, booleans sort false before true and text ignores case. Equal values keep their loaded order and NULLs always go last. Type in **Filter loaded rows** to keep the rows that contain the text in any column, ignoring case. NULL cells never match. The bar shows how many loaded rows match, and **Esc** clears the filter. Each result set keeps its own sort and filter until the next run.
+
+Shift+click or Shift with the arrow keys selects a range. The bar then counts its non-null cells and, for numeric cells, shows the sum, average, minimum and maximum. These are exact for decimals. A sum or average beyond 38 digits shows —.
+
+Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as the **(limit)** indicator shows, and never query the server again. The grid, **Copy**, **CSV** and **Ctrl+C** follow the current sort and filter. **Ctrl+C** on a range copies it with column names. The JSON view, **Send preview** and assistant results always use the rows as loaded.
 
 ### Copy query results as JSON
 

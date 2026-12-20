@@ -41,6 +41,8 @@ pub const TREE_ROW: f32 = 26.;
 pub const TOP: f32 = 83.;
 pub const EDIT_Y: f32 = 128.;
 pub const BOTTOM: f32 = 26.;
+/// The filter and summary row between the result tabs and the grid.
+pub const VIEW_BAR: f32 = 34.;
 #[derive(Clone, Copy)]
 pub struct Metrics {
     pub w: f32,
@@ -98,7 +100,7 @@ impl Metrics {
         let text_x = x + 65.;
         let lines = ((split - EDIT_Y - 7.) / LINE).max(1.) as usize;
         let cols = ((right - text_x - 20.) / s.fonts.advance).max(1.) as usize;
-        let rows = ((end - split - 69.) / ROW).max(1.) as usize;
+        let rows = ((end - split - 69. - VIEW_BAR) / ROW).max(1.) as usize;
         let tree_rows = ((end - TOP - 81.) / TREE_ROW).max(1.) as usize;
         let form_w = (w - 24.).min(510.);
         let form_h = (h - 18.).min(512.);
@@ -387,7 +389,8 @@ impl Element for Surface {
                     Cmd::Editor
                     | Cmd::Tool(Tool::Field(_) | Tool::Compose)
                     | Cmd::Field(_)
-                    | Cmd::FindField(_) => Cursor::IBeam,
+                    | Cmd::FindField(_)
+                    | Cmd::GridFilter => Cursor::IBeam,
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
                     Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,

@@ -215,6 +215,7 @@ impl Canvas<'_> {
                 Cmd::Export,
                 DIM,
             );
+            self.view_bar(s, grid);
             self.grid(s, grid, &widths);
         } else if matches!(doc.output, Output::Messages) {
             self.tool(
@@ -284,29 +285,138 @@ impl Canvas<'_> {
         }
     }
 
+    // Filter box, visible row count and the totals of the selected cells.
+    // Everything here works on the rows already loaded and never re-queries.
+    fn view_bar(&mut self, s: &Studio, grid: &Grid) {
+        let m = self.m;
+        let t = s.t();
+        let doc = s.doc();
+        let (x, y) = (m.x, m.split + 36.);
+        self.rect(r(x, y + VIEW_BAR - 1., m.w - x, 1.), EDGE);
+        let width = ((m.w - x) * 0.3).clamp(150., 250.);
+        let empty = sql_studio::editor::Editor::default();
+        self.input_box(
+            r(x + 8., y + 3., width, 28.),
+            doc.view().map_or(&empty, |v| &v.filter),
+            Cmd::GridFilter,
+            s.grid_focus && doc.filtering,
+            false,
+            t("Filter loaded rows", "Filtrar filas cargadas"),
+        );
+        let loaded = grid.rows.len();
+        let mut count = if doc.filter_text().is_empty() {
+            format!("{loaded} {}", t("loaded rows", "filas cargadas"))
+        } else {
+            format!(
+                "{} {} {loaded} {}",
+                doc.visible(),
+                t("of", "de"),
+                t("loaded rows", "filas cargadas")
+            )
+        };
+        if grid.truncated {
+            count.push_str(t(" (limit)", " (límite)"));
+        }
+        let left = x + width + 20.;
+        let count_width = count.chars().count() as f32 * 7. + 18.;
+        self.text(r(left, y + 9., count_width, 19.), count, DIM, 13., false);
+        let note = match doc.summary() {
+            Some(sum) => {
+                let mut parts = vec![format!("{} {}", t("Count", "Recuento"), sum.count)];
+                if sum.numbers > 0 {
+                    let exact = |v: Option<String>| v.unwrap_or_else(|| "—".into());
+                    parts.push(format!("{} {}", t("Sum", "Suma"), exact(sum.sum)));
+                    parts.push(format!("{} {}", t("Avg", "Prom."), exact(sum.avg)));
+                    parts.push(format!("{} {}", t("Min", "Mín."), exact(sum.min)));
+                    parts.push(format!("{} {}", t("Max", "Máx."), exact(sum.max)));
+                }
+                parts.join("  ·  ")
+            }
+            None => t(
+                "Sort and filter use loaded rows only",
+                "Orden y filtro usan solo las filas cargadas",
+            )
+            .into(),
+        };
+        let start = left + count_width;
+        if m.w - 12. - start > 60. {
+            self.text(
+                r(start, y + 9., m.w - 12. - start, 19.),
+                note,
+                DIM,
+                13.,
+                false,
+            );
+        }
+    }
+
     fn grid(&mut self, s: &Studio, grid: &Grid, widths: &[f32]) {
         let m = self.m;
         let doc = s.doc();
-        let top = doc.row.min(grid.rows.len().saturating_sub(m.rows));
-        let y = m.split + 36.;
+        let total = doc.visible();
+        let top = doc.row.min(total.saturating_sub(m.rows));
+        let y = m.split + 36. + VIEW_BAR;
         let x = m.x;
         let mut px = x + 43.;
         self.rect(r(x, y, m.w - x, 29.), GRID_HEADER);
         self.rect(r(x, y + 28., m.w - x, 1.), EDGE);
         self.text(r(x + 18., y + 5., 25., 20.), "#", DIM, 13., true);
         for (n, &width) in widths.iter().enumerate() {
+            let col = n + doc.col;
+            let cmd = Cmd::Sort(col);
+            if self.hot(cmd) {
+                self.rect(r(px, y, width, 28.), TAB_HOT);
+            }
+            self.hit(r(px, y, width, 28.), cmd);
+            let arrow = match doc.sorted(col) {
+                Some(sql_studio::grid::Direction::Ascending) => "↑",
+                Some(sql_studio::grid::Direction::Descending) => "↓",
+                None => "",
+            };
             self.text(
-                r(px + 10., y + 5., width - 14., 20.),
-                &grid.columns[n + doc.col],
+                r(
+                    px + 10.,
+                    y + 5.,
+                    width - if arrow.is_empty() { 14. } else { 32. },
+                    20.,
+                ),
+                &grid.columns[col],
                 INK,
                 13.5,
                 true,
             );
+            if !arrow.is_empty() {
+                self.text(
+                    r(px + width - 22., y + 4., 16., 20.),
+                    arrow,
+                    BLUE,
+                    14.,
+                    true,
+                );
+            }
             px += width;
         }
-        let bottom = y + 29. + m.rows.min(grid.rows.len()) as f32 * ROW;
-        for (i, row) in grid.rows.iter().enumerate().skip(top).take(m.rows) {
-            let py = y + 29. + (i - top) as f32 * ROW;
+        let shown = m.rows.min(total.saturating_sub(top));
+        let bottom = y + 29. + shown as f32 * ROW;
+        if total == 0 && !grid.rows.is_empty() {
+            self.label(
+                x + 20.,
+                y + 40.,
+                m.w - x - 40.,
+                s.t()(
+                    "No loaded rows match the filter.",
+                    "Ninguna fila cargada coincide con el filtro.",
+                ),
+                DIM,
+            );
+        }
+        let range = doc.range();
+        for pos in top..top + shown {
+            let Some(i) = doc.row_at(pos) else {
+                break;
+            };
+            let row = &grid.rows[i];
+            let py = y + 29. + (pos - top) as f32 * ROW;
             self.rect(r(x, py, 43., ROW), FAINT);
             self.text(
                 r(x + 9., py + 4., 33., 20.),
@@ -319,10 +429,15 @@ impl Canvas<'_> {
             for (j, &w) in widths.iter().enumerate() {
                 let col = j + doc.col;
                 let area = r(px, py, w, ROW);
-                self.hit(area, Cmd::Cell(i, col));
-                if doc.selected == Some((i, col)) {
+                self.hit(area, Cmd::Cell(pos, col));
+                let in_range = range
+                    .as_ref()
+                    .is_some_and(|(rows, cols)| rows.contains(&pos) && cols.contains(&col));
+                if doc.selected == Some((pos, col)) {
                     self.rect(area, BLUE);
                     self.rect(r(px + 1., py + 1., w - 2., ROW - 2.), PALE);
+                } else if in_range {
+                    self.rect(area, SELECTION);
                 } else if row[col].is_none() {
                     self.rect(area, NULL_CELL);
                 }
@@ -344,13 +459,6 @@ impl Canvas<'_> {
             px += w;
             self.rect(r(px, y, 1., bottom - y), EDGE);
         }
-        self.scroller(
-            m.w - 8.,
-            y + 32.,
-            m.end - y - 35.,
-            top,
-            m.rows,
-            grid.rows.len(),
-        );
+        self.scroller(m.w - 8., y + 32., m.end - y - 35., top, m.rows, total);
     }
 }

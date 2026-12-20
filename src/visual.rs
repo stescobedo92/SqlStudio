@@ -55,7 +55,47 @@ fn execute(s: &mut Studio, ctx: &mut Ctx<'_>) {
 
 fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
     use crate::workbench::{Dialog, Panel, Tool};
+    let column = |s: &Studio, name: &str| {
+        s.doc()
+            .grid()
+            .and_then(|g| g.columns.iter().position(|c| c == name))
+            .ok_or_else(|| anyhow::anyhow!("Missing column {name}"))
+    };
     match stage {
+        "grid-view" => {
+            // Sort, filter and select loaded rows. The result itself never changes.
+            let total = column(s, "Total")?;
+            press(s, ctx, Cmd::Sort(total));
+            press(s, ctx, Cmd::Sort(total));
+            press(s, ctx, Cmd::GridFilter);
+            s.handle_action(&Input::Text("mon".into()), ctx);
+            let shown = s.doc().visible();
+            ensure!(shown > 1 && shown < 60, "{shown} rows");
+            press(s, ctx, Cmd::Cell(0, total));
+            s.handle_action(&Input::Press(Cmd::Cell(3, total), 0., 0., true, 1), ctx);
+            s.handle_action(&Input::Release, ctx);
+            let summary = s.doc().summary().unwrap();
+            ensure!(summary.numbers == 4 && summary.sum.is_some());
+            ensure!(s.doc().grid().unwrap().rows[0][0].as_deref() == Some("1084"));
+        }
+        "grid-view-es" => {
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+        }
+        "grid-reset" => {
+            s.handle_action(
+                &Input::Key(Keystroke {
+                    key: "escape".into(),
+                    ..Default::default()
+                }),
+                ctx,
+            );
+            ensure!(s.doc().filter_text().is_empty() && s.doc().visible() == 60);
+            press(s, ctx, Cmd::Sort(column(s, "Total")?));
+            ensure!(s.doc().row_at(0) == Some(0));
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+        }
         "assistant" => {
             press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
             press(s, ctx, Cmd::Tool(Tool::Agent(2)));
@@ -597,6 +637,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
             }
             for stage in [
                 "studio",
+                "grid-view",
+                "grid-view-es",
+                "grid-reset",
                 "assistant",
                 "agent-menu",
                 "sign-in",
