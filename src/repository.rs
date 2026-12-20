@@ -91,6 +91,14 @@ fn run(dir: &Path, args: &[&str], probe: bool) -> Result<String> {
         // A folder that merely looks like a bare repository is not one.
         "-c",
         "safe.bareRepository=explicit",
+        // Git never enters a submodule for the app. The review covered only
+        // the top repository, never the settings and hooks of a nested one.
+        "-c",
+        "submodule.recurse=false",
+        "-c",
+        "fetch.recurseSubmodules=false",
+        "-c",
+        "push.recurseSubmodules=no",
     ]);
     if probe {
         cmd.args(["-c", "core.fsmonitor=false"])
@@ -351,6 +359,8 @@ impl Repo {
                 "--no-renames",
                 "-z",
                 "--untracked-files=all",
+                // Checking a submodule runs Git inside it with its own filters.
+                "--ignore-submodules=all",
             ],
         )?;
         let changes: HashMap<_, _> = status
@@ -413,6 +423,47 @@ mod tests {
             Outcome::Ready(repo) => repo,
             Outcome::Review(review) => panic!("needs review: {:?}", review.findings),
         }
+    }
+
+    // Builds a fixture the way a third party would: plain Git, a throwaway
+    // identity, and local submodule URLs allowed.
+    fn setup(dir: &Path, args: &[&str]) -> Result<()> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "protocol.file.allow=always",
+                "-c",
+                "advice.addEmbeddedRepo=false",
+            ])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null())
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
+    // A path the shell that runs Git commands accepts on every platform.
+    fn sh_path(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "/")
+    }
+
+    fn toplevel(dir: &Path) -> Result<PathBuf> {
+        Ok(PathBuf::from(
+            probe(dir, &["rev-parse", "--show-toplevel"])?.trim_end_matches(['\n', '\r']),
+        ))
     }
 
     // A hook that leaves a file beside the checkout if Git ever runs it.
@@ -484,6 +535,90 @@ mod tests {
         assert!(matches!(review.op, Operation::Commit(..)));
         assert!(!temp.path().join("hook-ran").exists());
         assert!(git(&dir, &["rev-parse", "--verify", "HEAD"]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn looking_never_runs_a_nested_repository_filter() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("checkout");
+        let nested = dir.join("sub");
+        fs::create_dir_all(&nested)?;
+        setup(&dir, &["init"])?;
+        setup(&nested, &["init"])?;
+        fs::write(nested.join(".gitattributes"), "* filter=x\n")?;
+        fs::write(nested.join("data.txt"), "hello\n")?;
+        setup(&nested, &["add", "-A"])?;
+        setup(&nested, &["commit", "-m", "nested"])?;
+        fs::write(dir.join("a.sql"), "SELECT 1;")?;
+        setup(&dir, &["add", "a.sql", "sub"])?;
+        setup(&dir, &["commit", "-m", "top"])?;
+        // Only the nested repository names a program. The review never sees it.
+        let marker = sh_path(&temp.path().join("filter-ran"));
+        let filter = format!("echo run > '{marker}'; cat");
+        setup(&nested, &["config", "filter.x.clean", &filter])?;
+        // A new timestamp makes Git compare the file's content again.
+        fs::write(nested.join("data.txt"), "hello\n")?;
+
+        let repo = ready(Repo::run(dir, Operation::Open, &HashSet::new())?);
+        assert_eq!(repo.files.len(), 1);
+        assert!(!temp.path().join("filter-ran").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn pull_and_push_never_enter_a_submodule() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let base = temp.path();
+        let (library, project) = (base.join("library"), base.join("project"));
+        fs::create_dir_all(&library)?;
+        fs::create_dir_all(&project)?;
+        setup(&library, &["init"])?;
+        fs::write(library.join("f.txt"), "one\n")?;
+        setup(&library, &["add", "f.txt"])?;
+        setup(&library, &["commit", "-m", "one"])?;
+        setup(&project, &["init"])?;
+        fs::write(project.join("a.sql"), "SELECT 1;")?;
+        setup(&project, &["add", "a.sql"])?;
+        setup(&project, &["submodule", "add", "../library", "sub"])?;
+        setup(&project, &["commit", "-m", "top"])?;
+        setup(base, &["clone", "--bare", "project", "origin.git"])?;
+        setup(
+            base,
+            &["clone", "--recurse-submodules", "origin.git", "top"],
+        )?;
+        // Upstream moves the submodule to a commit the checkout lacks.
+        fs::write(library.join("f.txt"), "two\n")?;
+        setup(&library, &["commit", "-am", "two"])?;
+        setup(
+            base,
+            &["clone", "--recurse-submodules", "origin.git", "work"],
+        )?;
+        setup(&base.join("work/sub"), &["pull", "origin", "main"])?;
+        setup(&base.join("work"), &["commit", "-am", "bump"])?;
+        setup(&base.join("work"), &["push", "origin", "HEAD:main"])?;
+        // The submodule's own settings name a program for its transport.
+        let top = base.join("top");
+        let marker = sh_path(&base.join("submodule-ran"));
+        let command = format!("echo run > '{marker}'; false");
+        let sub = top.join("sub");
+        setup(&sub, &["config", "core.sshCommand", &command])?;
+        setup(
+            &sub,
+            &["config", "remote.origin.url", "ssh://example.invalid/x.git"],
+        )?;
+        // The user trusted what the review of the top repository showed.
+        let trusted = HashSet::from([toplevel(&top)?]);
+
+        ready(Repo::run(top.clone(), Operation::Pull, &trusted)?);
+        assert!(!base.join("submodule-ran").exists());
+
+        fs::write(sub.join("f.txt"), "local\n")?;
+        setup(&sub, &["commit", "-am", "local"])?;
+        setup(&top, &["commit", "-am", "local bump"])?;
+        setup(&top, &["config", "push.recurseSubmodules", "on-demand"])?;
+        ready(Repo::run(top, Operation::Push, &trusted)?);
+        assert!(!base.join("submodule-ran").exists());
         Ok(())
     }
 
