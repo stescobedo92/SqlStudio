@@ -224,6 +224,19 @@ impl Canvas<'_> {
                 Cmd::CopyGrid,
                 DIM,
             );
+            if let Some(line) = s.error_target() {
+                let label = format!("{} {}", t("Go to line", "Ir a la línea"), line + 1);
+                let w = if tiny { 34. } else { 182. };
+                if m.w - 44. - w > tx + 100. {
+                    self.tool(
+                        r(m.w - 44. - w, y + 4., w, 28.),
+                        "chevron-right.svg",
+                        if tiny { "" } else { &label },
+                        Cmd::GoToError,
+                        BLUE,
+                    );
+                }
+            }
             let msg = doc.result_messages(t);
             let max = ((m.w - x - 34.) / s.fonts.advance).floor().max(1.) as usize;
             let mut lines = vec![];

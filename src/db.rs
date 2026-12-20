@@ -198,6 +198,9 @@ pub struct Reply {
     pub error: Option<String>,
     pub elapsed: u64,
     pub affected: u64,
+    /// Line of a SQL Server error in the executed text, outside any procedure.
+    #[serde(default, rename = "errorLine")]
+    pub error_line: Option<usize>,
 }
 
 /// Una sesión admite una consulta a la vez. La escritura de Cancel es independiente de la lectura.
@@ -697,6 +700,61 @@ mod tests {
         let text = reply.sets[0].rows[0][0].as_ref().unwrap();
         assert!(text.ends_with("1…"));
         assert!(!text.contains('�'));
+        Ok(())
+    }
+
+    fn local_server() -> Result<Bridge> {
+        let session = Bridge::open(Language::En.translator())?;
+        let server = env::var("SQLSTUDIO_TEST_SERVER")?;
+        let reply = block_on(session.send(Request::Connect {
+            auth: Auth::Windows,
+            trust: server.to_lowercase().starts_with("(localdb)\\"),
+            server,
+            database: "tempdb".into(),
+            user: String::new(),
+            password: String::new(),
+        }))?;
+        ensure!(reply.connected && reply.error.is_none(), "{reply:?}");
+        Ok(session)
+    }
+
+    fn script(session: &Bridge, sql: &str) -> Result<Reply> {
+        block_on(session.send(Request::Query {
+            batches:
+                crate::editor::batches(sql).map_err(|line| anyhow::anyhow!("GO on line {line}"))?,
+        }))
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_reports_error_lines_outside_procedures() -> Result<()> {
+        let session = local_server()?;
+        // An error in a later batch reports its line in the whole script.
+        let failed = script(
+            &session,
+            "SELECT 1;\nGO\nSELECT 2;\nSELECT CAST('x' AS int);",
+        )?;
+        assert!(failed.error.is_some());
+        assert_eq!(failed.error_line, Some(4));
+        // In a selection the line counts from the selection, and the app adds its start.
+        let mut editor =
+            crate::editor::Editor::new("SELECT 1;\nGO\nSELECT 2;\n\nSELECT CAST('y' AS int);");
+        editor.click(2, 0, false);
+        editor.click(4, 24, true);
+        let selected = script(&session, editor.script())?;
+        assert_eq!(selected.error_line, Some(3));
+        assert_eq!(crate::editor::source_line(editor.script_line(), 3), 4);
+        // A line inside a procedure belongs to its definition.
+        script(
+            &session,
+            "CREATE PROCEDURE #fails AS\nSELECT 1;\nSELECT CAST('z' AS int);",
+        )?;
+        let inside = script(&session, "EXEC #fails;")?;
+        assert!(
+            inside.error.is_some() && inside.error_line.is_none(),
+            "{inside:?}"
+        );
+        assert_eq!(script(&session, "DROP PROCEDURE #fails;")?.error, None);
         Ok(())
     }
 

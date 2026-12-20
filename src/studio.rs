@@ -11,6 +11,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 mod connections;
+mod find;
+pub use find::Find;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
 
 use crate::{
@@ -108,6 +110,17 @@ pub enum Cmd {
     SplitY,
     NextCols,
     PrevCols,
+    /// Opens the find bar, with the replace field when true.
+    Find(bool),
+    FindField(usize),
+    /// Next match when true, previous otherwise.
+    FindNext(bool),
+    FindCase,
+    FindWord,
+    ReplaceOne,
+    ReplaceAll,
+    CloseFind,
+    GoToError,
 }
 
 #[derive(Default)]
@@ -309,6 +322,8 @@ pub struct Document {
     pub col: usize,
     pub selected: Option<(usize, usize)>,
     pub status: Status,
+    /// Editor line where the last run's SQL started, for its error line.
+    pub origin: usize,
 }
 
 impl Document {
@@ -327,6 +342,7 @@ impl Document {
             col: 0,
             selected: None,
             status: Status::Ready,
+            origin: 0,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -597,6 +613,9 @@ pub struct Studio {
     pub menu_top: usize,
     pub next_tab: usize,
     pub grid_focus: bool,
+    pub find: Option<Find>,
+    /// A short message in the status bar until the next input. True marks an error.
+    pub notice: Option<(String, bool)>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -648,6 +667,8 @@ impl Studio {
             menu_top: 0,
             next_tab: 2,
             grid_focus: false,
+            find: None,
+            notice: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -743,6 +764,10 @@ impl Studio {
             return;
         }
         self.show_output = true;
+        if !self.conn().busy {
+            let origin = self.doc().editor.script_line();
+            self.doc_mut().origin = origin;
+        }
         self.request(Request::Query { batches }, ctx);
     }
 

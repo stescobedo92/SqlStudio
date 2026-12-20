@@ -111,6 +111,7 @@ impl Canvas<'_> {
                     SELECTION,
                 );
             }
+            self.find_marks(s, text, start, y);
             let mut spans: Vec<(usize, usize, Kind)> = vec![];
             lexer.scan(text, |a, b, kind| {
                 let a = a.max(e.left);
@@ -143,7 +144,12 @@ impl Canvas<'_> {
                 let px = m.text_x + (a - e.left) as f32 * step;
                 self.mono(px, y, m.w - px, chunk, tint);
             }
-            if active && s.form.is_none() && col >= e.left && col - e.left < m.cols {
+            if active
+                && s.form.is_none()
+                && !s.find_focused()
+                && col >= e.left
+                && col - e.left < m.cols
+            {
                 self.rect(
                     r(m.text_x + (col - e.left) as f32 * step, y + 1., 1.5, 19.),
                     INK,
@@ -165,5 +171,6 @@ impl Canvas<'_> {
             );
             self.hit(r(x, m.split - 6., m.w - x, 7.), Cmd::SplitY);
         }
+        self.find_bar(s);
     }
 }

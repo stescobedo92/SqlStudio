@@ -1,5 +1,5 @@
 mod files;
-use crate::workbench::{Panel, Tool as Work};
+use crate::workbench::{Dialog, Panel, Tool as Work};
 use crate::{studio::*, ui};
 use sql_studio::db::Request;
 use std::fmt;
@@ -30,6 +30,10 @@ impl TypedActionView for Studio {
     fn handle_action(&mut self, input: &Input, ctx: &mut Ctx<'_>) {
         if self.updating_vault {
             return;
+        }
+        let edits = matches!(input, Input::Key(_) | Input::Text(_) | Input::Press(..));
+        if edits {
+            self.notice = None;
         }
         // A delayed preview must not take focus once the user resumes editing.
         if matches!(
@@ -86,6 +90,11 @@ impl TypedActionView for Studio {
             }
             Input::Press(cmd, x, y, shift, count) => {
                 self.drag = Cmd::Nothing;
+                if !find_bar(*cmd)
+                    && let Some(find) = &mut self.find
+                {
+                    find.focused = false;
+                }
                 // Selecting a server can collapse the previous tree and move the clicked row.
                 let previous = self.last_session_click.take();
                 let target = if *count == 2
@@ -119,7 +128,12 @@ impl TypedActionView for Studio {
                             self.command(target, ctx);
                         }
                     }
-                    Cmd::Editor | Cmd::Field(_) | Cmd::SplitX | Cmd::SplitY | Cmd::PanelSplit => {
+                    Cmd::Editor
+                    | Cmd::Field(_)
+                    | Cmd::FindField(_)
+                    | Cmd::SplitX
+                    | Cmd::SplitY
+                    | Cmd::PanelSplit => {
                         self.drag = *cmd;
                         self.point(*x, *y, *shift, *count);
                     }
@@ -143,8 +157,25 @@ impl TypedActionView for Studio {
                 }
             }
         }
+        if edits && self.find.is_some() {
+            self.refresh_find();
+        }
         ctx.notify();
     }
+}
+
+/// Clicks inside the find bar keep its focus.
+fn find_bar(cmd: Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Find(_)
+            | Cmd::FindField(_)
+            | Cmd::FindNext(_)
+            | Cmd::FindCase
+            | Cmd::FindWord
+            | Cmd::ReplaceOne
+            | Cmd::ReplaceAll
+    )
 }
 
 fn shifted(index: usize, delta: f32, max: usize) -> usize {
@@ -184,7 +215,25 @@ impl Studio {
             Cmd::SplitY => {
                 self.split = ((y - ui::EDIT_Y) / (m.end - ui::EDIT_Y).max(1.)).clamp(0.1, 0.9)
             }
+            Cmd::FindField(i) => {
+                let bar = ui::find_bar(&m, self.find.as_ref().is_some_and(|f| f.replacing));
+                if let Some(find) = &mut self.find {
+                    find.focus = i;
+                    find.focused = true;
+                    let field = &mut find.fields[i];
+                    let col =
+                        field.left + ((x - bar.field_x - 10.) / step).round().max(0.) as usize;
+                    field.click(0, col, shift);
+                    if count == 2 {
+                        field.word();
+                    }
+                    field.reveal(1, bar.field_cols(step));
+                }
+            }
             Cmd::Editor => {
+                if let Some(find) = &mut self.find {
+                    find.focused = false;
+                }
                 self.grid_focus = false;
                 let ed = &mut self.doc_mut().editor;
                 let top = ed
@@ -335,6 +384,9 @@ impl Studio {
             }
             return;
         }
+        if self.form.is_none() && self.find_focused() {
+            return self.find_insert(text);
+        }
         if let Some(f) = &mut self.form {
             if self.pending.is_some() {
                 return;
@@ -382,6 +434,21 @@ impl Studio {
                     .write(ClipboardContent::plain_text(e.selected().into()));
                 if cmd == Cmd::Cut {
                     self.insert("");
+                }
+            }
+            return;
+        }
+        if self.form.is_none()
+            && let Some(find) = self.find.as_ref().filter(|f| f.focused)
+        {
+            let field = &find.fields[find.focus];
+            if cmd == Cmd::Paste {
+                self.find_insert(&ctx.clipboard().read().plain_text);
+            } else if !field.selected().is_empty() {
+                ctx.clipboard()
+                    .write(ClipboardContent::plain_text(field.selected().into()));
+                if cmd == Cmd::Cut {
+                    self.find_insert("");
                 }
             }
             return;
@@ -441,6 +508,8 @@ impl Studio {
                 self.command(Cmd::Dismiss, ctx);
             } else if self.desk.composing {
                 self.desk.composing = false;
+            } else if self.find_focused() || self.find.is_some() && !self.conn().busy {
+                self.close_find();
             } else if self.conn().busy {
                 self.command(Cmd::Stop, ctx);
             } else {
@@ -547,10 +616,18 @@ impl Studio {
             (true, "enter") | (_, "f5") => Cmd::Run,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
+            (true, "f") if !k.shift => Cmd::Find(false),
+            (true, "h") if !k.shift => Cmd::Find(true),
+            (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
+            (_, "f3") => Cmd::FindNext(!k.shift),
             _ => Cmd::Nothing,
         };
         if cmd != Cmd::Nothing {
             self.command(cmd, ctx);
+            return;
+        }
+        if self.find_focused() {
+            self.find_key(key, ctrl, k.shift);
             return;
         }
         if self.grid_focus
@@ -876,6 +953,20 @@ impl Studio {
                 );
             }
             CopyGrid | Export | Open | Save => self.files(cmd, ctx),
+            Find(replace) => self.open_find(replace),
+            FindField(i) => {
+                if let Some(find) = &mut self.find {
+                    find.focus = i.min(usize::from(find.replacing));
+                    find.focused = true;
+                }
+            }
+            FindNext(forward) if self.find.is_some() => self.find_step(forward),
+            FindNext(_) => self.open_find(false),
+            FindCase | FindWord => self.find_option(cmd == FindWord),
+            ReplaceOne => self.replace_one(),
+            ReplaceAll => self.replace_all(),
+            CloseFind => self.close_find(),
+            GoToError => self.go_to_error(),
             _ => {}
         }
     }

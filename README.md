@@ -178,6 +178,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 - The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
 - Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
 - **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
+- When SQL Server reports an error outside a stored procedure, **Messages** offers **Go to line**, which puts the cursor on that line of the script. After running a selection, the line counts from the selection's first line. Errors inside a procedure refer to its own definition and have no such link.
 - Click a table or view to preview 100 rows by default. **Query** lets you choose 20, 100 or 1,000 rows. A new preview can cancel a previous automatic preview. User scripts continue running. Editing preview SQL preserves the tab.
 - SQL Studio displays the first rows while the rest of a query runs. With **Query → Limit simple SELECT \*** enabled, a standalone SQL Server `SELECT * FROM schema.object` fetches at most 1,001 rows, including one to detect truncation. Turn it off when exact execution of that statement matters. Filters, joins, explicitly bounded queries and multi-statement batches retain their original SQL. Expensive views can still take time to return their first row.
 - Use **Connection → Refresh catalog** after schema changes. Drag the pane dividers to resize the workspace.
@@ -187,11 +188,20 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+N / Ctrl+O / Ctrl+S | New tab, open a UTF-8 script or save as |
 | Ctrl+Tab / Ctrl+W | Next tab or close the current tab |
 | Ctrl+Z / Ctrl+Y | Undo or redo |
+| Ctrl+F / Ctrl+H | Find, or find and replace, in the current script |
+| Enter or F3 / Shift+Enter or Shift+F3 | Next or previous match while searching |
+| Ctrl+G | Go to a line |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+C | Copy selected text or a selected cell |
 | Shift + mouse wheel | Scroll horizontally |
 
 Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. Both represent nulls as `NULL` and prefix formula-like text with an apostrophe, so a spreadsheet shows the value and never evaluates it. The CSV writer also quotes fields. Copying a single cell keeps its exact value.
+
+### Find, replace and go to a line
+
+**Ctrl+F** opens a bar over the editor that highlights every match and shows its position, such as **3 of 12**. Searches ignore case by default, including accented letters such as Ñ and É. **Aa** matches case and **ab** matches whole words. Selected text on one line becomes the search. **Ctrl+H** adds a replace field. **Replace** changes the selected match and moves to the next one. **Replace all** changes every match as one undo step. **Esc** closes the bar and returns to the editor.
+
+**Ctrl+G** moves the cursor to a line. A number beyond the script goes to its first or last line.
 
 ### Copy query results as JSON
 
@@ -228,7 +238,7 @@ cargo test --locked --all-targets
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
-| Editor | [Text editing and batch parsing](src/editor.rs) and [query tabs](src/ui/query.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs) and [query tabs](src/ui/query.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 
 ### Optional verification

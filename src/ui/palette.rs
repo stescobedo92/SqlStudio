@@ -55,3 +55,5 @@ pub(super) const TOOLBAR: Tone = Tone(0xf6f8fb, 0x1c2433);
 pub(super) const GUTTER: Tone = Tone(0xf7f9fc, 0x141b25);
 pub(super) const EXPLORER: Tone = Tone(0xf9fbfd, 0x181f2d);
 pub(super) const NULL_CELL: Tone = Tone(0xfff6d6, 0x433724);
+pub(super) const FIND_MATCH: Tone = Tone(0xfde9a8, 0x5b4a1c);
+pub(super) const FIND_CURRENT: Tone = Tone(0xf5b942, 0x9a6a12);

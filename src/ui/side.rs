@@ -3,7 +3,7 @@ use crate::workbench::{AccountState, PROVIDERS, create_title};
 use sql_studio::editor::Editor;
 
 impl Canvas<'_> {
-    fn input_box(
+    pub(super) fn input_box(
         &mut self,
         area: Area,
         editor: &Editor,
@@ -231,6 +231,15 @@ impl Canvas<'_> {
                 ),
                 "Push",
             ),
+            Dialog::GoToLine => (
+                t("Go to line", "Ir a la línea"),
+                t("Line number", "Número de línea"),
+                t(
+                    "Numbers outside the script go to its first or last line.",
+                    "Un número fuera del script lleva a su primera o última línea.",
+                ),
+                t("Go", "Ir"),
+            ),
         };
         self.panel(r(x, y, w, h));
         self.text(r(x + 22., y + 18., w - 48., 25.), title, INK, 18., true);
@@ -271,6 +280,7 @@ impl Canvas<'_> {
             Dialog::Settings if agent == 1 => "Claude · Claude Code".into(),
             Dialog::Settings if agent == 3 => "OPENAI_API_KEY".into(),
             Dialog::Settings if agent == 4 => "ANTHROPIC_API_KEY".into(),
+            Dialog::GoToLine => format!("{} · 1–{}", s.doc().tab_label(), s.doc().editor.lines()),
             _ => String::new(),
         };
         self.text(r(x + 22., y + 79., w - 44., 20.), detail, BLUE, 13., true);

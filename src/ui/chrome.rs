@@ -253,10 +253,29 @@ impl Canvas<'_> {
             Cmd::Stop => Some(t("Cancel execution", "Cancelar ejecución")),
             Cmd::Refresh => Some(t("Refresh catalog", "Actualizar catálogo")),
             Cmd::Expand(_) => Some(t("Columns, keys and indexes", "Columnas, claves e índices")),
+            Cmd::FindCase => Some(t("Match case", "Coincidir mayúsculas y minúsculas")),
+            Cmd::FindWord => Some(t("Whole word", "Palabra completa")),
+            Cmd::FindNext(true) => Some(t("Next match · Enter or F3", "Siguiente · Intro o F3")),
+            Cmd::FindNext(false) => Some(t(
+                "Previous match · Shift+Enter or Shift+F3",
+                "Anterior · Mayús+Intro o Mayús+F3",
+            )),
+            Cmd::CloseFind => Some(t("Close · Esc", "Cerrar · Esc")),
+            Cmd::ReplaceAll => Some(t(
+                "Replace every match as one undo step",
+                "Reemplazar todo en un solo paso de deshacer",
+            )),
+            Cmd::GoToError => Some(t(
+                "Place the cursor on the line SQL Server reported",
+                "Llevar el cursor a la línea que indicó SQL Server",
+            )),
             _ => None,
         };
+        let notice = s.notice.as_ref().filter(|_| hint.is_none());
         let status = if let Some(hint) = hint {
             hint
+        } else if let Some((notice, _)) = notice {
+            notice
         } else if conn.opening.is_some() {
             t("Connecting…", "Conectando…")
         } else if conn.busy && d.result.partial {
@@ -268,7 +287,9 @@ impl Canvas<'_> {
         } else {
             &ready
         };
-        let bg = if !conn.busy && d.result.error.is_some() && !d.result.cancelled {
+        let bg = if notice.is_some_and(|(_, error)| *error)
+            || notice.is_none() && !conn.busy && d.result.error.is_some() && !d.result.cancelled
+        {
             FAILURE
         } else {
             STATUS

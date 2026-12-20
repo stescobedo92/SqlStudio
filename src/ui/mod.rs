@@ -3,6 +3,7 @@ mod palette;
 use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};
 mod explorer;
+mod find;
 mod popup;
 mod query;
 mod results;
@@ -10,6 +11,7 @@ mod side;
 use crate::catalog::Report;
 use crate::workbench::{Dialog, Panel, Tool};
 pub(crate) use explorer::tree_len;
+pub(crate) use find::find_bar;
 pub(crate) use popup::items;
 mod transcript;
 pub(crate) use transcript::{Transcript, approval_scroll, chat_lines};
@@ -381,9 +383,10 @@ impl Element for Surface {
             Event::MouseMoved { position, .. } => {
                 let target = self.target(*position);
                 let cursor = match target {
-                    Cmd::Editor | Cmd::Tool(Tool::Field(_) | Tool::Compose) | Cmd::Field(_) => {
-                        Cursor::IBeam
-                    }
+                    Cmd::Editor
+                    | Cmd::Tool(Tool::Field(_) | Tool::Compose)
+                    | Cmd::Field(_)
+                    | Cmd::FindField(_) => Cursor::IBeam,
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
                     Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,
@@ -464,6 +467,7 @@ impl Element for Surface {
                             | "home"
                             | "end"
                             | "tab"
+                            | "f3"
                             | "f5"
                             | "f8"
                             | "pageup"

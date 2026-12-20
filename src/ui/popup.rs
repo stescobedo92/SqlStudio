@@ -26,6 +26,13 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Copy", "Copiar"), "Ctrl+C", Copy),
             (t("Paste", "Pegar"), "Ctrl+V", Paste),
             (t("Select all", "Seleccionar todo"), "Ctrl+A", SelectAll),
+            (t("Find…", "Buscar…"), "Ctrl+F", Find(false)),
+            (t("Replace…", "Reemplazar…"), "Ctrl+H", Find(true)),
+            (
+                t("Go to line…", "Ir a la línea…"),
+                "Ctrl+G",
+                Tool(W::Prompt(Dialog::GoToLine)),
+            ),
         ],
         Menu::View => vec![
             (

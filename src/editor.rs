@@ -204,6 +204,133 @@ impl Editor {
     }
 }
 
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Byte offset where the 0-based `line` starts, or the end of the text.
+pub fn line_start(text: &str, line: usize) -> usize {
+    if line == 0 {
+        return 0;
+    }
+    text.match_indices('\n')
+        .nth(line - 1)
+        .map_or(text.len(), |(i, _)| i + 1)
+}
+
+/// Editor line of a 1-based line reported for a run that started on `origin`.
+pub fn source_line(origin: usize, error_line: usize) -> usize {
+    origin + error_line.saturating_sub(1)
+}
+
+/// The 0-based line typed into Go to line, clamped to the text.
+pub fn parse_line(input: &str, lines: usize) -> Option<usize> {
+    let digits = input.trim();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let line = digits.parse::<usize>().unwrap_or(usize::MAX);
+    Some(line.clamp(1, lines.max(1)) - 1)
+}
+
+/// Non-overlapping matches, leftmost first, as byte ranges of `text`.
+/// Without `case`, each character is compared by its Unicode lowercase form
+/// and a match always starts and ends on a character boundary.
+pub fn find_all(text: &str, needle: &str, case: bool, word: bool) -> Vec<Range<usize>> {
+    let mut found = vec![];
+    if needle.is_empty() {
+        return found;
+    }
+    let folded: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
+    let matched_at = |start: usize| -> Option<usize> {
+        if case {
+            return text[start..]
+                .starts_with(needle)
+                .then(|| start + needle.len());
+        }
+        let mut k = 0;
+        for (i, c) in text[start..].char_indices() {
+            for f in c.to_lowercase() {
+                if folded.get(k) != Some(&f) {
+                    return None;
+                }
+                k += 1;
+            }
+            if k == folded.len() {
+                return Some(start + i + c.len_utf8());
+            }
+        }
+        None
+    };
+    let mut from = 0;
+    for (start, _) in text.char_indices() {
+        if start < from {
+            continue;
+        }
+        let Some(end) = matched_at(start) else {
+            continue;
+        };
+        if word
+            && (text[..start].chars().next_back().is_some_and(is_word)
+                || text[end..].chars().next().is_some_and(is_word))
+        {
+            continue;
+        }
+        found.push(start..end);
+        from = end;
+    }
+    found
+}
+
+impl Editor {
+    pub fn select(&mut self, range: Range<usize>) {
+        self.anchor = range.start;
+        self.cursor = range.end;
+    }
+
+    /// Replaces `range` as one undo step.
+    pub fn edit(&mut self, range: Range<usize>, text: &str) {
+        self.select(range);
+        self.replace(text, true);
+    }
+
+    /// Replaces every match as one undo step and returns how many it replaced.
+    pub fn replace_all(&mut self, matches: &[Range<usize>], with: &str) -> usize {
+        let (Some(first), Some(last)) = (matches.first(), matches.last()) else {
+            return 0;
+        };
+        let span = first.start..last.end;
+        let mut text = String::with_capacity(span.len());
+        let mut at = span.start;
+        for m in matches {
+            text.push_str(&self.text[at..m.start]);
+            text.push_str(with);
+            at = m.end;
+        }
+        text.push_str(&self.text[at..span.end]);
+        self.edit(span, &text);
+        matches.len()
+    }
+
+    pub fn lines(&self) -> usize {
+        self.text.matches('\n').count() + 1
+    }
+
+    pub fn goto_line(&mut self, line: usize) {
+        let start = line_start(&self.text, line.min(self.lines() - 1));
+        self.place(start, false);
+    }
+
+    /// The 0-based line where `script` starts.
+    pub fn script_line(&self) -> usize {
+        if self.anchor == self.cursor {
+            0
+        } else {
+            self.text[..self.selection().start].matches('\n').count()
+        }
+    }
+}
+
 #[derive(Default, PartialEq, Eq)]
 pub struct Lexer {
     quote: Option<char>,
@@ -761,6 +888,91 @@ mod tests {
         }
         let future = "NEW_SERVER_FEATURE(@test);\nSELECT 'GO';";
         assert_eq!(batches(future).unwrap()[0].text, future);
+    }
+
+    #[test]
+    fn find_matches_case_words_and_unicode_without_breaking_offsets() {
+        let text = "Año año AÑO añoso x_año";
+        let words =
+            |found: Vec<Range<usize>>| found.into_iter().map(|r| &text[r]).collect::<Vec<_>>();
+        assert_eq!(
+            find_all(text, "año", false, false),
+            [0..4, 5..9, 10..14, 15..19, 24..28]
+        );
+        assert_eq!(
+            words(find_all(text, "año", true, false)),
+            ["año", "año", "año"]
+        );
+        assert_eq!(
+            words(find_all(text, "AÑO", false, true)),
+            ["Año", "año", "AÑO"]
+        );
+        assert_eq!(
+            words(find_all("Café CAFÉ cafe", "café", false, false)).len(),
+            2
+        );
+        // A fold that expands to two characters never ends a match mid-character.
+        assert_eq!(
+            find_all("İx", "x", false, false),
+            [Range { start: 2, end: 3 }]
+        );
+        assert!(find_all("İ", "i", false, false).is_empty());
+        assert!(find_all(text, "", false, false).is_empty());
+    }
+
+    #[test]
+    fn find_returns_adjacent_matches_without_overlap() {
+        assert_eq!(find_all("aaaa", "aa", true, false), [0..2, 2..4]);
+        assert_eq!(
+            find_all("aaa", "aa", true, false),
+            [Range { start: 0, end: 2 }]
+        );
+        assert_eq!(
+            find_all("abab", "ab", false, true),
+            Vec::<Range<usize>>::new()
+        );
+        assert_eq!(find_all("ab ab", "AB", false, true), [0..2, 3..5]);
+        assert_eq!(find_all("a.a", "a", true, true), [0..1, 2..3]);
+    }
+
+    #[test]
+    fn replace_all_is_one_undo_step() {
+        let mut e = Editor::new("SELECT a, a FROM a; -- área");
+        let found = find_all(&e.text, "a", true, true);
+        assert_eq!(found.len(), 3);
+        assert_eq!(e.replace_all(&found, "ñame"), 3);
+        assert_eq!(e.text, "SELECT ñame, ñame FROM ñame; -- área");
+        e.history(false);
+        assert_eq!(e.text, "SELECT a, a FROM a; -- área");
+        e.history(true);
+        assert_eq!(e.text, "SELECT ñame, ñame FROM ñame; -- área");
+        assert_eq!(e.replace_all(&[], "x"), 0);
+    }
+
+    #[test]
+    fn go_to_line_is_clamped_and_maps_selection_errors() {
+        assert_eq!(parse_line(" 3 ", 5), Some(2));
+        assert_eq!(parse_line("0", 5), Some(0));
+        assert_eq!(parse_line("99999999999999999999999", 5), Some(4));
+        assert_eq!(parse_line("", 5), None);
+        assert_eq!(parse_line("2a", 5), None);
+        let mut e = Editor::new("one\ntwo\nthree");
+        assert_eq!(e.lines(), 3);
+        e.goto_line(99);
+        assert_eq!(e.location(), (2, 0));
+        e.goto_line(1);
+        assert_eq!((e.location(), e.selection().is_empty()), ((1, 0), true));
+        // Line 2 of a run that started at the selection is the editor's line 3.
+        let mut e = Editor::new("SELECT 1;\nGO\nSELECT 2;\nSELECT x;");
+        assert_eq!(e.script_line(), 0);
+        e.click(2, 0, false);
+        e.click(3, 9, true);
+        assert_eq!(e.script(), "SELECT 2;\nSELECT x;");
+        assert_eq!(e.script_line(), 2);
+        assert_eq!(source_line(e.script_line(), 2), 3);
+        assert_eq!(source_line(0, 0), 0);
+        assert_eq!(line_start("a\nbc\n", 2), 5);
+        assert_eq!(line_start("a\nbc", 9), 4);
     }
 
     #[test]

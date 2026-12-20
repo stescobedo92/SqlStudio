@@ -38,6 +38,7 @@ pub enum Dialog {
     Push,
     Pull,
     Init,
+    GoToLine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,6 +350,11 @@ impl Studio {
                 let mut fields: [Editor; 2] = Default::default();
                 match kind {
                     Dialog::Filter => fields[0] = Editor::new(&self.conn().filter),
+                    Dialog::GoToLine => {
+                        let line = (self.doc().editor.location().0 + 1).to_string();
+                        fields[0] = Editor::new(&line);
+                        fields[0].select(0..line.len());
+                    }
                     Dialog::Settings => {
                         fields[0] = Editor::new(self.model());
                         fields[1] = Editor::new(&self.desk.keys[self.doc().chat.agent]);
@@ -657,6 +663,17 @@ impl Studio {
             }
             Dialog::Pull => self.git(Operation::Pull, ctx),
             Dialog::Push => self.git(Operation::Push, ctx),
+            Dialog::GoToLine => {
+                let lines = self.doc().editor.lines();
+                match sql_studio::editor::parse_line(&text, lines) {
+                    Some(line) => self.go_to(line),
+                    None => {
+                        form.error =
+                            t("Enter a line number.", "Escribe un número de línea.").into();
+                        self.desk.prompt = Some(form);
+                    }
+                }
+            }
         }
     }
     fn choose_folder(&mut self, op: Operation, ctx: &mut Ctx<'_>) {

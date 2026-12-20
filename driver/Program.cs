@@ -80,6 +80,8 @@ sealed class Reply
     public long Affected { get; set; }
     public long Elapsed { get; set; }
     public bool Connected { get; set; }
+    // Line of a SQL Server error in the executed text, outside any procedure.
+    public int? ErrorLine { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -275,6 +277,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         catch (SqlException e)
         {
             var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
+            // A line inside a procedure belongs to its definition, not the editor.
+            if (request.Op == "query" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure)) current.ErrorLine = line;
             var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
             current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
         }
