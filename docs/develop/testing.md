@@ -175,7 +175,7 @@ python -I docs/scripts/screenshots.py --lang es  # one language
 python -I docs/scripts/screenshots.py --skip-run # only convert existing frames
 ```
 
-For each language, it runs the pass inside the Visual Studio developer environment with `WGPU_BACKEND=vulkan` and `SQLSTUDIO_TEST_SERVER=(localdb)\MSSQLLocalDB`, checks that every scene of its manifest was rendered in this run, crops the scenes that need it, reduces each image to a 256-color palette without dithering, and writes `docs/public/screenshots/<language>/<scene>.png`. It fails if all screenshots together exceed 15 MiB.
+For each language, it runs the pass inside the Visual Studio developer environment with `WGPU_BACKEND=vulkan` and `SQLSTUDIO_TEST_SERVER=(localdb)\MSSQLLocalDB`, checks that every scene of its manifest was rendered in this run, crops the scenes that need it, saves each image as a lossless, optimized PNG so every color is the app's own, and writes `docs/public/screenshots/<language>/<scene>.png`. It fails if all screenshots together exceed 15 MiB.
 
 | Requirement | Notes |
 | --- | --- |
