@@ -118,8 +118,9 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     run(dir, args, false)
 }
 
-// Looking at a repository runs nothing from it. Git skips the fsmonitor
-// command and leaves the index alone, so post-index-change never starts.
+// Looking at a repository runs nothing from it and contacts no remote. Git
+// skips the fsmonitor command and leaves the index alone, so
+// post-index-change never starts.
 fn probe(dir: &Path, args: &[&str]) -> Result<String> {
     run(dir, args, true)
 }
@@ -151,8 +152,10 @@ fn run(dir: &Path, args: &[&str], probe: bool) -> Result<String> {
         "push.recurseSubmodules=no",
     ]);
     if probe {
+        // Nor does it fetch an object a partial clone lacks from its remote.
         cmd.args(["-c", "core.fsmonitor=false"])
-            .env("GIT_OPTIONAL_LOCKS", "0");
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_NO_LAZY_FETCH", "1");
     }
     let mut child = cmd
         .args(args)
@@ -272,7 +275,7 @@ fn plain(key: &str) -> bool {
         ("rebase", None) => matches!(name, "autostash" | "autosquash"),
         ("extensions", None) => matches!(
             name,
-            "objectformat" | "partialclone" | "refstorage" | "preciousobjects" | "noop"
+            "objectformat" | "refstorage" | "preciousobjects" | "noop"
         ),
         ("lfs", None) => name == "repositoryformatversion",
         ("lfs", Some(_)) => name == "access",
@@ -286,8 +289,6 @@ fn plain(key: &str) -> bool {
                 | "prune"
                 | "prunetags"
                 | "mirror"
-                | "promisor"
-                | "partialclonefilter"
                 | "skipdefaultupdate"
                 | "gh-resolved"
         ),
@@ -849,6 +850,45 @@ mod tests {
     }
 
     #[test]
+    fn looking_at_a_partial_clone_fetches_nothing() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let base = temp.path();
+        let source = base.join("source");
+        fs::create_dir_all(source.join("dir"))?;
+        setup(&source, &["init"])?;
+        fs::write(source.join("dir/a.sql"), "SELECT 1;")?;
+        setup(&source, &["add", "-A"])?;
+        setup(&source, &["commit", "-m", "one"])?;
+        setup(&source, &["config", "uploadpack.allowFilter", "true"])?;
+        let url = format!("file://{}", sh_path(&source));
+        setup(
+            base,
+            &["clone", "--filter=tree:0", "--no-checkout", &url, "top"],
+        )?;
+        let top = base.join("top");
+        let packs = || -> Result<usize> {
+            Ok(fs::read_dir(top.join(".git/objects/pack"))?
+                .flatten()
+                .filter(|entry| entry.path().extension().is_some_and(|e| e == "pack"))
+                .count())
+        };
+        let before = packs()?;
+
+        let Outcome::Review(review) = Repo::run(top.clone(), Operation::Open, &HashSet::new())?
+        else {
+            panic!("opened a partial clone without asking");
+        };
+        for key in ["remote.origin.promisor", "remote.origin.partialclonefilter"] {
+            assert!(review.findings.contains(&key.to_string()), "{key}");
+        }
+        // Trusted, it may fail to list files it lacks. It still contacts nobody.
+        let trusted = HashSet::from([toplevel(&top)?]);
+        let _ = Repo::run(top.clone(), Operation::Open, &trusted);
+        assert_eq!(packs()?, before);
+        Ok(())
+    }
+
+    #[test]
     fn review_summary_fits_one_line_and_counts_the_rest() {
         let summary = |items: &[&str]| {
             Review {
@@ -945,6 +985,10 @@ mod tests {
             // Off, a checkout can write into .git through a short-name alias.
             "core.protectntfs",
             "core.protecthfs",
+            // A missing object makes Git fetch it from this remote.
+            "extensions.partialclone",
+            "remote.origin.promisor",
+            "remote.origin.partialclonefilter",
         ] {
             assert!(!plain(key), "{key}");
         }
