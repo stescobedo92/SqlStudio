@@ -268,6 +268,21 @@ pub struct Approval {
     pub top: usize,
     pub session: u64,
     pub database: String,
+    /// The last row of the SQL has been on screen.
+    pub end: bool,
+}
+
+impl Approval {
+    /// Scrolls the SQL in the review dialog. `max` is the top of its last page.
+    pub fn show(&mut self, top: usize, max: usize) {
+        self.top = top.min(max);
+        self.end |= self.top >= max;
+    }
+
+    /// Allow once runs a query only after its whole text has been on screen.
+    pub fn reviewed(&self, max: usize) -> bool {
+        self.end || self.top >= max
+    }
 }
 
 impl Studio {
@@ -1261,6 +1276,20 @@ mod tests {
         ] {
             assert!(AccountState::parse(state) != AccountState::Ready);
         }
+    }
+
+    #[test]
+    fn allow_once_waits_until_the_last_row_of_the_sql_was_on_screen() {
+        let mut approval = Approval::default();
+        assert!(approval.reviewed(0), "the whole query fits");
+        assert!(!approval.reviewed(4));
+        approval.show(3, 4);
+        assert!(!approval.reviewed(4));
+        approval.show(4, 4);
+        assert!(approval.reviewed(4));
+        // Scrolling back up to read the start again keeps it allowed.
+        approval.show(0, 4);
+        assert!(approval.reviewed(4));
     }
 
     #[test]

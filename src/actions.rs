@@ -228,7 +228,8 @@ impl Studio {
         }
         if let Some(Cmd::Tool(Work::RunBlock(id))) = self.confirm {
             let max = ui::approval_scroll(self, id);
-            self.desk.approval.top = shifted(self.desk.approval.top, dy, max);
+            let top = shifted(self.desk.approval.top, dy, max);
+            self.desk.approval.show(top, max);
             return;
         }
         if self.desk.prompt.is_some() || self.form.is_some() || self.about || self.confirm.is_some()
@@ -660,6 +661,11 @@ impl Studio {
                 }
             }
             Confirm => {
+                if let Some(Cmd::Tool(Work::RunBlock(id))) = self.confirm
+                    && !self.desk.approval.reviewed(ui::approval_scroll(self, id))
+                {
+                    return;
+                }
                 if let Some(c) = self.confirm.take() {
                     self.confirmed(c, ctx);
                 }

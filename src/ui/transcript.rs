@@ -75,6 +75,56 @@ fn prose(rows: &mut Vec<Row>, spans: &[(String, Style)], heading: bool, width: f
     }
 }
 
+// Columns a character takes in a code row. The monospace font covers ASCII,
+// Latin-1, Latin Extended-A, modern Greek and basic Cyrillic. Other glyphs
+// come from a fallback font, so they get two columns, or three outside the
+// Basic Multilingual Plane, and a row never runs past its clip edge.
+// chat::displayable keeps wider glyphs out of SQL that can run.
+fn cells(c: char) -> usize {
+    match c {
+        ' '..='~' | '\u{a0}'..='\u{17f}' | '\u{386}'..='\u{3ce}' | '\u{400}'..='\u{45f}' => 1,
+        '\u{0}'..='\u{ffff}' => 2,
+        _ => 3,
+    }
+}
+
+// Keeps a row in the order SQL Server reads it. Each row is its own bidi
+// paragraph, so it starts with a left-to-right mark, and another one ends
+// every right-to-left run. No neutral character or digit then sits between
+// two right-to-left characters, where the bidi algorithm would reverse it.
+fn in_order(chars: &[char], kinds: &[Kind]) -> (String, Vec<Kind>) {
+    use unicode_bidi::{BidiClass, bidi_class};
+    const MARK: char = '\u{200e}';
+    let rtl = |c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL | BidiClass::AN);
+    if !chars.iter().copied().any(rtl) {
+        return (chars.iter().collect(), kinds.to_vec());
+    }
+    let (mut text, mut tints) = (String::from(MARK), vec![Kind::Text]);
+    let mut run = false;
+    for (&c, &kind) in chars.iter().zip(kinds) {
+        let class = bidi_class(c);
+        let letter =
+            matches!(class, BidiClass::R | BidiClass::AL) || (run && class == BidiClass::NSM);
+        if run && !letter {
+            text.push(MARK);
+            tints.push(Kind::Text);
+        }
+        text.push(c);
+        tints.push(kind);
+        run = letter;
+        // An Arabic digit acts as right-to-left on its neighbours. It stands alone.
+        if class == BidiClass::AN {
+            text.push(MARK);
+            tints.push(Kind::Text);
+        }
+    }
+    if run {
+        text.push(MARK);
+        tints.push(Kind::Text);
+    }
+    (text, tints)
+}
+
 fn code_rows(rows: &mut Vec<Row>, code: &str, sql: bool, cols: usize) {
     let mut lexer = Lexer::default();
     for line in code.lines() {
@@ -87,8 +137,16 @@ fn code_rows(rows: &mut Vec<Row>, code: &str, sql: bool, cols: usize) {
         if chars.is_empty() {
             rows.push(Row::Code(String::new(), vec![]));
         }
-        for (chunk, tints) in chars.chunks(cols).zip(colors.chunks(cols)) {
-            rows.push(Row::Code(chunk.iter().collect(), tints.to_vec()));
+        let mut start = 0;
+        while start < chars.len() {
+            let (mut end, mut used) = (start, 0);
+            while end < chars.len() && (end == start || used + cells(chars[end]) <= cols) {
+                used += cells(chars[end]);
+                end += 1;
+            }
+            let (text, tints) = in_order(&chars[start..end], &colors[start..end]);
+            rows.push(Row::Code(text, tints));
+            start = end;
         }
     }
 }
@@ -899,11 +957,87 @@ impl Canvas<'_> {
             Cmd::Dismiss,
             false,
         );
+        // The query runs only after its last row has been on screen.
+        let reviewed = approval.reviewed(lines.len().saturating_sub(count));
+        if !reviewed {
+            self.label(
+                left,
+                bottom - 44.,
+                w - 322.,
+                t("Scroll to the end to allow.", "Desplázate hasta el final."),
+                DIM,
+            );
+        }
         self.button(
             r(x + w - 157., bottom - 51., 137., 34.),
             t("Allow once", "Permitir una vez"),
-            Cmd::Confirm,
-            true,
+            if reviewed { Cmd::Confirm } else { Cmd::Nothing },
+            reviewed,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use unicode_bidi::{BidiClass, BidiInfo, bidi_class};
+
+    fn code(text: &str, cols: usize) -> Vec<String> {
+        let mut rows = vec![];
+        code_rows(&mut rows, text, true, cols);
+        rows.into_iter()
+            .filter_map(|row| match row {
+                Row::Code(text, tints) => {
+                    assert_eq!(text.chars().count(), tints.len());
+                    Some(text)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_code_row_never_holds_more_columns_than_it_has() {
+        // A CJK glyph takes two monospace columns.
+        let line = "SELECT N'東京東京東京東京東京東京東京東京' AS x; DELETE FROM t;";
+        let width = |c: char| if c.is_ascii() { 1 } else { 2 };
+        let rows = code(line, 20);
+        for row in &rows {
+            let used: usize = row.chars().filter(|&c| c != '\u{200e}').map(width).sum();
+            assert!(used <= 20, "{row:?} takes {used} columns");
+        }
+        assert_eq!(rows.concat().replace('\u{200e}', ""), line);
+    }
+
+    #[test]
+    fn right_to_left_text_keeps_the_order_it_runs() {
+        // Left alone, the characters between two Hebrew letters render
+        // reversed, and ", שכר = 0" seems to sit inside the string.
+        let line = "UPDATE t SET x = N'א', שכר = 0, y = ١א + 2 --'ב";
+        for cols in [80, 12] {
+            let rows = code(line, cols);
+            assert_eq!(rows.concat().replace('\u{200e}', ""), line);
+            for row in rows {
+                let info = BidiInfo::new(&row, None);
+                let para = &info.paragraphs[0];
+                let shown = info.reorder_line(para, para.range.clone());
+                // On screen, only a run of right-to-left letters reads backwards.
+                let (mut expected, mut letters) = (String::new(), String::new());
+                for c in row.chars() {
+                    let class = bidi_class(c);
+                    if matches!(class, BidiClass::R | BidiClass::AL)
+                        || (!letters.is_empty() && class == BidiClass::NSM)
+                    {
+                        letters.push(c);
+                    } else {
+                        expected.extend(letters.chars().rev());
+                        letters.clear();
+                        expected.push(c);
+                    }
+                }
+                expected.extend(letters.chars().rev());
+                assert_eq!(shown, expected, "{row:?}");
+            }
+        }
     }
 }

@@ -101,6 +101,68 @@ fn closed(source: &str) -> bool {
     len >= 3 && last.len() >= len && last.chars().all(|c| c == ch)
 }
 
+/// SQL runs from the conversation only when the review dialog can show every
+/// character as SQL Server reads it. The dialog keeps right-to-left text in
+/// order and wraps each glyph within two columns, or three outside the Basic
+/// Multilingual Plane (see `ui::transcript`).
+pub fn displayable(text: &str) -> bool {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let shown = match c {
+            '\n' | '\t' => true,
+            // A lexer ends a -- comment at a lone CR. The screen shows none.
+            '\r' => chars.peek() == Some(&'\n'),
+            _ => !c.is_control() && !hidden(c) && !unbounded(c),
+        };
+        if !shown {
+            return false;
+        }
+    }
+    true
+}
+
+// Format characters, the line and paragraph separators, private use and
+// noncharacters. Each is invisible or changes the layout of its neighbours.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{e000}'..='\u{f8ff}'
+            | '\u{fdd0}'..='\u{fdef}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+            | '\u{f0000}'..
+    ) || c as u32 & 0xfffe == 0xfffe
+}
+
+// Glyphs that can draw wider than the columns the dialog gives them: Arabic
+// ligature forms, the two- and three-em dashes, and the supplementary planes
+// apart from emoji and CJK ideographs.
+fn unbounded(c: char) -> bool {
+    matches!(
+        c,
+        '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{fefe}' | '\u{2e3a}'..='\u{2e3b}'
+    ) || (c > '\u{ffff}' && !matches!(c, '\u{1f000}'..='\u{1faff}' | '\u{20000}'..='\u{3ffff}'))
+}
+
 pub fn parse(markdown: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut spans = Vec::new();
@@ -138,10 +200,7 @@ pub fn parse(markdown: &str) -> Vec<Block> {
                         "sql" | "t-sql" | "tsql" | "mssql" | "sqlite" | "sqlserver"
                     ) && !text.trim().is_empty()
                         && closed(&markdown[start..range.end])
-                        && !text.chars().any(|c| {
-                            (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-                                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-                        });
+                        && displayable(&text);
                     blocks.push(Block::Code {
                         language,
                         text,
@@ -309,6 +368,40 @@ mod tests {
                 .iter()
                 .any(|b| matches!(b, Block::Code { sql: true, .. }))
         );
+    }
+
+    #[test]
+    fn sql_runs_from_the_chat_only_when_every_character_shows_as_it_runs() {
+        for text in [
+            "SELECT N'Año' AS año, N'é' AS e;",
+            "SELECT N'東京' AS city;",
+            "SELECT N'שלום' AS greeting, N'مرحبا' AS other;",
+            "SELECT N'✅ 😀' AS mark;",
+            "SELECT 1;\r\nSELECT 2;",
+            "SELECT\t1;",
+        ] {
+            assert!(displayable(text), "{text:?}");
+        }
+        for text in [
+            // Invisible marks that change the layout around them.
+            "SELECT N'x' \u{200e}AS y;",
+            "SELECT N'x' \u{200f}AS y;",
+            "SELECT N'x' \u{61c}AS y;",
+            "SELECT N'Us\u{200b}ers' AS y;",
+            "SELECT 1 \u{2066}AS y\u{2069};",
+            "SELECT 1 AS\u{feff} y;",
+            // A SQL lexer ends a -- comment where the screen shows no new line.
+            "SELECT 1 -- note\rDELETE FROM t;",
+            "SELECT 1 -- note\u{2028}DELETE FROM t;",
+            "SELECT 1 -- note\u{2029}DELETE FROM t;",
+            // Glyphs whose width the dialog cannot bound.
+            "SELECT N'\u{fdfd}' AS y;",
+            "SELECT N'\u{2e3b}' AS y;",
+            "SELECT N'\u{12000}' AS y;",
+            "SELECT N'\u{e000}' AS y;",
+        ] {
+            assert!(!displayable(text), "{text:?}");
+        }
     }
 
     #[test]
