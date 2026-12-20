@@ -158,7 +158,7 @@ function nav(lang: Lang): DefaultTheme.NavItem[] {
     { text: es ? 'Referencia' : 'Reference', link: `${p}reference/shortcuts`, activeMatch: `^${p}reference/` },
     { text: es ? 'Desarrollo' : 'Develop', link: `${p}develop/architecture`, activeMatch: `^${p}develop/` },
     {
-      text: 'v0.7.1',
+      text: 'v1.0.0',
       items: [
         { text: es ? 'Descargas' : 'Downloads', link: `${repo}/releases/latest` },
         { text: es ? 'Historial de cambios' : 'Changelog', link: `${p}changelog` },

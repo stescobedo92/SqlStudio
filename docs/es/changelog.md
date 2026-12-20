@@ -11,6 +11,25 @@ Aquí tienes todas las versiones de SQL Studio, de la más reciente a la más an
 v0.4.0 y v0.6.1 nunca se publicaron por separado. Sus cambios llegaron con v0.5.0 y v0.6.2.
 :::
 
+## v1.0.0
+
+*Publicada el 20 de diciembre de 2026* · [Versión](https://github.com/stescobedo92/SqlStudio/releases/tag/v1.0.0)
+
+**Doce funciones para el trabajo diario.** Todas respetan las reglas de seguridad existentes: las ejecuciones siguen pasando por las comprobaciones habituales y por la protección de Producción, y nada llega a un proveedor de IA hasta que lo envías.
+
+- **Ctrl+Shift+P** abre la paleta de comandos: comandos de menú, pestañas, fragmentos, consultas recientes y objetos de la base de datos en un solo cuadro. Consulta [Paleta de comandos](/es/editor/palette).
+- **Ctrl+J** inserta un fragmento con marcadores, y **Editar → Guardar selección como fragmento…** guarda los tuyos. Consulta [Fragmentos](/es/editor/snippets).
+- Un script con `@variables` sin declarar pide sus valores y los envía como parámetros con tipo, nunca como texto SQL. Consulta [Parámetros de consulta](/es/run/parameters).
+- El análisis de T-SQL subraya los problemas mientras escribes, con las reglas SQL001 a SQL008 y un panel **Problemas** (**Ctrl+Shift+M**). Un `UPDATE` o `DELETE` sin `WHERE` pregunta antes de ejecutarse. Consulta [Análisis de T-SQL](/es/editor/analysis).
+- Edita, añade y elimina filas de un resultado de una sola tabla con clave en la cuadrícula, y aplícalas en una transacción con **Ctrl+Shift+Enter**. Consulta [Editar datos en la cuadrícula](/es/run/edit-data).
+- **Ctrl+Shift+E** exporta todas las filas a CSV, Excel o JSON pasando por las comprobaciones habituales. Consulta [Exportar todas las filas](/es/run/export).
+- La pestaña **Gráfico** dibuja gráficos de barras, líneas, áreas, sectores y dispersión que siguen el orden y el filtro de la cuadrícula. Consulta [Graficar resultados](/es/run/charts).
+- Fija un plan como referencia y compara con él un plan posterior, operador por operador. Consulta [Comparar planes](/es/performance/compare-plans).
+- **Ctrl+Shift+A** abre el Monitor de actividad en vivo con sesiones, cadenas de bloqueo y consultas principales. Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
+- **Conexión → Comparar esquemas…** compara dos bases de datos o esquemas y abre un script de sincronización que nunca se ejecuta solo. Consulta [Comparar esquemas](/es/explore/schema-compare).
+- **Ctrl+K** pide a la IA que reescriba la selección y muestra la propuesta como un diff. Aceptarla nunca la ejecuta. Consulta [Preguntar a la IA](/es/editor/ask-ai).
+- **Explicar con el asistente**, en **Mensajes**, adjunta al chat de IA el error y el SQL de una ejecución fallida, con los valores de tus datos ocultos salvo que compartas los resultados. Consulta [Explicar un error con el asistente](/es/ai/explain-error).
+
 ## v0.7.1
 
 *Publicada el 20 de diciembre de 2026* · [Versión](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.1)

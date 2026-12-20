@@ -24,7 +24,7 @@ The `driver` folder must stay beside the executable (`sql-studio.exe` or `sql-st
 Compare the SHA-256 digest of the file with the matching line of `SHA256SUMS` on the same release. Releases after v0.6.1 also carry a build provenance attestation that you can check with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify sql-studio-v0.7.1-windows-x64.zip --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v1.0.0-windows-x64.zip --repo stescobedo92/SqlStudio
 ```
 
 See [Releases](/develop/releases#verify-a-download). Windows packages do not carry a publisher signature.

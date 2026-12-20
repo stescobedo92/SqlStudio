@@ -32,14 +32,14 @@ Look for a line that starts with `Microsoft.NETCore.App 10.` or a higher major v
 
 ## Download
 
-Open the [latest release](https://github.com/stescobedo92/SqlStudio/releases/latest) on GitHub. Each release has four packages and a checksum file. The names follow this pattern, where `v0.7.1` is the release tag:
+Open the [latest release](https://github.com/stescobedo92/SqlStudio/releases/latest) on GitHub. Each release has four packages and a checksum file. The names follow this pattern, where `v1.0.0` is the release tag:
 
 | File | For |
 | --- | --- |
-| `sql-studio-v0.7.1-windows-x64.zip` | Windows x64 |
-| `sql-studio-v0.7.1-macos-arm64.dmg` | Macs with an Apple chip |
-| `sql-studio-v0.7.1-macos-x64.dmg` | Macs with an Intel processor |
-| `sql-studio-v0.7.1-linux-x64.tar.gz` | Linux x64 |
+| `sql-studio-v1.0.0-windows-x64.zip` | Windows x64 |
+| `sql-studio-v1.0.0-macos-arm64.dmg` | Macs with an Apple chip |
+| `sql-studio-v1.0.0-macos-x64.dmg` | Macs with an Intel processor |
+| `sql-studio-v1.0.0-linux-x64.tar.gz` | Linux x64 |
 | `SHA256SUMS` | SHA-256 digests of the four packages |
 
 ::: tip Which Mac do I have?
@@ -57,7 +57,7 @@ Download `SHA256SUMS` from the same release and compare the digest of your file 
 ::: code-group
 
 ```powershell [Windows]
-Get-FileHash .\sql-studio-v0.7.1-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sql-studio-v1.0.0-windows-x64.zip -Algorithm SHA256
 ```
 
 ```sh [macOS]
@@ -77,7 +77,7 @@ On Windows and macOS, compare the printed digest with the matching line in `SHA2
 Releases after v0.6.1 also carry a build provenance attestation. It proves that this repository's release workflow built the file. With the [GitHub CLI](https://cli.github.com/) installed and signed in, run:
 
 ```sh
-gh attestation verify sql-studio-v0.7.1-linux-x64.tar.gz --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v1.0.0-linux-x64.tar.gz --repo stescobedo92/SqlStudio
 ```
 
 Replace the file name with the package you downloaded. The command fails if the file was not built by this repository's workflow. Release packages are compiled from the tagged sources without a build cache, and a known advisory in a Rust dependency stops a release.
@@ -90,7 +90,7 @@ Stop if a digest differs or the attestation check fails. Download the package ag
 
 1. Install the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0) if `dotnet --list-runtimes` does not list it.
 2. Right-click the ZIP and choose **Extract All**. Extract the **whole** archive to a folder you keep, for example under your user profile.
-3. Open the extracted folder `sql-studio-v0.7.1-windows-x64` and run `sql-studio.exe`.
+3. Open the extracted folder `sql-studio-v1.0.0-windows-x64` and run `sql-studio.exe`.
 
 The folder contains `sql-studio.exe`, the `driver` folder and the README with its images. SQL Studio starts the driver with the `dotnet` command, so the runtime must be on your `PATH`.
 
@@ -140,8 +140,8 @@ The Linux build targets Ubuntu 24.04 and needs a graphical desktop session.
 2. Extract the full archive in a folder you keep:
 
    ```sh
-   tar -xzf sql-studio-v0.7.1-linux-x64.tar.gz
-   cd sql-studio-v0.7.1-linux-x64
+   tar -xzf sql-studio-v1.0.0-linux-x64.tar.gz
+   cd sql-studio-v1.0.0-linux-x64
    ```
 
 3. Start SQL Studio from a graphical desktop:

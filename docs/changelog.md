@@ -11,6 +11,25 @@ Every SQL Studio version, newest first. Each entry summarizes the release notes 
 v0.4.0 and v0.6.1 were never published separately. Their changes shipped in v0.5.0 and v0.6.2.
 :::
 
+## v1.0.0
+
+*Published December 20, 2026* · [Release](https://github.com/stescobedo92/SqlStudio/releases/tag/v1.0.0)
+
+**Twelve features for daily work.** Every one of them keeps the existing safety rules: runs still pass the usual checks and the Production guard, and nothing reaches an AI provider until you send it.
+
+- **Ctrl+Shift+P** opens the command palette: menu commands, tabs, snippets, recent queries and database objects in one box. See [Command palette](/editor/palette).
+- **Ctrl+J** inserts a snippet with placeholders, and **Edit → Save selection as snippet…** saves your own. See [Snippets](/editor/snippets).
+- A script with undeclared `@variables` asks for their values and sends them as typed parameters, never as SQL text. See [Query parameters](/run/parameters).
+- The T-SQL analysis underlines problems as you type, with rules SQL001 to SQL008 and a **Problems** panel (**Ctrl+Shift+M**). An `UPDATE` or `DELETE` without `WHERE` asks before it runs. See [T-SQL analysis](/editor/analysis).
+- Edit, add and delete rows of a keyed single-table result in the grid, then apply them in one transaction with **Ctrl+Shift+Enter**. See [Edit data in the grid](/run/edit-data).
+- **Ctrl+Shift+E** exports every row to CSV, Excel or JSON through the usual checks. See [Export all rows](/run/export).
+- The **Chart** tab draws bar, line, area, pie and scatter charts that follow the grid's sort and filter. See [Chart results](/run/charts).
+- Pin a plan as a baseline and compare a later plan with it, operator by operator. See [Compare plans](/performance/compare-plans).
+- **Ctrl+Shift+A** opens the Live Activity Monitor with sessions, blocking chains and top queries. See [Live Activity Monitor](/explore/activity-monitor).
+- **Connection → Compare schemas…** compares two databases or schemas and opens a sync script that never runs on its own. See [Compare schemas](/explore/schema-compare).
+- **Ctrl+K** asks the AI to rewrite the selection and shows the proposal as a diff. Accepting never runs it. See [Ask AI to edit](/editor/ask-ai).
+- **Explain with assistant** in **Messages** attaches a failed run's error and SQL to the AI chat, with data values withheld unless you share results. See [Explain an error with the assistant](/ai/explain-error).
+
 ## v0.7.1
 
 *Published December 20, 2026* · [Release](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.1)
