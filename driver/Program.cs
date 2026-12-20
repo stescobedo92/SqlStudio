@@ -17,6 +17,7 @@ if (args is ["--check-auth"])
     ReadQuery.Check();
     ProductionGuard.Check();
     Formatter.Check();
+    await Scripting.CheckColumns();
     return;
 }
 
@@ -250,6 +251,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     break;
                 case "members" when db != null:
                     await Scripting.Members(db, request, current.Objects, token);
+                    break;
+                case "columns" when db != null:
+                    await Scripting.Columns(db, request, current.Objects, token);
                     break;
                 case "create" when db is SqlConnection server:
                     await CreateDatabase(server, request, token);

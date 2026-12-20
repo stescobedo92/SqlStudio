@@ -51,6 +51,50 @@ static class Scripting
         } while (await reader.NextResultAsync(token));
     }
 
+    // Column names for autocompletion. The SQL is fixed and the names travel as
+    // parameters. sys.all_columns also covers system views such as sys.objects,
+    // which sys.columns leaves out. An unknown or malformed name yields no rows.
+    public static async Task Columns(DbConnection db, Request r, List<DbObject> items, CancellationToken token)
+    {
+        using var cmd = Metadata(db, r.Schema ?? "", r.Name ?? "");
+        cmd.CommandText = db is SqliteConnection
+            ? "SELECT name, type FROM pragma_table_info(@name) WHERE @schema = 'main' ORDER BY cid"
+            : """
+              SELECT name, TYPE_NAME(user_type_id) FROM sys.all_columns
+              WHERE object_id = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name)) AND is_hidden = 0
+              ORDER BY column_id
+              """;
+        using var reader = await cmd.ExecuteReaderAsync(token);
+        while (items.Count < 4096 && await reader.ReadAsync(token))
+            items.Add(new(reader.IsDBNull(1) ? "" : reader.GetString(1), reader.GetString(0), "column"));
+    }
+
+    // Offline check of the SQLite lookup: names are data, never SQL.
+    public static async Task CheckColumns()
+    {
+        using var db = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        await db.OpenAsync();
+        using (var create = db.CreateCommand())
+        {
+            create.CommandText = """
+                CREATE TABLE "a""); DROP TABLE b; --" (id INTEGER, "na me" TEXT);
+                CREATE TABLE b (x INTEGER);
+                """;
+            await create.ExecuteNonQueryAsync();
+        }
+        Request Lookup(string schema, string name) =>
+            new("columns", null, null, null, null, null, false, null, Schema: schema, Name: name);
+        List<DbObject> found = [], other = [], missing = [];
+        await Columns(db, Lookup("main", "a\"); DROP TABLE b; --"), found, default);
+        await Columns(db, Lookup("temp", "b"), other, default);
+        await Columns(db, Lookup("main", "b'); DROP TABLE b; --"), missing, default);
+        List<DbObject> b = [];
+        await Columns(db, Lookup("main", "b"), b, default);
+        if (found is not [{ Name: "id", Schema: "INTEGER" }, { Name: "na me", Kind: "column" }]
+            || other.Count != 0 || missing.Count != 0 || b is not [{ Name: "x" }])
+            throw new InvalidDataException("Column lookup check failed.");
+    }
+
     public static async Task<string> Generate(DbConnection db, Request r, CancellationToken token)
     {
         string schema = r.Schema ?? "", name = r.Name ?? "";

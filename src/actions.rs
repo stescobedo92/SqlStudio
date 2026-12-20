@@ -1,5 +1,6 @@
 mod files;
 use crate::queries::Act as Runs;
+use crate::suggest::Trigger;
 use crate::workbench::{Dialog, Panel, Tool as Work};
 use crate::{studio::*, ui};
 use sql_studio::db::Request;
@@ -54,6 +55,7 @@ impl TypedActionView for Studio {
                 self.drag = Cmd::Nothing;
             }
             Input::Context(cmd, x, y) => {
+                self.completion = None;
                 self.drag = Cmd::Nothing;
                 self.last_session_click = None;
                 self.conn_mut().clear_pending_preview();
@@ -98,6 +100,9 @@ impl TypedActionView for Studio {
                 }
                 if *cmd != Cmd::GridFilter {
                     self.doc_mut().filtering = false;
+                }
+                if !matches!(cmd, Cmd::Complete(_)) {
+                    self.completion = None;
                 }
                 // Selecting a server can collapse the previous tree and move the clicked row.
                 let previous = self.last_session_click.take();
@@ -153,8 +158,14 @@ impl TypedActionView for Studio {
                 }
             }
             Input::Drag(x, y) => self.point(*x, *y, true, 1),
-            Input::Scroll(x, y, dx, dy, shift) => self.scroll(*x, *y, *dx, *dy, *shift),
-            Input::Key(k) => self.key(k, ctx),
+            Input::Scroll(x, y, dx, dy, shift) => {
+                self.completion = None;
+                self.scroll(*x, *y, *dx, *dy, *shift)
+            }
+            Input::Key(k) => {
+                self.key(k, ctx);
+                self.after_key(ctx);
+            }
             Input::Text(text) => {
                 if self.confirm.is_none()
                     && !self.about
@@ -165,6 +176,12 @@ impl TypedActionView for Studio {
                     let chars: String = text.chars().filter(|c| !c.is_control()).collect();
                     if !chars.is_empty() {
                         self.insert(&chars);
+                        let mut typed = chars.chars();
+                        let trigger = match (typed.next(), typed.next()) {
+                            (Some(c), None) => Trigger::Typed(c),
+                            _ => Trigger::Refresh,
+                        };
+                        self.complete(trigger, ctx);
                     }
                 }
             }
@@ -535,6 +552,10 @@ impl Studio {
         let key = k.key.to_ascii_lowercase();
         let key = key.as_str();
         let ctrl = k.ctrl || k.cmd;
+        // The suggestion popup sees keys first, Esc included. Closed, it takes none.
+        if self.completion.is_some() && self.completion_key(key, ctrl, k.shift) {
+            return;
+        }
         if key == "escape" {
             if self.menu.is_some()
                 || self.desk.prompt.is_some()
@@ -661,6 +682,7 @@ impl Studio {
             (true, "r") => Cmd::ToggleOutput,
             (true, "enter") | (_, "f5") => Cmd::Run,
             (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
+            (true, " ") => Cmd::Suggest,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
             (true, "f") if k.shift => Cmd::FormatSql,
@@ -902,6 +924,9 @@ impl Studio {
             }
             Object(i) => self.open_object(i, ctx),
             Run => self.run(ctx),
+            Suggest => self.complete(Trigger::Manual, ctx),
+            Complete(i) => self.accept_completion(i),
+            Stop if self.conn().lookup.is_some() => self.cancel_lookup(),
             Stop if self.conn().busy => {
                 let session = self.conn_mut();
                 session.clear_pending_preview();

@@ -7,6 +7,7 @@ mod json_view;
 mod queries;
 mod repository;
 mod studio;
+mod suggest;
 mod ui;
 #[cfg(feature = "visual-test")]
 mod visual;

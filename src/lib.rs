@@ -1,3 +1,4 @@
+pub mod completion;
 pub mod db;
 pub mod editor;
 pub mod fonts;

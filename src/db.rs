@@ -66,6 +66,11 @@ pub enum Request {
         schema: String,
         name: String,
     },
+    /// Column names for autocompletion. Fixed metadata SQL with parameters.
+    Columns {
+        schema: String,
+        name: String,
+    },
     Script {
         schema: String,
         name: String,
@@ -139,21 +144,22 @@ pub struct DbObject {
     pub kind: String,
 }
 
+/// A quoted identifier: double quotes on the SQLite sample, brackets on SQL Server.
+pub fn quote_name(name: &str, demo: bool) -> String {
+    if demo {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    } else {
+        format!("[{}]", name.replace(']', "]]"))
+    }
+}
+
 impl DbObject {
     pub fn qualified(&self, demo: bool) -> String {
-        if demo {
-            format!(
-                "\"{}\".\"{}\"",
-                self.schema.replace('"', "\"\""),
-                self.name.replace('"', "\"\"")
-            )
-        } else {
-            format!(
-                "[{}].[{}]",
-                self.schema.replace(']', "]]"),
-                self.name.replace(']', "]]")
-            )
-        }
+        format!(
+            "{}.{}",
+            quote_name(&self.schema, demo),
+            quote_name(&self.name, demo)
+        )
     }
 
     pub fn preview_sql(&self, demo: bool, rows: usize) -> Option<String> {
@@ -699,6 +705,80 @@ mod tests {
         assert_eq!(reply.error, None);
         assert_eq!(reply.sets[0].rows.len(), 100);
         assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
+    fn sample_column_lookup_binds_names_as_parameters() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let columns = |schema: &str, name: &str| {
+            block_on(session.send(Request::Columns {
+                schema: schema.into(),
+                name: name.into(),
+            }))
+        };
+        let sales = columns("main", "Sales")?;
+        assert_eq!(sales.error, None);
+        let names: Vec<_> = sales.objects.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "OrderID",
+                "Customer",
+                "City",
+                "Product",
+                "OrderDate",
+                "Status",
+                "Total"
+            ]
+        );
+        assert!(sales.objects.iter().all(|c| c.kind == "column"));
+        for (schema, name) in [("main", "Sales'); DROP VIEW Sales; --"), ("other", "Sales")] {
+            let reply = columns(schema, name)?;
+            assert!(reply.error.is_none() && reply.objects.is_empty(), "{name}");
+        }
+        let count = block_on(session.send(Request::Query {
+            batches: vec!["SELECT COUNT(*) FROM Sales;".into()],
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_column_lookup_reads_system_views() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        let server = env::var("SQLSTUDIO_TEST_SERVER")?;
+        let reply = block_on(session.send(Request::Connect {
+            auth: Auth::Windows,
+            trust: server.to_lowercase().starts_with("(localdb)\\"),
+            server,
+            database: "master".into(),
+            user: String::new(),
+            password: String::new(),
+        }))?;
+        assert!(reply.connected && reply.error.is_none(), "{reply:?}");
+        let columns = |schema: &str, name: &str| {
+            block_on(session.send(Request::Columns {
+                schema: schema.into(),
+                name: name.into(),
+            }))
+        };
+        let objects = columns("sys", "objects")?;
+        assert_eq!(objects.error, None);
+        let names: Vec<_> = objects.objects.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names[..3], ["name", "object_id", "principal_id"]);
+        assert!(objects.objects.iter().all(|c| c.kind == "column"));
+        assert_eq!(objects.objects[1].schema, "int");
+        for (schema, name) in [
+            ("sys", "objects]; DROP TABLE x; --"),
+            ("sys'", "objects"),
+            ("", "objects"),
+        ] {
+            let reply = columns(schema, name)?;
+            assert!(reply.error.is_none() && reply.objects.is_empty(), "{name}");
+        }
         Ok(())
     }
 

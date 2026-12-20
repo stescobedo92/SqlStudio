@@ -142,6 +142,9 @@ pub enum Cmd {
     GridFilter,
     Queries(crate::queries::Act),
     SaveHistory,
+    /// Ctrl+Space in the editor.
+    Suggest,
+    Complete(usize),
 }
 
 #[derive(Default)]
@@ -464,6 +467,20 @@ pub struct Connection {
     pending_preview: Option<(usize, DbObject)>,
     /// The editor run `Studio::run` announced, to record in the query history.
     pub(crate) run: Option<sql_studio::history::queries::Entry>,
+    /// Column lists for autocompletion, by database, schema and name.
+    pub(crate) columns:
+        std::collections::HashMap<crate::suggest::Key, Vec<sql_studio::completion::Column>>,
+    /// A column lookup in flight. It holds `busy` like any other request.
+    pub(crate) lookup: Option<(u64, crate::suggest::Key)>,
+    /// A request that arrived during a lookup. It starts right after it.
+    deferred: Option<Deferred>,
+}
+
+struct Deferred {
+    tab: usize,
+    request: Request,
+    new_query: Option<String>,
+    run: Option<sql_studio::history::queries::Entry>,
 }
 impl Connection {
     pub(crate) fn new(profile: Profile, t: Translate) -> Self {
@@ -500,6 +517,9 @@ impl Connection {
             generation: 0,
             pending_preview: None,
             run: None,
+            columns: Default::default(),
+            lookup: None,
+            deferred: None,
         }
     }
     pub fn demo(&self) -> bool {
@@ -524,6 +544,8 @@ impl Connection {
         self.databases = databases;
         self.objects = objects;
         self.members = None;
+        // Refresh catalog, a database switch and a reconnect start over.
+        self.columns.clear();
         self.apply_filter();
     }
 
@@ -674,6 +696,10 @@ pub struct Studio {
     exiting: usize,
     /// Query → History.
     pub queries: crate::queries::Queries,
+    /// Autocompletion in the editor.
+    pub completion: Option<crate::suggest::Popup>,
+    /// Where Esc last closed the popup, so typing there does not reopen it.
+    pub dismissed: Option<((u64, usize), usize)>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -732,6 +758,8 @@ impl Studio {
             guarded: None,
             exiting: 0,
             queries: Default::default(),
+            completion: None,
+            dismissed: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -899,8 +927,22 @@ impl Studio {
         };
         let query =
             creating || matches!(request, Request::Query { .. } | Request::AgentQuery { .. });
+        let t = self.t();
         let session = &mut self.connections[i];
         if session.busy {
+            // An autocompletion lookup only reads metadata. Stop it and start
+            // this request as soon as it returns, so a Run never fails or waits.
+            if session.lookup.is_some() && session.deferred.is_none() {
+                if let Some(driver) = &session.driver {
+                    let _ = driver.cancel(t);
+                }
+                session.deferred = Some(Deferred {
+                    tab,
+                    request,
+                    new_query,
+                    run: recorded,
+                });
+            }
             return;
         }
         let Some(driver) = &session.driver else {
@@ -1078,6 +1120,49 @@ impl Studio {
             }
             ctx.notify();
         });
+    }
+
+    /// After a column lookup, start what the user asked for in the meantime.
+    pub(crate) fn after_lookup(&mut self, i: usize, ctx: &mut Ctx<'_>) {
+        let c = &mut self.connections[i];
+        if let Some(Deferred {
+            tab,
+            request,
+            new_query,
+            run,
+        }) = c.deferred.take()
+        {
+            c.run = run;
+            self.request_at(i, tab, request, new_query, ctx);
+            return;
+        }
+        let ready = self.current == i
+            && self.desk.prompt.is_none()
+            && !self.desk.composing
+            && self.form.is_none()
+            && self.confirm.is_none();
+        let c = &mut self.connections[i];
+        if ready
+            && c.driver.is_some()
+            && let Some((active, object)) = c.pending_preview.take()
+            && c.active == active
+            && let Some(index) = c.objects.iter().position(|item| *item == object)
+        {
+            self.open_object(index, ctx);
+        }
+    }
+
+    /// Stop a column lookup without touching the tab's status. A request that
+    /// waited for it is dropped too.
+    pub(crate) fn cancel_lookup(&mut self) {
+        let t = self.t();
+        let c = self.conn_mut();
+        c.deferred = None;
+        if c.lookup.is_some()
+            && let Some(driver) = &c.driver
+        {
+            let _ = driver.cancel(t);
+        }
     }
 }
 impl Entity for Studio {

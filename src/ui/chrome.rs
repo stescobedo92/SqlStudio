@@ -136,7 +136,8 @@ impl Canvas<'_> {
         self.icon(x + width - 22., 52., "chevron-down.svg", DIM, 15.);
         self.hit(db, cmd);
         x += width + 16.;
-        let can_run = conn.driver.is_some() && !conn.busy;
+        // A column lookup for autocompletion defers a Run instead of refusing it.
+        let can_run = conn.driver.is_some() && (!conn.busy || conn.lookup.is_some());
         let run = if can_run { Cmd::Run } else { Cmd::Nothing };
         let w = if compact { 103. } else { 133. };
         let btn = r(x, 44., w, 31.);

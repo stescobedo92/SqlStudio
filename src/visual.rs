@@ -596,6 +596,86 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::SetLanguage(Language::En));
             press(s, ctx, Cmd::SetTheme(Theme::Light));
         }
+        "completion" => {
+            press(s, ctx, Cmd::New);
+            s.handle_action(
+                &Input::Text("SELECT s.Total FROM Sales AS s WHERE s".into()),
+                ctx,
+            );
+            s.handle_action(&Input::Text(".".into()), ctx);
+            // The column list loads with a metadata request while the session is idle.
+            ensure!(s.completion.as_ref().is_some_and(|p| p.waiting));
+            ensure!(s.conn().lookup.is_some() && s.doc().result.sets.is_empty());
+        }
+        "completion-columns" => {
+            let popup = s.completion.as_ref().unwrap();
+            ensure!(!popup.waiting && popup.items.iter().any(|i| i.name == "Customer"));
+            for typed in ["C", "u"] {
+                s.handle_action(&Input::Text(typed.into()), ctx);
+            }
+            ensure!(s.completion.as_ref().unwrap().items[0].name == "Customer");
+        }
+        "completion-tables" => {
+            let enter = Keystroke {
+                key: "enter".into(),
+                ..Default::default()
+            };
+            s.handle_action(&Input::Key(enter.clone()), ctx);
+            ensure!(s.doc().editor.text.ends_with("WHERE s.Customer") && s.completion.is_none());
+            ensure!(s.doc().result.sets.is_empty() && !s.conn().busy);
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            s.handle_action(&Input::Text(" = 'x'".into()), ctx);
+            // With the popup closed, Enter keeps its usual meaning.
+            s.handle_action(&Input::Key(enter), ctx);
+            ensure!(s.doc().editor.text.ends_with("'x'\n"));
+            s.handle_action(&Input::Text("JOIN ".into()), ctx);
+            s.handle_action(&Input::Text("O".into()), ctx);
+            let popup = s.completion.as_ref().unwrap();
+            ensure!(popup.items.iter().any(|i| i.name == "Orders"));
+        }
+        "completion-escape" => {
+            let escape = Keystroke {
+                key: "escape".into(),
+                ..Default::default()
+            };
+            s.handle_action(&Input::Key(escape), ctx);
+            ensure!(s.completion.is_none() && !s.conn().busy && s.doc().result.sets.is_empty());
+            s.handle_action(&Input::Text("r".into()), ctx);
+            ensure!(
+                s.completion.is_none(),
+                "Esc keeps the popup closed for this name"
+            );
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+        }
+        "completion-run" => {
+            // F5 during a column lookup starts right after it instead of failing.
+            press(s, ctx, Cmd::New);
+            s.conn_mut().columns.clear();
+            s.handle_action(
+                &Input::Text("SELECT COUNT(*) AS n FROM Sales x ".into()),
+                ctx,
+            );
+            let suggest = Keystroke {
+                key: " ".into(),
+                ctrl: true,
+                ..Default::default()
+            };
+            s.handle_action(&Input::Key(suggest), ctx);
+            ensure!(s.conn().lookup.is_some() && s.completion.is_some());
+            execute(s, ctx);
+            ensure!(s.conn().busy && s.doc().result.sets.is_empty());
+        }
+        "completion-ran" => {
+            ensure!(
+                s.doc()
+                    .grid()
+                    .is_some_and(|g| g.rows[0][0].as_deref() == Some("60")),
+                "The deferred run did not finish"
+            );
+            ensure!(s.queries.entries[0].sql.starts_with("SELECT COUNT(*) AS n"));
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -722,6 +802,12 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "query-history",
                 "query-history-es",
                 "query-history-open",
+                "completion",
+                "completion-columns",
+                "completion-tables",
+                "completion-escape",
+                "completion-run",
+                "completion-ran",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",

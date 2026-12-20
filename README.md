@@ -201,6 +201,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Backspace / Ctrl+Delete | Delete the previous or next word |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+Shift+H | Open the query history |
+| Ctrl+Space | Suggest names at the caret |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
 | Shift+click / Shift+arrows | Select a range of result cells |
 | Shift + mouse wheel | Scroll horizontally |
@@ -232,6 +233,14 @@ Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as
 Choose **Query → History…** or press **Ctrl+Shift+H** to list the scripts you ran from the editor with **F5**, **Ctrl+Enter** or **Execute**, newest first. Each entry shows the local start time, server, database and duration, with its row counts or the first line of its error. Type to search the SQL, server, database or error. **Open in new tab** inserts the SQL in a new tab and never runs it. **Copy SQL** copies it, **Delete** removes the entry and **Clear all…** asks before removing every entry. Explorer previews, reports, metadata lookups and chat or agent queries are not recorded.
 
 SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire first. A script over 256 KiB keeps its beginning and a marker, so it can be copied but not reopened. An entry holds the SQL exactly as it ran, which can include values you typed, but never a password, token or connection string. History stays on this computer and is never sent to an AI provider. It is saved as `query-history-v1.bin` beside the chat archive in `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` on Windows, `~/Library/Application Support/com.stescobedo92.SqlStudio` on macOS and `~/.local/share/sqlstudio` on Linux. The file is encrypted with XChaCha20-Poly1305 using its own random key in the operating system's credential store. If storage is unavailable, **History** warns that changes are in memory only. Turn off **Query → Save query history** to stop recording. Saved entries stay until you delete them.
+
+### Complete names as you type
+
+Press **Ctrl+Space** in the editor for suggestions at the caret. They also appear after you type `.` following a table name or alias, and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO` or `EXEC`. Names that start with what you typed come first, then names that contain it. **Up** and **Down** choose, **Enter** or **Tab** inserts and **Esc** closes the list before it stops anything else. With the list closed, Tab and Enter work as usual.
+
+Tables, views and procedures come from the active connection's loaded catalog. After `alias.` or `table.`, SQL Studio reads the `FROM` and `JOIN` clauses of the current batch, including bracketed and quoted names, and lists that object's columns. Keywords and common functions fill in elsewhere. A name that needs quoting is inserted in brackets, or in double quotes on the sample. Accepting a suggestion only inserts text and never runs it.
+
+Columns come from a read-only metadata query with fixed SQL and parameters: `sys.all_columns` on SQL Server, which also covers system views, and `pragma_table_info` on the sample. SQL Studio runs it only while the connection is idle and keeps the result per connection, database and object until **Refresh catalog** or a database change. A script you run during a lookup stops it and starts right after. While the connection is busy, only columns already loaded appear. Column lists stay on this computer.
 
 ### Copy query results as JSON
 
@@ -268,7 +277,7 @@ cargo test --locked --all-targets
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
-| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs) and [query tabs](src/ui/query.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 
 ### Optional verification

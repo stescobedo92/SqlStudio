@@ -1,4 +1,5 @@
 mod chrome;
+mod completion;
 mod palette;
 use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};
@@ -312,6 +313,10 @@ impl Element for Surface {
             c.results(studio);
             c.m.w = width;
             c.side(studio);
+            let width = c.m.w;
+            c.m.w = c.m.right;
+            c.completion(studio);
+            c.m.w = width;
             #[cfg(feature = "visual-test")]
             if studio.checking_ui && studio.desk.panel == Some(Panel::Chat) {
                 assert_eq!(
