@@ -404,8 +404,11 @@ mod tests {
     }
 
     fn target() -> ExportTarget {
+        // Built with the platform's separator: "C:\\Exports\\Orders.csv" has
+        // no file name on Linux or macOS, where "\\" is part of the name.
+        let path = std::path::Path::new("Exports").join("Orders.csv");
         ExportTarget {
-            path: "C:\\Exports\\Orders.csv".into(),
+            path: path.to_string_lossy().into_owned(),
             format: ExportFormat::Csv,
         }
     }
