@@ -106,13 +106,47 @@ fn closed(source: &str) -> bool {
 /// order and wraps each glyph within two columns, or three outside the Basic
 /// Multilingual Plane (see `ui::transcript`).
 pub fn displayable(text: &str) -> bool {
+    use unicode_properties::{GeneralCategory as G, UnicodeGeneralCategory};
     let mut chars = text.chars().peekable();
+    let mut marks = 0;
     while let Some(c) = chars.next() {
+        let category = c.general_category();
+        let mark = matches!(category, G::NonspacingMark | G::SpacingMark);
+        marks = if mark { marks + 1 } else { 0 };
         let shown = match c {
-            '\n' | '\t' => true,
+            ' ' | '\n' | '\t' => true,
             // A lexer ends a -- comment at a lone CR. The screen shows none.
             '\r' => chars.peek() == Some(&'\n'),
-            _ => !c.is_control() && !hidden(c) && !unbounded(c),
+            _ if blank(c) || unbounded(c) => false,
+            // A few marks on one letter, as in Vietnamese or pointed Hebrew.
+            // More stack over the rows around them.
+            _ if mark => marks <= 3,
+            // Letters, digits, punctuation and symbols draw a glyph. Every
+            // other kind is refused: enclosing marks, spaces other than U+0020,
+            // separators, controls, format characters, private use and
+            // unassigned code points.
+            _ => matches!(
+                category,
+                G::UppercaseLetter
+                    | G::LowercaseLetter
+                    | G::TitlecaseLetter
+                    | G::ModifierLetter
+                    | G::OtherLetter
+                    | G::DecimalNumber
+                    | G::LetterNumber
+                    | G::OtherNumber
+                    | G::ConnectorPunctuation
+                    | G::DashPunctuation
+                    | G::OpenPunctuation
+                    | G::ClosePunctuation
+                    | G::InitialPunctuation
+                    | G::FinalPunctuation
+                    | G::OtherPunctuation
+                    | G::MathSymbol
+                    | G::CurrencySymbol
+                    | G::ModifierSymbol
+                    | G::OtherSymbol
+            ),
         };
         if !shown {
             return false;
@@ -121,36 +155,23 @@ pub fn displayable(text: &str) -> bool {
     true
 }
 
-// Format characters, the line and paragraph separators, private use and
-// noncharacters. Each is invisible or changes the layout of its neighbours.
-fn hidden(c: char) -> bool {
+// Letters and marks that draw nothing: the Hangul fillers, the blank braille
+// pattern, the combining grapheme joiner, the Khmer inherent vowels and the
+// variation selectors.
+fn blank(c: char) -> bool {
     matches!(
         c,
-        '\u{ad}'
-            | '\u{600}'..='\u{605}'
-            | '\u{61c}'
-            | '\u{6dd}'
-            | '\u{70f}'
-            | '\u{890}'..='\u{891}'
-            | '\u{8e2}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206f}'
-            | '\u{e000}'..='\u{f8ff}'
-            | '\u{fdd0}'..='\u{fdef}'
-            | '\u{feff}'
-            | '\u{fff9}'..='\u{fffb}'
-            | '\u{110bd}'
-            | '\u{110cd}'
-            | '\u{13430}'..='\u{1343f}'
-            | '\u{1bca0}'..='\u{1bca3}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0001}'
-            | '\u{e0020}'..='\u{e007f}'
-            | '\u{f0000}'..
-    ) || c as u32 & 0xfffe == 0xfffe
+        '\u{115f}'
+            | '\u{1160}'
+            | '\u{3164}'
+            | '\u{ffa0}'
+            | '\u{2800}'
+            | '\u{34f}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{e0100}'..='\u{e01ef}'
+    )
 }
 
 // Glyphs that can draw wider than the columns the dialog gives them: Arabic
@@ -379,6 +400,8 @@ mod tests {
             "SELECT N'✅ 😀' AS mark;",
             "SELECT 1;\r\nSELECT 2;",
             "SELECT\t1;",
+            // Up to three marks on a letter: Vietnamese, pointed Hebrew, Devanagari.
+            "SELECT N'Vie\u{302}\u{323}t' AS v, N'שָׁלוֹם' AS h, N'क्षि' AS d;",
         ] {
             assert!(displayable(text), "{text:?}");
         }
@@ -399,6 +422,19 @@ mod tests {
             "SELECT N'\u{2e3b}' AS y;",
             "SELECT N'\u{12000}' AS y;",
             "SELECT N'\u{e000}' AS y;",
+            // Stacked or enclosing marks draw over the rows around them.
+            "SELECT N'e\u{301}\u{302}\u{303}\u{304}' AS y;",
+            "SELECT N'1\u{20dd}' AS y;",
+            // Letters and spaces that draw nothing, or a space SQL Server
+            // does not read as one.
+            "SELECT 1 AS [a\u{3164}b];",
+            "SELECT 1 AS [a\u{2800}b];",
+            "SELECT 1 AS [a\u{34f}b];",
+            "SELECT N'\u{2714}\u{fe0f}' AS y;",
+            "SELECT 1\u{a0}AS y;",
+            "SELECT 1\u{3000}AS y;",
+            // Unassigned.
+            "SELECT N'\u{378}' AS y;",
         ] {
             assert!(!displayable(text), "{text:?}");
         }
