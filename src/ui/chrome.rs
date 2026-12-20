@@ -279,6 +279,10 @@ impl Canvas<'_> {
             Cmd::Tool(Tool::DropError) => {
                 Some(t("Remove the error attachment", "Quitar el error adjunto"))
             }
+            Cmd::CopyGrid if matches!(d.output, crate::studio::Output::Chart) => Some(t(
+                "Copy the chart's points as a table, with exact values",
+                "Copiar los puntos del gráfico como tabla, con valores exactos",
+            )),
             Cmd::CopyPlan => Some(t(
                 "Copy the selected plan's XML",
                 "Copiar el XML del plan seleccionado",

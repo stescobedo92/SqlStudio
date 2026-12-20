@@ -11,6 +11,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 mod analysis;
+mod chart;
 mod connections;
 mod edit;
 mod find;
@@ -21,6 +22,7 @@ mod safety;
 pub mod snippets;
 mod view;
 pub use analysis::{Checked, Lint, Skip};
+pub use chart::ChartState;
 pub use edit::{Applying, Editing};
 pub use find::Find;
 pub use plan::{PlanView, sample_has_no_plans};
@@ -51,6 +53,11 @@ pub enum Menu {
     Agent,
     Model,
     Environment,
+    /// The chart type, the X column, the Y columns and the aggregation of the Chart tab.
+    ChartKind,
+    ChartX,
+    ChartY,
+    ChartAggregate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +214,15 @@ pub enum Cmd {
     ApplyProduction,
     /// Reruns the query that loaded an edited grid. Only on request.
     RefreshGrid,
+    /// The Chart output tab. It draws loaded rows and never queries again.
+    Chart,
+    ChartKind(sql_studio::chart::Kind),
+    ChartX(usize),
+    /// Adds or removes a Y column.
+    ChartY(usize),
+    ChartAggregate(sql_studio::chart::Aggregate),
+    /// A point of the chart: hover shows its values, a click keeps them shown.
+    ChartPoint(usize),
 }
 
 #[derive(Default)]
@@ -403,6 +419,8 @@ pub enum Output {
     Plan(PlanView),
     /// The T-SQL analysis findings of the tab's editor.
     Problems,
+    /// A quick chart of the current result set, as the Results view shows it.
+    Chart,
 }
 
 pub struct Document {
@@ -440,6 +458,8 @@ pub struct Document {
     pub edit: Option<Box<Editing>>,
     /// The batches that loaded the current result, for Refresh after editing.
     pub(crate) ran: Option<Vec<sql_studio::editor::Batch>>,
+    /// The choices of the Chart tab.
+    pub chart: ChartState,
 }
 
 impl Document {
@@ -468,6 +488,7 @@ impl Document {
             problems: Checked::default(),
             edit: None,
             ran: None,
+            chart: ChartState::default(),
         }
     }
     pub fn grid(&self) -> Option<&Grid> {

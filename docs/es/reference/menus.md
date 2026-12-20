@@ -52,6 +52,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **JSON** | | Muestra el conjunto de resultados actual como JSON. |
 | **Mensajes** | | Muestra los mensajes del servidor, los errores y el estado de la ejecución. |
 | **Plan** | | Muestra la pestaña **Plan**. |
+| **Gráfico** | | Muestra el conjunto de resultados actual como gráfico. Consulta [Graficar resultados](/es/run/charts). |
 | **Problemas** | Ctrl+Shift+M | Muestra los hallazgos del [análisis de T-SQL](/es/editor/analysis) de la pestaña, con un interruptor por regla. Otra vez vuelve a los resultados. |
 | **Tema claro** / **Tema oscuro** | | Cambia el tema. Se recuerda entre sesiones. |
 | **English** / **Español** | | Cambia el idioma de la interfaz. El texto SQL, los resultados y los nombres de objetos no cambian. |
@@ -239,6 +240,19 @@ Algunas carpetas de una base de datos de SQL Server conectada contienen entradas
 | **Seguridad** | **Usuarios**, **Roles**, **Esquemas**, **Permisos** |
 
 El ejemplo solo muestra **Tablas** y **Vistas**. Consulta [Informes](/es/explore/reports).
+
+## Pestaña Gráfico
+
+La barra sobre un gráfico tiene cuatro menús. Solo cambian el gráfico, que nunca vuelve a consultar el servidor. Consulta [Graficar resultados](/es/run/charts).
+
+| Menú | Elementos |
+| --- | --- |
+| Tipo de gráfico | **Barras**, **Barras horizontales**, **Líneas**, **Área**, **Circular**, **Dispersión** |
+| **X** | Todas las columnas del conjunto de resultados |
+| **Y** | Las columnas numéricas. Elegir una la agrega o la quita, y el menú sigue abierto. Los elementos en gris superarían las series del gráfico. |
+| Agregación | **Sin agregación**, **Suma**, **Promedio**, **Recuento**, **Mínimo**, **Máximo** |
+
+**Copiar datos del gráfico**, a la derecha de las pestañas, copia los puntos del gráfico como una tabla.
 
 ## Selectores del chat de IA
 

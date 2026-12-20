@@ -177,6 +177,19 @@ See [Snippets](/editor/snippets).
 
 See [Command palette](/editor/palette).
 
+## Charts
+
+| What | Limit |
+| --- | --- |
+| Rows a chart reads | The loaded rows the **Results** view shows: at most 1,000 per result set. A chart never queries again. |
+| Y columns | 8 for bars, lines and areas. 3 for scatter. 1 for pie. |
+| Pie slices | 8. More: the smallest are summed into **Other**, with a warning. |
+| Categories drawn | About one per 3 pixels of width. The rest: **First N of M**. |
+| Exact sums and averages | 38 digits. Larger totals are left out and named above the chart. |
+| Markers on a line | Every point up to 30 points; past that, only the point shown |
+
+See [Chart results](/run/charts).
+
 ## Connections
 
 | What | Limit |

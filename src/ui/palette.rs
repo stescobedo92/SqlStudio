@@ -66,3 +66,35 @@ pub(super) const OPEN_TRANSACTION: Tone = Tone(0xc2410c, 0xc2410c);
 pub(super) const EDIT_CHANGED: Tone = Tone(0xfff0bf, 0x4d3f12);
 pub(super) const EDIT_NEW: Tone = Tone(0xdff5e7, 0x1c3d2a);
 pub(super) const EDIT_DELETED: Tone = Tone(0xfde2e2, 0x4d2329);
+/// Chart series in a fixed order, never cycled: the dataviz categorical
+/// palette, stepped per theme and validated on SURFACE in both themes
+/// (adjacent CVD ΔE ≥ 10, normal-vision ΔE ≥ 20). Four light steps sit
+/// below 3:1, so values always show in the legend, the readout and the table.
+pub(super) const SERIES: [Tone; 8] = [
+    Tone(0x257de0, 0x338ced),
+    Tone(0xf47230, 0xe76624),
+    Tone(0x00b894, 0x00a888),
+    Tone(0xf2a600, 0xd28e05),
+    Tone(0xee7fac, 0xe24d8b),
+    Tone(0x008a17, 0x0aac23),
+    Tone(0x6a4ce2, 0x9887ef),
+    Tone(0xec4647, 0xeb6263),
+];
+/// Chart gridlines, one step off the surface, and the zero baseline.
+pub(super) const GRIDLINE: Tone = Tone(0xedf1f6, 0x252e3d);
+pub(super) const BASELINE: Tone = Tone(0xb9c4d2, 0x51607a);
+
+impl Tone {
+    /// This color laid over `under` at `alpha`, as an opaque color, so
+    /// overlapping washes never darken where they meet.
+    pub(super) fn over(self, under: Tone, alpha: f32, theme: Theme) -> ColorU {
+        let (top, base) = (self.color(theme), under.color(theme));
+        let mix = |a: u8, b: u8| (f32::from(a) * alpha + f32::from(b) * (1. - alpha)).round() as u8;
+        ColorU::new(
+            mix(top.r, base.r),
+            mix(top.g, base.g),
+            mix(top.b, base.b),
+            255,
+        )
+    }
+}

@@ -1,4 +1,5 @@
 mod analysis;
+mod chart;
 mod chrome;
 mod completion;
 mod edit;

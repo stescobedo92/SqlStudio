@@ -563,6 +563,13 @@ impl Studio {
             }
             return;
         }
+        // Ctrl+C on the Chart tab copies the chart's points, like Copy chart data.
+        if self.grid_focus && self.form.is_none() && matches!(self.doc().output, Output::Chart) {
+            if cmd == Cmd::Copy {
+                self.files(Cmd::CopyGrid, ctx);
+            }
+            return;
+        }
         if self.grid_focus && self.form.is_none() && self.doc().plan_view().is_some() {
             if cmd == Cmd::Copy {
                 self.copy_plan(ctx);
@@ -754,6 +761,18 @@ impl Studio {
                 _ => {}
             }
             return;
+        }
+        // The Chart tab moves the point it describes with the arrow keys.
+        if self.grid_focus
+            && !ctrl
+            && !matches!(key, "f5" | "f8" | "f3")
+            && matches!(self.doc().output, Output::Chart)
+        {
+            let t = self.t();
+            let points = self.doc().chart_data(t).map_or(0, |d| d.labels.len());
+            if self.doc_mut().chart_key(key, points) {
+                return;
+            }
         }
         // Grid editing: the cell editor, Insert, Delete and moves over new rows.
         if self.edit_key(key, ctrl, k.shift) {
@@ -1074,6 +1093,16 @@ impl Studio {
             ToggleTree => self.show_tree = !self.show_tree,
             ToggleOutput => self.show_output = !self.show_output,
             JsonBody => self.grid_focus = true,
+            // Another result set keeps the Chart tab, with that set's chart.
+            Set(i)
+                if matches!(self.doc().output, Output::Chart)
+                    && i < self.doc().result.sets.len() =>
+            {
+                let doc = self.doc_mut();
+                doc.set = i;
+                doc.reset_scroll();
+                doc.chart.selected = None;
+            }
             Messages | Results | Json | Set(_) => {
                 self.show_output = true;
                 let doc = self.doc_mut();
@@ -1196,6 +1225,27 @@ impl Studio {
             ReviewChanges => self.review_changes(),
             ApplyEdits => self.apply_edits(ctx),
             RefreshGrid => self.refresh_grid(ctx),
+            Chart => {
+                self.show_output = true;
+                let doc = self.doc_mut();
+                if doc.grid().is_some() {
+                    doc.output = Output::Chart;
+                    doc.chart.selected = None;
+                    self.grid_focus = true;
+                }
+            }
+            ChartKind(kind) => self.doc_mut().chart_kind(kind),
+            ChartX(column) => self.doc_mut().chart_x(column),
+            ChartY(column) => {
+                self.doc_mut().chart_y(column);
+                // The Y menu stays open, to choose several columns.
+                self.menu = Some(Menu::ChartY);
+            }
+            ChartAggregate(aggregate) => self.doc_mut().chart_aggregate(aggregate),
+            ChartPoint(point) => {
+                self.doc_mut().chart_select(point);
+                self.grid_focus = true;
+            }
             ToggleComment => {
                 let m = self.metrics();
                 self.grid_focus = false;

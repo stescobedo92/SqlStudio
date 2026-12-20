@@ -22,7 +22,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
 | Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
-| Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar** y **CSV** |
+| Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar**, **CSV** y **Copiar datos del gráfico** |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
 
 ## Almacenamiento local
@@ -161,6 +161,7 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 - Aceptar una sugerencia del autocompletado solo inserta texto.
 - Abrir una entrada del historial de consultas o un chat del historial de chats nunca lo ejecuta.
 - Escribir en la cuadrícula nunca escribe en el servidor: los cambios de la cuadrícula solo se ejecutan cuando eliges **Aplicar**, y **Actualizar** solo vuelve a ejecutar la consulta de la cuadrícula cuando haces clic en ese botón.
+- Un gráfico solo lee las filas que la cuadrícula ya cargó y nunca consulta el servidor.
 
 ## Confianza en Git {#git-trust}
 
@@ -182,7 +183,7 @@ Consulta [Trabajar con Git](/es/git).
 
 ## Exportaciones
 
-**Copiar** (separado por tabulaciones) y **CSV** neutralizan el texto con aspecto de fórmula. Cuando una celda, ignorando los espacios y las comillas iniciales, empieza por `=`, `+`, `-` o `@` y no es un número, SQL Studio le antepone un apóstrofo, de modo que la hoja de cálculo muestra el texto y nunca lo evalúa. Los nombres de las columnas reciben el mismo tratamiento. El escritor de CSV pone comillas en cada campo y duplica las comillas internas, y **Copiar** sustituye por espacios las tabulaciones y los saltos de línea dentro de un valor. Los dos escriben los nulos como `NULL`. Copiar una sola celda conserva su valor exacto.
+**Copiar** (separado por tabulaciones) y **CSV** neutralizan el texto con aspecto de fórmula. Cuando una celda, ignorando los espacios y las comillas iniciales, empieza por `=`, `+`, `-` o `@` y no es un número, SQL Studio le antepone un apóstrofo, de modo que la hoja de cálculo muestra el texto y nunca lo evalúa. Los nombres de las columnas reciben el mismo tratamiento. El escritor de CSV pone comillas en cada campo y duplica las comillas internas, y **Copiar** sustituye por espacios las tabulaciones y los saltos de línea dentro de un valor. Los dos escriben los nulos como `NULL`. Copiar una sola celda conserva su valor exacto. **Copiar datos del gráfico** escribe los puntos del gráfico con el mismo generador de tablas y la misma protección.
 
 | Valor de la celda | **Copiar** | Campo de **CSV** |
 | --- | --- | --- |

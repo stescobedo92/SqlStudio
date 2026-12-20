@@ -22,7 +22,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run |
 | Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
-| Exports | Formula-like cells neutralized in **Copy** and **CSV** |
+| Exports | Formula-like cells neutralized in **Copy**, **CSV** and **Copy chart data** |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
 
 ## Local storage
@@ -161,6 +161,7 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 - Accepting an autocompletion suggestion only inserts text.
 - Opening an entry from the query history or a chat from the chat history never runs it.
 - Typing in the grid never writes: grid changes run only when you choose **Apply**, and **Refresh** reruns the grid's query only when you click it.
+- A chart reads only the rows the grid already loaded and never queries the server.
 
 ## Git trust {#git-trust}
 
@@ -182,7 +183,7 @@ See [Work with Git](/git).
 
 ## Exports
 
-**Copy** (tab-separated) and **CSV** neutralize formula-like text. When a cell, ignoring leading spaces and quotes, starts with `=`, `+`, `-` or `@` and is not a number, SQL Studio prefixes it with an apostrophe, so a spreadsheet shows the text and never evaluates it. Column names get the same treatment. The CSV writer quotes every field and doubles embedded quotes, and **Copy** replaces tabs and line breaks inside a value with spaces. Both write nulls as `NULL`. Copying a single cell keeps its exact value.
+**Copy** (tab-separated) and **CSV** neutralize formula-like text. When a cell, ignoring leading spaces and quotes, starts with `=`, `+`, `-` or `@` and is not a number, SQL Studio prefixes it with an apostrophe, so a spreadsheet shows the text and never evaluates it. Column names get the same treatment. The CSV writer quotes every field and doubles embedded quotes, and **Copy** replaces tabs and line breaks inside a value with spaces. Both write nulls as `NULL`. Copying a single cell keeps its exact value. **Copy chart data** writes the chart's points through the same table writer, with the same protection.
 
 | Cell value | **Copy** | **CSV** field |
 | --- | --- | --- |

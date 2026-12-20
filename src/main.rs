@@ -45,6 +45,7 @@ impl AssetProvider for Icons {
             "sparkles",
             "filter",
             "activity",
+            "chart-column",
             "check",
             "chevron-down",
             "chevron-left",

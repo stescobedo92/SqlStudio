@@ -33,6 +33,9 @@ const SAMPLE_PLAN: &str = r#"[{"actual":true,"xml":"<ShowPlanXML/>","statements"
 /// leading `%`, YEAR() on a column, then an UPDATE without WHERE.
 const ANALYSIS_CHECK: &str = "SELECT Name FROM Customers WHERE City = NULL;\nSELECT Name FROM #c WITH (NOLOCK) WHERE Name LIKE '%ez';\nSELECT COUNT(*) FROM #o WHERE YEAR(OrderDate) = 2026;\n\nUPDATE #o SET Status = 'Archived';";
 
+/// Every sale with its quantity: ten customers, ten cities and sixty days.
+const CHART_CHECK: &str = "SELECT s.Customer, s.City, s.OrderDate, o.Quantity, s.Total\nFROM Sales AS s JOIN Orders AS o ON o.Id = s.OrderID;";
+
 fn capture(view: &Studio, ctx: &mut Ctx<'_>, name: &'static str) -> oneshot::Receiver<Result<()>> {
     let (done, result) = oneshot::channel();
     if let Some(window) = ctx.windows().platform_window(view.window) {
@@ -1024,6 +1027,77 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
             ensure!(s.desk.panel.is_none());
         }
+        "chart-run" => {
+            press(s, ctx, Cmd::New);
+            s.insert(CHART_CHECK);
+            execute(s, ctx);
+        }
+        "chart-bar" => {
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
+            press(s, ctx, Cmd::Chart);
+            ensure!(matches!(s.doc().output, crate::studio::Output::Chart));
+            // The first chart sums the first numeric column by the first text one.
+            let first = s.doc().chart_spec().unwrap();
+            ensure!(first.x == column(s, "Customer")? && first.ys == [column(s, "Quantity")?]);
+            press(s, ctx, Cmd::ChartX(column(s, "City")?));
+            let data = s.doc().chart_data(s.t()).unwrap();
+            ensure!(data.labels.len() == 10 && data.skipped == 0 && data.rows == 60);
+            // Sorting the grid reorders the bars: the chart follows the view.
+            let total = column(s, "Total")?;
+            press(s, ctx, Cmd::Sort(total));
+            press(s, ctx, Cmd::Sort(total));
+            press(s, ctx, Cmd::Chart);
+            let sorted = s.doc().chart_data(s.t()).unwrap();
+            ensure!(sorted.labels != data.labels);
+            for (label, value) in sorted.labels.iter().zip(&sorted.series[0].values) {
+                let i = data.labels.iter().position(|d| d == label).unwrap();
+                ensure!(data.series[0].values[i] == *value, "{label} changed");
+            }
+            press(s, ctx, Cmd::ChartPoint(0));
+            ensure!(s.doc().chart.selected == Some(0));
+            // The Y menu stays open while choosing columns.
+            press(s, ctx, Cmd::OpenMenu(Menu::ChartY));
+            ensure!(crate::ui::items(s, Menu::ChartY).len() == 2);
+            press(s, ctx, Cmd::ChartY(column(s, "Total")?));
+            ensure!(s.menu == Some(Menu::ChartY));
+            ensure!(s.doc().chart_spec().unwrap().ys.len() == 2);
+            press(s, ctx, Cmd::ChartY(column(s, "Quantity")?));
+            ensure!(s.doc().chart_spec().unwrap().ys == [column(s, "Total")?]);
+            press(s, ctx, Cmd::ChartPoint(0));
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(s.menu.is_none());
+        }
+        "chart-pie-dark" => {
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            press(s, ctx, Cmd::ChartKind(sql_studio::chart::Kind::Pie));
+            press(s, ctx, Cmd::ChartX(column(s, "Customer")?));
+            let data = s.doc().chart_data(s.t()).unwrap();
+            ensure!(data.series.len() == 1 && data.folded == 3 && data.labels.len() == 8);
+            press(s, ctx, Cmd::ChartPoint(7));
+        }
+        "chart-line-es" => {
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            press(s, ctx, Cmd::ChartKind(sql_studio::chart::Kind::Line));
+            press(s, ctx, Cmd::ChartX(column(s, "OrderDate")?));
+            press(
+                s,
+                ctx,
+                Cmd::ChartAggregate(sql_studio::chart::Aggregate::None),
+            );
+            let data = s.doc().chart_data(s.t()).unwrap();
+            ensure!(data.axis == sql_studio::chart::Axis::Date && data.labels.len() == 60);
+            ensure!(data.positions.windows(2).all(|p| p[0] < p[1]));
+            s.handle_action(&Input::Key(plain("end")), ctx);
+            ensure!(s.doc().chart.selected == Some(59));
+        }
+        "chart-closed" => {
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::Results);
+            ensure!(matches!(s.doc().output, crate::studio::Output::Table));
+            press(s, ctx, Cmd::Close(s.conn().active));
+            press(s, ctx, Cmd::Confirm);
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -1214,6 +1288,11 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "explain-error",
                 "explain-error-ready",
                 "explain-error-closed",
+                "chart-run",
+                "chart-bar",
+                "chart-pie-dark",
+                "chart-line-es",
+                "chart-closed",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1572,6 +1651,11 @@ mod docs {
         "sample-query",
         "json-view",
         "~results-tab",
+        "chart-bar",
+        "chart-options",
+        "~chart-line-run",
+        "chart-line",
+        "~chart-close",
         "~sets-run",
         "results-sets",
         "find-bar",
@@ -1650,6 +1734,13 @@ mod docs {
     ];
 
     const TRY_QUERY: &str = "SELECT City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC;";
+
+    /// Daily revenue and its 7-day average, two series on one scale.
+    const DAILY: [&str; 2] = [
+        "-- Revenue by day, with a 7-day moving average\n",
+        "-- Ingresos por día, con un promedio móvil de 7 días\n",
+    ];
+    const DAILY_SQL: &str = "SELECT OrderDate, ROUND(SUM(Total), 2) AS Revenue,\n       ROUND(AVG(SUM(Total)) OVER (ORDER BY OrderDate ROWS 6 PRECEDING), 2) AS \"7-day average\"\nFROM Sales\nGROUP BY OrderDate\nORDER BY OrderDate;";
 
     const SETS: [&str; 2] = [
         "-- Orders by status, product and city\n",
@@ -1979,6 +2070,56 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                 press(s, ctx, Cmd::Json);
             }
             "~results-tab" => press(s, ctx, Cmd::Results),
+            "chart-bar" => {
+                ensure!(
+                    s.doc()
+                        .grid()
+                        .is_some_and(|g| g.columns == ["City", "Orders", "Revenue"]),
+                    "The README query is not the current result"
+                );
+                // Room for the chart under a short editor.
+                s.split = 0.3;
+                press(s, ctx, Cmd::Chart);
+                press(s, ctx, Cmd::ChartY(column(s, "Revenue")?));
+                press(s, ctx, Cmd::ChartY(column(s, "Orders")?));
+                press(s, ctx, Cmd::Dismiss);
+                let spec = s.doc().chart_spec().ok_or_else(|| anyhow!("No chart"))?;
+                ensure!(spec.ys == [column(s, "Revenue")?] && spec.x == column(s, "City")?);
+                press(s, ctx, Cmd::ChartPoint(0));
+            }
+            "chart-options" => {
+                press(s, ctx, Cmd::OpenMenu(Menu::ChartKind));
+                ensure!(s.menu == Some(Menu::ChartKind));
+            }
+            "~chart-line-run" => {
+                press(s, ctx, Cmd::Dismiss);
+                press(s, ctx, Cmd::Results);
+                new_script(s, ctx, &format!("{}{DAILY_SQL}", pick(language, DAILY)));
+                execute(s, ctx);
+            }
+            "chart-line" => {
+                ensure!(
+                    s.doc().grid().is_some_and(|g| g.rows.len() == 60),
+                    "The daily revenue query failed: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::Chart);
+                press(s, ctx, Cmd::ChartY(column(s, "7-day average")?));
+                let data = s.doc().chart_data(t).ok_or_else(|| anyhow!("No chart"))?;
+                ensure!(
+                    data.series.len() == 2 && data.axis == sql_studio::chart::Axis::Date,
+                    "{:?}",
+                    s.doc().chart_spec()
+                );
+                key(s, ctx, "end", false);
+                ensure!(s.doc().chart.selected == Some(59));
+            }
+            "~chart-close" => {
+                press(s, ctx, Cmd::Results);
+                press(s, ctx, Cmd::Close(s.conn().active));
+                press(s, ctx, Cmd::Confirm);
+                s.split = 0.45;
+            }
             "~sets-run" => {
                 new_script(s, ctx, &format!("{}{SETS_SQL}", pick(language, SETS)));
                 execute(s, ctx);

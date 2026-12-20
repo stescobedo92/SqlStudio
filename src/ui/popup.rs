@@ -108,6 +108,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             ("JSON", "", Json),
             (t("Messages", "Mensajes"), "", Messages),
             ("Plan", "", Plan),
+            (t("Chart", "Gráfico"), "", Chart),
             (t("Problems", "Problemas"), "Ctrl+Shift+M", Problems),
             (
                 t("Light theme", "Tema claro"),
@@ -483,6 +484,9 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             }
             return options;
         }
+        Menu::ChartKind | Menu::ChartX | Menu::ChartY | Menu::ChartAggregate => {
+            return super::chart::menu_items(s, menu);
+        }
         Menu::Tabs => {
             return s
                 .conn()
@@ -579,6 +583,9 @@ impl Canvas<'_> {
                     )
                 }
                 Menu::Databases => (if m.w < 890. { 160. } else { 345. }, 76.),
+                Menu::ChartKind | Menu::ChartX | Menu::ChartY | Menu::ChartAggregate => {
+                    self.chart_menu_at(s, menu)
+                }
                 Menu::Tabs => (m.right - 278., TOP + 34.),
                 _ => (
                     chrome::MENU_X

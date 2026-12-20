@@ -52,6 +52,7 @@ const sections: Section[] = [
     items: [
       ['run/', ['Execute scripts', 'Ejecutar scripts']],
       ['run/results', ['Results, JSON and messages', 'Resultados, JSON y mensajes']],
+      ['run/charts', ['Chart results', 'Graficar resultados']],
       ['run/edit-data', ['Edit data in the grid', 'Editar datos en la cuadrícula']],
       ['run/transactions', ['Transactions', 'Transacciones']],
       ['run/production', ['Production guard', 'Protección de Producción']],

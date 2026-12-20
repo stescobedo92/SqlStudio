@@ -58,6 +58,8 @@ impl Document {
         match &self.output {
             Output::Json(view) if !csv => Some(view.text.clone()),
             Output::Messages if !csv => Some(self.result_messages(t)),
+            // The chart's points, as plotted, through the same table writer.
+            Output::Chart => self.chart_table(t).map(|grid| table(&grid, csv)),
             // Copy and CSV write the rows the view shows, in its order.
             _ => self.view_grid().map(|grid| table(&grid, csv)),
         }
@@ -297,6 +299,32 @@ mod tests {
         assert_eq!(doc.copy_cells().as_deref(), Some("=1+1"));
         doc.press_cell(0, 1, true);
         assert_eq!(doc.copy_cells().as_deref(), Some("A\tB\r\n'=1+1\t2\r\n"));
+    }
+
+    #[test]
+    fn chart_data_copies_through_the_table_writer_and_neutralizes_formulas() {
+        let t = sql_studio::preferences::Language::En.translator();
+        let mut doc = Document::new("test.sql".into(), "");
+        doc.result.sets.push(Grid {
+            columns: vec!["City".into(), "Total".into()],
+            kinds: vec!["sn".into(); 3],
+            rows: vec![
+                vec![Some("=HYPERLINK(\"x\")".into()), Some("2.50".into())],
+                vec![Some("Lima".into()), Some("1".into())],
+                vec![Some("=HYPERLINK(\"x\")".into()), Some("0.25".into())],
+            ],
+            truncated: false,
+        });
+        doc.output = Output::Chart;
+        // The aggregated series, not the loaded rows: one row per city.
+        assert_eq!(
+            doc.output_text(false, t).unwrap(),
+            "City\tTotal\r\n'=HYPERLINK(\"x\")\t2.75\r\nLima\t1\r\n"
+        );
+        assert_eq!(
+            doc.output_text(true, t).unwrap(),
+            "\"City\",\"Total\"\r\n\"'=HYPERLINK(\"\"x\"\")\",\"2.75\"\r\n\"Lima\",\"1\"\r\n"
+        );
     }
 
     #[test]

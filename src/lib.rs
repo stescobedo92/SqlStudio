@@ -1,4 +1,5 @@
 pub mod analysis;
+pub mod chart;
 pub mod completion;
 pub mod db;
 pub mod edit;

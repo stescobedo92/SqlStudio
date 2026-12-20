@@ -177,6 +177,19 @@ Consulta [Fragmentos](/es/editor/snippets).
 
 Consulta [Paleta de comandos](/es/editor/palette).
 
+## Gráficos {#graficos}
+
+| Qué | Límite |
+| --- | --- |
+| Filas que lee un gráfico | Las filas cargadas que muestra la vista de **Resultados**: como máximo 1000 por conjunto de resultados. Un gráfico nunca vuelve a consultar. |
+| Columnas Y | 8 en barras, líneas y áreas. 3 en dispersión. 1 en circular. |
+| Porciones de un gráfico circular | 8. Si hay más, las más pequeñas se suman en **Otros**, con un aviso. |
+| Categorías dibujadas | Aproximadamente una cada 3 píxeles de ancho. El resto: **Primeras N de M**. |
+| Sumas y promedios exactos | 38 dígitos. Los totales mayores quedan fuera y se indican sobre el gráfico. |
+| Marcadores en una línea | Todos los puntos hasta 30; a partir de ahí, solo el punto mostrado |
+
+Consulta [Graficar resultados](/es/run/charts).
+
 ## Conexiones
 
 | Qué | Límite |

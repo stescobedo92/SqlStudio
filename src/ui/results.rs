@@ -87,18 +87,24 @@ impl Canvas<'_> {
             ),
             ("Plan", "activity.svg", Cmd::Plan, doc.plan_view().is_some()),
             (
+                t("Chart", "Gráfico"),
+                "chart-column.svg",
+                Cmd::Chart,
+                matches!(doc.output, Output::Chart),
+            ),
+            (
                 problems_title.as_str(),
                 "triangle-alert.svg",
                 Cmd::Problems,
                 matches!(doc.output, Output::Problems),
             ),
         ] {
-            if cmd == Cmd::Json && doc.grid().is_none() {
+            if matches!(cmd, Cmd::Json | Cmd::Chart) && doc.grid().is_none() {
                 continue;
             }
             let w = if matches!(cmd, Cmd::Json | Cmd::Plan) {
                 if tiny { 66. } else { 83. }
-            } else if cmd == Cmd::Problems {
+            } else if matches!(cmd, Cmd::Problems | Cmd::Chart) {
                 if tiny {
                     92.
                 } else {
@@ -161,6 +167,10 @@ impl Canvas<'_> {
                 Cmd::Set((doc.set + 1) % n),
                 DIM,
             );
+        }
+        if matches!(doc.output, Output::Chart) {
+            let sets = if doc.result.sets.len() > 1 { 100. } else { 0. };
+            return self.chart(s, tx + sets);
         }
         if let Some(view) = doc.json() {
             let w = if tiny { 92. } else { 142. };

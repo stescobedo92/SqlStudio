@@ -52,6 +52,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **JSON** | | Shows the current result set as JSON. |
 | **Messages** | | Shows server messages, errors and the run status. |
 | **Plan** | | Shows the **Plan** tab. |
+| **Chart** | | Shows the current result set as a chart. See [Chart results](/run/charts). |
 | **Problems** | Ctrl+Shift+M | Shows the [T-SQL analysis](/editor/analysis) findings of the tab, with a switch per rule. Again returns to the results. |
 | **Light theme** / **Dark theme** | | Switches the theme. Remembered between launches. |
 | **English** / **Español** | | Switches the interface language. SQL text, results and object names stay as they are. |
@@ -239,6 +240,19 @@ Some folders of a connected SQL Server database contain report entries. Clicking
 | **Security** | **Users**, **Roles**, **Schemas**, **Permissions** |
 
 The sample shows only **Tables** and **Views**. See [Reports](/explore/reports).
+
+## Chart tab
+
+The bar above a chart has four menus. They only change the chart, which never queries the server again. See [Chart results](/run/charts).
+
+| Menu | Items |
+| --- | --- |
+| Chart type | **Bar**, **Horizontal bar**, **Line**, **Area**, **Pie**, **Scatter** |
+| **X** | Every column of the result set |
+| **Y** | The numeric columns. Choosing one adds or removes it, and the menu stays open. Gray items would exceed the chart's series. |
+| Aggregation | **No aggregation**, **Sum**, **Average**, **Count**, **Minimum**, **Maximum** |
+
+**Copy chart data**, at the right of the tabs, copies the chart's points as a table.
 
 ## AI chat pickers
 
