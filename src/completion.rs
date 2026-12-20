@@ -581,6 +581,18 @@ fn in_from(toks: &[Tok]) -> bool {
     false
 }
 
+// After FROM, JOIN, UPDATE, INTO, USING, APPLY or a comma of a FROM list a
+// name is a table or view, and after EXEC a procedure: `Some(procs)`.
+fn object_site(before: &[Tok]) -> Option<bool> {
+    let n = before.len();
+    match n.checked_sub(1).and_then(|i| token_at(before, i)) {
+        Some(Token::Word(w)) if one_of(SOURCES, w) => Some(false),
+        Some(Token::Word(w)) if one_of(EXEC, w) => Some(true),
+        Some(Token::Comma) if in_from(&before[..n - 1]) => Some(false),
+        _ => None,
+    }
+}
+
 fn scope_of(before: &[Tok]) -> Scope {
     let n = before.len();
     if matches!(
@@ -588,27 +600,35 @@ fn scope_of(before: &[Tok]) -> Scope {
         Some(Token::Dot)
     ) {
         let (mut parts, mut i) = (vec![], n);
-        while i >= 2 && matches!(token_at(before, i - 1), Some(Token::Dot)) && parts.len() < 3 {
+        while i >= 2 && matches!(token_at(before, i - 1), Some(Token::Dot)) && parts.len() < 4 {
             match token_at(before, i - 2) {
                 Some(Token::Word(w)) => parts.push(w.clone()),
                 Some(Token::Quoted(v, true)) => parts.push(v.clone()),
+                // `database..` leaves the schema out.
+                Some(Token::Dot) => {
+                    parts.push(String::new());
+                    i -= 1;
+                    continue;
+                }
                 _ => break,
             }
             i -= 2;
         }
-        if parts.is_empty() {
+        // The qualifier starts with a name.
+        if parts.last().is_none_or(String::is_empty) {
             return Scope::Any;
         }
         parts.reverse();
-        let procs =
-            i > 0 && matches!(token_at(before, i - 1), Some(Token::Word(w)) if one_of(EXEC, w));
-        return Scope::Member { parts, procs };
+        let site = object_site(&before[..i]);
+        return Scope::Member {
+            parts,
+            procs: site == Some(true),
+            object: site.is_some(),
+        };
     }
-    match n.checked_sub(1).and_then(|i| token_at(before, i)) {
-        Some(Token::Word(w)) if one_of(SOURCES, w) => Scope::Objects { procs: false },
-        Some(Token::Word(w)) if one_of(EXEC, w) => Scope::Objects { procs: true },
-        Some(Token::Comma) if in_from(&before[..n - 1]) => Scope::Objects { procs: false },
-        _ => Scope::Any,
+    match object_site(before) {
+        Some(procs) => Scope::Objects { procs },
+        None => Scope::Any,
     }
 }
 
@@ -659,6 +679,9 @@ pub struct Column {
 /// A table or view named after FROM, JOIN, UPDATE, INTO, USING or APPLY.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
+    /// The linked server of a four-part name.
+    pub server: Option<String>,
+    pub database: Option<String>,
     pub schema: Option<String>,
     pub name: String,
     pub alias: Option<String>,
@@ -668,8 +691,15 @@ pub struct Source {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// After `alias.`, `table.`, `schema.` or `schema.table.`.
-    Member { parts: Vec<String>, procs: bool },
+    /// After `alias.`, `table.`, `schema.`, `schema.table.` or
+    /// `database.schema.table.`. A database part may leave the schema empty,
+    /// as in `database..`. `object` is set where the qualified name is a
+    /// table, view or procedure, as after FROM or EXEC.
+    Member {
+        parts: Vec<String>,
+        procs: bool,
+        object: bool,
+    },
     /// A name after FROM, JOIN, UPDATE, INTO, USING or APPLY, or EXEC for procedures.
     Objects { procs: bool },
     /// Anywhere else, on request.
@@ -777,9 +807,13 @@ fn reference(toks: &[Tok], mut j: usize) -> Option<(Source, usize)> {
         j += 1;
     }
     let name = parts.pop()?;
-    let schema = parts.pop().filter(|s| !s.is_empty());
+    // `database..name` leaves the schema empty.
+    let mut part = || parts.pop().filter(|p| !p.is_empty());
+    let (schema, database, server) = (part(), part(), part());
     Some((
         Source {
+            server,
+            database,
             schema,
             name,
             alias,
@@ -857,18 +891,35 @@ impl Catalog<'_> {
         if self.demo { "main" } else { "dbo" }
     }
 
-    /// The schema and name to look up for a source. Temporary tables and table
-    /// variables have no catalog entry.
+    /// A source in this database. The catalog and the cached columns describe
+    /// the active database only, not another one or a linked server.
+    fn local(&self, source: &Source) -> bool {
+        source.server.is_none()
+            && source
+                .database
+                .as_deref()
+                .is_none_or(|database| same(database, self.database))
+    }
+
+    /// The schema and name to look up for a source. Temporary tables, table
+    /// variables and names in another database have no catalog entry here.
     pub fn object(&self, source: &Source) -> Option<(String, String)> {
-        if source.name.is_empty() || source.name.starts_with(['#', '@']) {
+        if !self.local(source) {
             return None;
         }
-        if let Some(schema) = &source.schema {
-            return Some((schema.clone(), source.name.clone()));
+        self.locate(source.schema.as_deref(), &source.name)
+    }
+
+    fn locate(&self, schema: Option<&str>, name: &str) -> Option<(String, String)> {
+        if name.is_empty() || name.starts_with(['#', '@']) {
+            return None;
+        }
+        if let Some(schema) = schema {
+            return Some((schema.into(), name.into()));
         }
         let mut known = self.objects.iter().filter(|o| {
             matches!(o.kind.as_str(), "table" | "view" | "function" | "synonym")
-                && same(&o.name, &source.name)
+                && same(&o.name, name)
         });
         let first = known.next();
         let found = first
@@ -877,7 +928,7 @@ impl Catalog<'_> {
             .or(first);
         Some(match found {
             Some(o) => (o.schema.clone(), o.name.clone()),
-            None => (self.default_schema().into(), source.name.clone()),
+            None => (self.default_schema().into(), name.into()),
         })
     }
 
@@ -956,7 +1007,11 @@ pub fn suggest<'c>(
         }
     };
     match &site.scope {
-        Scope::Member { parts, procs } => match parts.as_slice() {
+        Scope::Member {
+            parts,
+            procs,
+            object,
+        } => match parts.as_slice() {
             [q] => {
                 if let Some(source) = resolve(sources, q, cursor) {
                     if let Some(object) = catalog.object(source) {
@@ -972,9 +1027,36 @@ pub fn suggest<'c>(
                     add((o.schema.clone(), o.name.clone()), &mut items);
                 }
             }
-            [schema, name] => add((schema.clone(), name.clone()), &mut items),
-            [database, schema, name] if same(database, catalog.database) => {
-                add((schema.clone(), name.clone()), &mut items)
+            // `database.schema.` or `database..` before a table, view or procedure.
+            [database, schema] if *object => {
+                if same(database, catalog.database) {
+                    let schema = if schema.is_empty() {
+                        catalog.default_schema()
+                    } else {
+                        schema
+                    };
+                    items.extend(catalog.objects(Some(schema), *procs, false));
+                }
+            }
+            [schema, name] => {
+                // The nearest `schema.name` of the batch may be in another database.
+                let nearest = sources
+                    .iter()
+                    .filter(|s| {
+                        same(&s.name, name) && s.schema.as_deref().is_some_and(|s| same(s, schema))
+                    })
+                    .min_by_key(|s| s.at.abs_diff(cursor));
+                if nearest.is_none_or(|s| catalog.local(s))
+                    && let Some(found) = catalog.locate(Some(schema), name)
+                {
+                    add(found, &mut items);
+                }
+            }
+            [database, schema, name] if !*object && same(database, catalog.database) => {
+                let schema = Some(schema.as_str()).filter(|s| !s.is_empty());
+                if let Some(found) = catalog.locate(schema, name) {
+                    add(found, &mut items);
+                }
             }
             _ => {}
         },
@@ -1133,7 +1215,8 @@ mod tests {
             scope(&text),
             Some(Scope::Member {
                 parts: vec!["o".into()],
-                procs: false
+                procs: false,
+                object: false
             })
         );
     }
@@ -1143,6 +1226,7 @@ mod tests {
         let member = |parts: &[&str]| Scope::Member {
             parts: parts.iter().map(|p| p.to_string()).collect(),
             procs: false,
+            object: false,
         };
         assert_eq!(scope("SELECT o.| FROM Orders o"), Some(member(&["o"])));
         assert_eq!(scope("SELECT o.Cu| FROM Orders o"), Some(member(&["o"])));
@@ -1166,9 +1250,24 @@ mod tests {
             scope("exec dbo.|"),
             Some(Scope::Member {
                 parts: vec!["dbo".into()],
-                procs: true
+                procs: true,
+                object: true
             })
         );
+        // `database..` keeps its empty schema, and a qualifier starts with a name.
+        assert_eq!(
+            scope("SELECT * FROM a x, [Archive]..|"),
+            Some(Scope::Member {
+                parts: vec!["Archive".into(), String::new()],
+                procs: false,
+                object: true
+            })
+        );
+        assert_eq!(
+            scope("SELECT Shop..Orders.Na|"),
+            Some(member(&["Shop", "", "Orders"]))
+        );
+        assert_eq!(scope("SELECT 1..|"), Some(Scope::Any));
         assert_eq!(scope("EXECUTE |"), Some(Scope::Objects { procs: true }));
         assert_eq!(scope("SELECT a, b|"), Some(Scope::Any));
         assert_eq!(scope("SELECT 'FROM x.|'"), None);
@@ -1265,6 +1364,83 @@ mod tests {
         assert!(kinds.contains(&ItemKind::Table) && kinds.contains(&ItemKind::Keyword));
         let (items, _) = run("SELECT * FROM x WHERE |");
         assert!(items.iter().any(|i| i.insert == "COALESCE"));
+    }
+
+    // Suggestions in the database Shop, where dbo.Orders has cached columns.
+    fn in_shop(text: &str) -> (Vec<Item>, Vec<(String, String)>) {
+        let objects = objects();
+        let catalog = Catalog {
+            objects: &objects,
+            demo: false,
+            database: "Shop",
+        };
+        let cached = [Column {
+            name: "Id".into(),
+            kind: "int".into(),
+        }];
+        let columns =
+            |schema: &str, name: &str| (schema == "dbo" && name == "Orders").then_some(&cached[..]);
+        let (text, cursor) = at(text);
+        let site = site(&text, cursor).unwrap();
+        let sources = sources(&text, cursor);
+        let (items, missing) = suggest(&site, &sources, &catalog, cursor, &columns);
+        (rank(items, &site.prefix, 50), missing)
+    }
+
+    #[test]
+    fn names_in_another_database_get_no_suggestions_from_this_one() {
+        let (text, cursor) = at("SELECT | FROM [Archive].dbo.Orders a, Remote.Shop..Orders r");
+        let found: Vec<_> = sources(&text, cursor)
+            .into_iter()
+            .map(|s| (s.server, s.database, s.schema, s.name))
+            .collect();
+        let part = |p: &str| Some(p.to_string());
+        assert_eq!(
+            found,
+            [
+                (None, part("Archive"), part("dbo"), "Orders".into()),
+                (part("Remote"), part("Shop"), None, "Orders".into()),
+            ]
+        );
+        // Neither wrong columns nor a lookup in the active database.
+        for text in [
+            "SELECT a.| FROM Archive.dbo.Orders a",
+            "SELECT a.| FROM [archive].[dbo].[Orders] AS a",
+            "SELECT a.| FROM \"Archive\"..Orders a",
+            "SELECT Orders.| FROM Archive.dbo.Orders",
+            "SELECT dbo.Orders.| FROM Archive.dbo.Orders",
+            "SELECT r.| FROM Remote.Shop.dbo.Orders r",
+            "SELECT Archive.dbo.Orders.|",
+            "SELECT Archive..Orders.|",
+            "SELECT * FROM Archive.dbo.|",
+            "SELECT * FROM Archive..|",
+            "SELECT * FROM Orders o JOIN Archive.dbo.O|",
+            "SELECT * FROM Orders o, [Archive].[dbo].|",
+            "EXEC Archive.dbo.Pla|",
+            "SELECT * FROM Remote.Shop.dbo.|",
+        ] {
+            assert_eq!(in_shop(text), (vec![], vec![]), "{text}");
+        }
+        let (items, missing) = in_shop("SELECT I| FROM Archive.dbo.Orders");
+        assert!(missing.is_empty());
+        assert!(
+            items.iter().all(|i| i.kind != ItemKind::Column),
+            "{items:?}"
+        );
+        // The active database, in any case or quoting, still completes.
+        for text in [
+            "SELECT s.| FROM shop.dbo.Orders s",
+            "SELECT s.| FROM [SHOP]..Orders s",
+            "SELECT Shop.dbo.Orders.|",
+            "SELECT [shop]..Orders.|",
+            "SELECT dbo.Orders.| FROM Orders o JOIN Archive.dbo.Lines l ON 1 = 1",
+        ] {
+            assert_eq!(names(&in_shop(text).0), ["Id"], "{text}");
+        }
+        for text in ["SELECT * FROM Shop.dbo.|", "SELECT * FROM [shop]..|"] {
+            assert_eq!(names(&in_shop(text).0), ["Orders", "OrderTotals"], "{text}");
+        }
+        assert_eq!(names(&in_shop("EXEC SHOP.dbo.Pla|").0), ["PlaceOrder"]);
     }
 
     #[test]

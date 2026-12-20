@@ -77,7 +77,7 @@ Lo que entiende el analizador:
 
 - `AS` es opcional: `FROM dbo.Orders o` funciona.
 - Nombres entre corchetes y entre comillas dobles, como `[Order Lines]` y `"Order Lines"`.
-- Nombres de dos partes (`esquema.tabla`) y de tres partes en la base actual (`Shop.dbo.Orders`).
+- Nombres de dos partes (`esquema.tabla`) y de tres partes en la base actual, como `Shop.dbo.Orders` o `Shop..Orders`. El nombre de la base coincide sin importar las mayúsculas, los corchetes ni las comillas.
 - Listas separadas por comas después de `FROM`, como `FROM Orders o, Customers c`.
 - Orígenes de `UPDATE … FROM`, `MERGE … USING` y `CROSS APPLY`.
 - El nombre de una tabla usado como su propio calificador: `Orders.` muestra las columnas de `Orders`.
@@ -124,7 +124,7 @@ Las tablas, vistas y procedimientos salen del catálogo que SQL Studio carga al 
 | Columnas de tablas temporales (`#t`) y variables de tabla (`@t`) | No tienen entrada en el catálogo. |
 | Columnas de expresiones de tabla comunes y tablas derivadas (`FROM (SELECT …) AS x`) | El analizador solo sigue nombres de tablas y vistas. |
 | Objetos creados antes en el mismo script | El catálogo no los tiene hasta que ejecutas el script y actualizas el catálogo. |
-| Columnas de objetos de otras bases de datos o de servidores vinculados | La consulta de columnas siempre usa la base de datos actual de la conexión. |
+| Columnas de objetos de otras bases de datos o de servidores vinculados, y las tablas después de `FROM Archive.dbo.` | El catálogo y la consulta de columnas solo describen la base de datos actual de la conexión. SQL Studio no ofrece nada para `Archive.dbo.Orders` en lugar de las columnas de `dbo.Orders` de la base actual. Cambia a esa base de datos para ver sus nombres. |
 | Parámetros de procedimientos | Solo se sugieren los nombres de los procedimientos. |
 | Nada dentro de cadenas o comentarios | La lista no se abre ahí. |
 

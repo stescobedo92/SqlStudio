@@ -77,7 +77,7 @@ What the resolver understands:
 
 - `AS` is optional: `FROM dbo.Orders o` works.
 - Bracketed and double-quoted names, such as `[Order Lines]` and `"Order Lines"`.
-- Two-part names (`schema.table`) and three-part names in the current database (`Shop.dbo.Orders`).
+- Two-part names (`schema.table`) and three-part names in the current database, such as `Shop.dbo.Orders` or `Shop..Orders`. The database name matches without regard to case, brackets or quotes.
 - Comma lists after `FROM`, such as `FROM Orders o, Customers c`.
 - `UPDATE … FROM`, `MERGE … USING` and `CROSS APPLY` sources.
 - A table name used as its own qualifier: `Orders.` lists the columns of `Orders`.
@@ -124,7 +124,7 @@ Created a table or added a column? Choose **Connection → Refresh catalog** so 
 | Columns of temporary tables (`#t`) and table variables (`@t`) | They have no catalog entry. |
 | Columns of common table expressions and derived tables (`FROM (SELECT …) AS x`) | The resolver only follows table and view names. |
 | Objects created earlier in the same script | The catalog doesn't have them until you run the script and refresh the catalog. |
-| Columns of objects in other databases or on linked servers | Column lookups always use the connection's current database. |
+| Columns of objects in other databases or on linked servers, and the tables after `FROM Archive.dbo.` | The catalog and the column lookups describe only the connection's current database. SQL Studio offers nothing for `Archive.dbo.Orders` rather than the columns of `dbo.Orders` in the current database. Switch to that database to get its names. |
 | Procedure parameters | Only procedure names are suggested. |
 | Anything inside strings or comments | The list doesn't open there. |
 
