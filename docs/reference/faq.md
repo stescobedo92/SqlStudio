@@ -123,7 +123,7 @@ The grid keeps at most 1,000 rows per result set, and the status bar shows **(li
 
 ### My query stopped after 60 seconds
 
-Each batch has a 60-second command timeout. Split the work into smaller batches, add the right indexes, or run long maintenance with a dedicated tool.
+On SQL Server, each batch has a 60-second command timeout. The SQLite sample has none. Split the work into smaller batches, add the right indexes, or run long maintenance with a dedicated tool.
 
 ### A query hangs. How do I stop it?
 

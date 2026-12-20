@@ -24,7 +24,8 @@ SQL Studio bounds everything it reads, keeps or sends, so a huge result, plan or
 
 | Operation | Timeout |
 | --- | --- |
-| Each batch of an editor run, preview or report | 60 seconds |
+| Each batch of an editor run, preview or report on SQL Server | 60 seconds |
+| A script, preview or report on the SQLite sample | None: SQLite's command timeout only bounds waiting for a lock, which the sample's single in-memory connection never does. Press **Esc** to stop a long statement. |
 | Each batch of an estimated plan | 60 seconds |
 | **Commit** or **Roll back** from the **Open transaction** badge | 60 seconds |
 | Turning `SHOWPLAN_XML`, `STATISTICS XML` or `STATISTICS IO, TIME` on | 15 seconds |

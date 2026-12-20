@@ -24,7 +24,8 @@ SQL Studio pone un tope a todo lo que lee, guarda o envía, para que un resultad
 
 | Operación | Tiempo de espera |
 | --- | --- |
-| Cada lote de una ejecución del editor, una vista previa o un informe | 60 segundos |
+| Cada lote de una ejecución del editor, una vista previa o un informe en SQL Server | 60 segundos |
+| Un script, una vista previa o un informe en el ejemplo SQLite | Ninguno: el tiempo de espera de SQLite solo limita la espera por un bloqueo, que la única conexión en memoria del ejemplo nunca sufre. Pulsa **Esc** para detener una instrucción larga. |
 | Cada lote de un plan estimado | 60 segundos |
 | **Confirmar transacción** o **Revertir transacción** desde el distintivo **Transacción abierta** | 60 segundos |
 | Activar `SHOWPLAN_XML`, `STATISTICS XML` o `STATISTICS IO, TIME` | 15 segundos |

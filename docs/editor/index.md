@@ -143,7 +143,7 @@ Line three' AS Message;
 ### Things to know about batches
 
 - Variables live only in their batch. A `DECLARE` before a `GO` is gone after it.
-- On SQL Server, each batch, and each repetition of `GO n`, may run for up to 60 seconds.
+- On SQL Server, each batch, and each repetition of `GO n`, may run for up to 60 seconds. The sample has no time limit: press **Esc** to stop a long statement.
 - The [local sample](/guide/first-query) sends the whole script to SQLite in one piece and does not split it at `GO`. Use semicolons there.
 - SQLCMD commands such as `:r` and `:setvar` are not supported.
 
@@ -158,6 +158,7 @@ The editor colors keywords, built-in functions, numbers, strings and comments, a
 | Text per tab | 4 MiB | Typing or pasting past the limit shows **Files are limited to 4 MiB.** Opening a larger file shows **The file exceeds 4 MiB.** |
 | Undo history | 200 steps per tab | The oldest steps are dropped. |
 | Time per batch on SQL Server | 60 seconds | The batch fails with a timeout error in **Messages**. |
+| Time per statement on the sample | None | It runs until it finishes or you press **Esc**. |
 
 **Replace all** and **Format SQL** also refuse a change that would take the script past 4 MiB. For all limits in one place, see [Limits](/reference/limits).
 

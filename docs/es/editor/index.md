@@ -143,7 +143,7 @@ Line three' AS Message;
 ### Lo que conviene saber de los lotes
 
 - Las variables solo viven en su lote. Un `DECLARE` antes de un `GO` desaparece después.
-- En SQL Server, cada lote, y cada repetición de `GO n`, puede durar hasta 60 segundos.
+- En SQL Server, cada lote, y cada repetición de `GO n`, puede durar hasta 60 segundos. El ejemplo no tiene límite de tiempo: pulsa **Esc** para detener una instrucción larga.
 - El [ejemplo local](/es/guide/first-query) envía el script completo a SQLite de una vez y no lo divide en `GO`. Usa punto y coma allí.
 - No se admiten las órdenes de SQLCMD, como `:r` y `:setvar`.
 
@@ -158,6 +158,7 @@ El editor colorea palabras clave, funciones integradas, números, cadenas y come
 | Texto por pestaña | 4 MiB | Escribir o pegar por encima del límite muestra **El editor admite hasta 4 MiB por archivo.** Abrir un archivo mayor muestra **El archivo supera los 4 MiB.** |
 | Historial de deshacer | 200 pasos por pestaña | Se descartan los pasos más antiguos. |
 | Tiempo por lote en SQL Server | 60 segundos | El lote falla con un error de tiempo de espera en **Mensajes**. |
+| Tiempo por instrucción en el ejemplo | Ninguno | Se ejecuta hasta que termina o pulsas **Esc**. |
 
 **Reemplazar todo** y **Formatear SQL** también rechazan un cambio que llevaría el script por encima de 4 MiB. Para ver todos los límites juntos, consulta [Límites](/es/reference/limits).
 

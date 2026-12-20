@@ -147,6 +147,7 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 | What | Limit |
 | --- | --- |
 | Each batch on SQL Server, and each repetition of `GO n` | 60 seconds |
+| Each statement on the SQLite sample | No limit. Press **Esc** to stop it. |
 | Each batch of an estimated plan | 60 seconds |
 | Commit or roll back from the transaction badge | 60 seconds |
 | Connecting with Windows or SQL Server authentication | 15 seconds |

@@ -20,7 +20,7 @@ SQL Studio sugiere nombres en la posición del cursor: tablas y vistas después 
 | --- | --- |
 | **Ctrl+Espacio** | En cualquier parte del editor, fuera de cadenas y comentarios. Ofrece todo lo que encaja en esa posición, incluidas palabras clave y funciones habituales. |
 | Escribe `.` después de un nombre | Abre las columnas de la tabla o del alias, o los objetos de un esquema. |
-| Escribe un nombre después de `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING` o `APPLY` | Abre tablas y vistas. |
+| Escribe un nombre después de `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING` o `APPLY`, o de una coma en una lista `FROM` | Abre tablas y vistas. |
 | Escribe un nombre después de `EXEC` o `EXECUTE` | Abre procedimientos almacenados. |
 
 En otros sitios la lista no se abre sola; pulsa **Ctrl+Espacio**.

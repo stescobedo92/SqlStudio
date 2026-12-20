@@ -123,7 +123,7 @@ La cuadrícula guarda como máximo 1000 filas por conjunto de resultados, y la b
 
 ### Mi consulta se detuvo a los 60 segundos
 
-Cada lote tiene un tiempo de espera de 60 segundos. Divide el trabajo en lotes más pequeños, agrega los índices adecuados o haz el mantenimiento largo con una herramienta dedicada.
+En SQL Server, cada lote tiene un tiempo de espera de 60 segundos. El ejemplo SQLite no tiene ninguno. Divide el trabajo en lotes más pequeños, agrega los índices adecuados o haz el mantenimiento largo con una herramienta dedicada.
 
 ### Una consulta se queda colgada. ¿Cómo la detengo?
 

@@ -69,7 +69,7 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 | **Intro** o **Tab** | **↩** o **Tab** | Inserta la sugerencia |
 | **Esc** | **Esc** | Cierra la lista antes de que cualquier otra cosa reaccione a **Esc** |
 
-Con la lista cerrada, **Tab** e **Intro** funcionan como siempre. La lista también se abre sola después de `alias.` y mientras escribes un nombre después de `FROM`, `JOIN`, `UPDATE`, `INTO` o `EXEC`. Consulta [Autocompletado](/es/editor/autocomplete).
+Con la lista cerrada, **Tab** e **Intro** funcionan como siempre. La lista también se abre sola después de `alias.`, `tabla.` o `esquema.`, y mientras escribes un nombre después de `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, `APPLY`, `EXEC` o `EXECUTE`, o de una coma en una lista `FROM`. Consulta [Autocompletado](/es/editor/autocomplete).
 
 ## Ejecutar y cancelar
 

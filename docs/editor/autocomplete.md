@@ -20,7 +20,7 @@ SQL Studio suggests names at the caret: tables and views after `FROM`, procedure
 | --- | --- |
 | **Ctrl+Space** | Anywhere in the editor, outside strings and comments. Offers everything that fits the position, including keywords and common functions. |
 | Type `.` after a name | Opens the columns of the table or alias, or the objects of a schema. |
-| Type a name after `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING` or `APPLY` | Opens tables and views. |
+| Type a name after `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING` or `APPLY`, or after a comma in a `FROM` list | Opens tables and views. |
 | Type a name after `EXEC` or `EXECUTE` | Opens stored procedures. |
 
 In other places the list doesn't open by itself; press **Ctrl+Space** there.

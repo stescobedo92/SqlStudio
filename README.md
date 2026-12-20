@@ -192,7 +192,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | --- | --- |
 | Ctrl+N / Ctrl+O / Ctrl+S | New tab, open a UTF-8 script or save as |
 | Ctrl+Tab / Ctrl+W | Next tab or close the current tab |
-| Ctrl+Z / Ctrl+Y | Undo or redo |
+| Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo or redo |
 | Ctrl+F / Ctrl+H | Find, or find and replace, in the current script |
 | Enter or F3 / Shift+Enter or Shift+F3 | Next or previous match while searching |
 | Ctrl+G | Go to a line |
@@ -240,7 +240,7 @@ SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire f
 
 ### Complete names as you type
 
-Press **Ctrl+Space** in the editor for suggestions at the caret. They also appear after you type `.` following a table name or alias, and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO` or `EXEC`. Names that start with what you typed come first, then names that contain it. **Up** and **Down** choose, **Enter** or **Tab** inserts and **Esc** closes the list before it stops anything else. With the list closed, Tab and Enter work as usual.
+Press **Ctrl+Space** in the editor for suggestions at the caret. They also appear after you type `.` following a table name, alias or schema, and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, `APPLY`, `EXEC` or `EXECUTE`, or after a comma in a `FROM` list. Names that start with what you typed come first, then names that contain it. **Up** and **Down** choose, **Enter** or **Tab** inserts and **Esc** closes the list before it stops anything else. With the list closed, Tab and Enter work as usual.
 
 Tables, views and procedures come from the active connection's loaded catalog. After `alias.` or `table.`, SQL Studio reads the `FROM` and `JOIN` clauses of the current batch, including bracketed and quoted names, and lists that object's columns. A name in another database or on a linked server, such as `Archive.dbo.Orders`, gets no column suggestions, and `FROM Archive.dbo.` gets no tables, because the catalog describes only the active database. Keywords and common functions fill in elsewhere. A name that needs quoting is inserted in brackets, or in double quotes on the sample. Accepting a suggestion only inserts text and never runs it.
 
@@ -266,7 +266,7 @@ SQL numbers, booleans and nulls retain their types. Dates and binary values use 
 
 ### Limits
 
-The editor accepts files up to 4 MiB. Editor commands and each batch of an estimated plan have a 60-second timeout. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
+The editor accepts files up to 4 MiB. On SQL Server, editor commands and each batch of an estimated plan have a 60-second timeout. The SQLite sample has no time limit: SQLite's command timeout only bounds waiting for a lock, which its single in-memory connection never does, so a statement runs until it finishes or you press Esc. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
 
 ## Build from source
 

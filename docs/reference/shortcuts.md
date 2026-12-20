@@ -67,7 +67,7 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 | **Enter** or **Tab** | **↩** or **Tab** | Insert the suggestion |
 | **Esc** | **Esc** | Close the list before anything else reacts to **Esc** |
 
-With the list closed, **Tab** and **Enter** work as usual. The list also opens on its own after `alias.` and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO` or `EXEC`. See [Autocompletion](/editor/autocomplete).
+With the list closed, **Tab** and **Enter** work as usual. The list also opens on its own after `alias.`, `table.` or `schema.`, and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, `APPLY`, `EXEC` or `EXECUTE`, or after a comma in a `FROM` list. See [Autocompletion](/editor/autocomplete).
 
 ## Run and cancel
 

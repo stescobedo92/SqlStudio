@@ -147,6 +147,7 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 | Qué | Límite |
 | --- | --- |
 | Cada lote en SQL Server, y cada repetición de `GO n` | 60 segundos |
+| Cada instrucción en el ejemplo SQLite | Sin límite. Pulsa **Esc** para detenerla. |
 | Cada lote de un plan estimado | 60 segundos |
 | Confirmar o revertir desde el distintivo de transacción | 60 segundos |
 | Conectar con autenticación de Windows o de SQL Server | 15 segundos |
