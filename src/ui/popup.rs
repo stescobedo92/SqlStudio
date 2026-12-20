@@ -150,6 +150,13 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 } else {
                     (t("Connect", "Conectar"), "", Reconnect)
                 });
+                if !c.demo() && !c.scratch() {
+                    entries.push((
+                        t("Environment", "Entorno"),
+                        "›",
+                        OpenMenu(Menu::Environment),
+                    ));
+                }
                 entries.push((t("Delete connection…", "Eliminar conexión…"), "", Remove));
             }
             entries
@@ -341,6 +348,18 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Open local sample", "Abrir ejemplo local"), "", Sample),
         ],
         Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
+        Menu::Environment => {
+            return sql_studio::profiles::Environment::ALL
+                .into_iter()
+                .map(|e| {
+                    (
+                        e.label(t).to_owned(),
+                        mark(s.conn().profile.environment == e),
+                        Cmd::Environment(e),
+                    )
+                })
+                .collect();
+        }
         Menu::Databases => {
             let mut options: Vec<_> = s
                 .conn()
@@ -450,7 +469,11 @@ impl Canvas<'_> {
                     m.right + 24. + ((m.w - m.right - 28.) * 0.44).min(200.),
                     TOP + 86.,
                 ),
-                Menu::Explorer | Menu::Object | Menu::Scripts | Menu::Destination => {
+                Menu::Explorer
+                | Menu::Object
+                | Menu::Scripts
+                | Menu::Destination
+                | Menu::Environment => {
                     let height = entries.len() as f32 * 30. + 8.;
                     (
                         s.context_at.0,
@@ -522,6 +545,20 @@ impl Canvas<'_> {
         self.hit(r(0., 0., m.w, m.h), Cmd::Nothing);
         if s.desk.prompt.is_some() {
             self.prompt(s);
+            return;
+        }
+        if s.confirm == Some(Cmd::RunProduction) {
+            self.production_prompt(s);
+            return;
+        }
+        if let Some(cmd) = s.confirm
+            && (cmd == Cmd::Transactions || s.conn().ends_with_transaction(cmd))
+        {
+            self.transaction_prompt(s, cmd);
+            return;
+        }
+        if s.confirm == Some(Cmd::Exit) && s.open_transactions() > 0 {
+            self.exit_prompt(s);
             return;
         }
         if s.confirm == Some(Cmd::Tool(Tool::Task)) {
@@ -920,8 +957,12 @@ impl Canvas<'_> {
                 ),
                 _ => "",
             };
-            if !hint.is_empty() && sy + 42. < y + h - 88. && f.error.is_empty() {
-                self.text(r(x + 23., sy + 27., w - 46., 20.), hint, DIM, 13., false);
+            // The environment row sits under the checkboxes when the form has room.
+            let tagged =
+                sy + 58. < y + h - 92. && self.environment_row(x + 23., sy + 28., w - 46., f, t);
+            let hint_y = if tagged { sy + 66. } else { sy + 27. };
+            if !hint.is_empty() && hint_y + 15. < y + h - 88. && f.error.is_empty() {
+                self.text(r(x + 23., hint_y, w - 46., 20.), hint, DIM, 13., false);
             }
             if !f.error.is_empty() {
                 self.text(

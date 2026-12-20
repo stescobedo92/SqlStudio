@@ -15,6 +15,7 @@ if (args is ["--check-auth"])
     await Session.CheckDatabaseTask();
     Subscriptions.CheckProtocol();
     ReadQuery.Check();
+    ProductionGuard.Check();
     return;
 }
 
@@ -82,6 +83,9 @@ sealed class Reply
     public bool Connected { get; set; }
     // Line of a SQL Server error in the executed text, outside any procedure.
     public int? ErrorLine { get; set; }
+    // @@TRANCOUNT read on the session after a query. Null when not read.
+    public int? Transactions { get; set; }
+    public bool ReadOnly { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -253,6 +257,18 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                 case "agentquery" when db != null:
                     await RunApprovedQuery(request, token);
                     break;
+                case "classify":
+                    current.ReadOnly = ProductionGuard.ReadOnly(request.Batches ?? []);
+                    break;
+                case "transaction" when db is SqlConnection server && request.Action is "commit" or "rollback":
+                    // Fixed statements only, and only from an explicit button in the app.
+                    using (var end = server.CreateCommand())
+                    {
+                        end.CommandTimeout = 60;
+                        end.CommandText = request.Action == "commit" ? "WHILE @@TRANCOUNT > 0 COMMIT;" : "IF @@TRANCOUNT > 0 ROLLBACK;";
+                        await end.ExecuteNonQueryAsync(token);
+                    }
+                    break;
                 case "query" when db != null:
                     foreach (var batch in request.Batches ?? [])
                     {
@@ -287,11 +303,30 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
             current.Error = current.Error.Replace(request.Key, "••••", StringComparison.Ordinal);
         if (current.Error != null && !string.IsNullOrEmpty(request.Password))
             current.Error = current.Error.Replace(request.Password, "••••", StringComparison.Ordinal);
+        if (request.Op is "query" or "agentquery" or "transaction")
+            current.Transactions = await OpenTransactions();
         current.Azure = azureDatabase;
         current.Elapsed = watch.ElapsedMilliseconds;
         current.Connected = db?.State == ConnectionState.Open;
         if (current.Connected) current.Database = db!.Database;
         return current;
+    }
+
+    // Reads @@TRANCOUNT with fixed SQL in its own command, also after a
+    // cancellation, so the app can warn before the session ends.
+    async Task<int?> OpenTransactions()
+    {
+        if (db is SqliteConnection) return 0;
+        if (db is not SqlConnection { State: ConnectionState.Open } server) return null;
+        try
+        {
+            using var probe = server.CreateCommand();
+            probe.CommandTimeout = 5;
+            probe.CommandText = "SELECT @@TRANCOUNT";
+            return Convert.ToInt32(await probe.ExecuteScalarAsync(CancellationToken.None), CultureInfo.InvariantCulture);
+        }
+        // An unknown count leaves the app's last known state in place.
+        catch (Exception) { return null; }
     }
 
     static string Describe(Exception error)

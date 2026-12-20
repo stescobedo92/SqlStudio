@@ -88,9 +88,10 @@ SQL Studio remembers each successful connection on this computer. At startup it 
 - **Double-click** a disconnected server to reconnect. A single click selects the profile or expands its databases.
 - **Right-click → New Query** on a server or database to open a blank editor. For a different database, SQL Studio waits for the switch to succeed. All tabs on that connection share the selected database.
 - **Disconnect** ends the session and keeps its profile and open tabs. **Delete connection** asks for confirmation before removing the local profile, saved SQL password and tabs. It leaves the remote server and databases untouched.
+- **Right-click → Environment** tags a saved connection as **Development**, **Test** or **Production**. The connect form offers the same choice. The tag appears as a green, amber or red badge in the status bar, on the server in Object Explorer and under each of its tabs.
 - After deleting the sample, choose **Connection → Open local sample** to bring it back.
 
-The local `connections.json` file contains server, database, account and connection options. **Remember password** is checked by default for SQL authentication and uses Windows Credential Manager, macOS Keychain or a Linux Secret Service provider. Passwords and Entra tokens are excluded from the profile file. If you clear that option or the secure store is unavailable, double-click the profile and enter the password when prompted. Profiles created before this feature must be connected once to be saved.
+The local `connections.json` file contains server, database, account, environment tag and connection options. Files from earlier versions load unchanged. **Remember password** is checked by default for SQL authentication and uses Windows Credential Manager, macOS Keychain or a Linux Secret Service provider. Passwords and Entra tokens are excluded from the profile file. If you clear that option or the secure store is unavailable, double-click the profile and enter the password when prompted. Profiles created before this feature must be connected once to be saved.
 
 ### Troubleshoot sign-in
 
@@ -177,6 +178,8 @@ Result values stay local by default. Without sharing, the model learns only whet
 - On SQL Server, use T-SQL for queries, DML, DDL, stored procedures, transactions, permissions and administrative operations. A standalone `GO` separates batches. `GO 3` repeats the previous batch three times. The editor ignores separators inside strings, quoted identifiers and comments.
 - The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
 - Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
+- On a **Production** connection, SQL Studio parses the script with the T-SQL parser before **F5**, **Ctrl+Enter** or **Execute** runs it, without sending it to the server. A script runs at once only when every statement is a `SELECT` without `INTO`, `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `NEXT VALUE FOR` or a linked server, a `DECLARE`, a `PRINT`, a variable assignment, `SET STATISTICS`, `SET TRANSACTION ISOLATION LEVEL` or an ON/OFF option other than `IMPLICIT_TRANSACTIONS`, `ANSI_DEFAULTS`, `REMOTE_PROC_TRANSACTIONS` and `DISABLE_DEF_CNST_CHK`. Anything else, including a syntax error, opens a confirmation that names the server and database. Only **Run on Production** runs it. **Esc** and **Enter** never do. This check protects your own work and is not a permission boundary. The AI chat keeps its own review.
+- After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session. While a transaction is open, the status bar shows **Open transaction** with the nesting count. Click it to **Commit** (`WHILE @@TRANCOUNT > 0 COMMIT`) or **Roll back** (`IF @@TRANCOUNT > 0 ROLLBACK`). **Disconnect** and **Delete connection** ask the same question first, and quitting offers **Roll back and exit**. Pressing **Esc** twice to close a stuck session lets the server roll back. The SQLite sample always reports no open transaction.
 - **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
 - When SQL Server reports an error outside a stored procedure, **Messages** offers **Go to line**, which puts the cursor on that line of the script. After running a selection, the line counts from the selection's first line. Errors inside a procedure refer to its own definition and have no such link.
 - Click a table or view to preview 100 rows by default. **Query** lets you choose 20, 100 or 1,000 rows. A new preview can cancel a previous automatic preview. User scripts continue running. Editing preview SQL preserves the tab.
@@ -235,7 +238,7 @@ cargo test --locked --all-targets
 | --- | --- |
 | Window and layout | [WarpUI entry point](src/main.rs) and [pane metrics](src/ui/mod.rs) |
 | Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs) and [input routing](src/actions.rs) |
-| Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs) and [driver protocol](src/db.rs) |
+| Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs) and [query tabs](src/ui/query.rs) |

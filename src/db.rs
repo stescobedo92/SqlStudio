@@ -96,6 +96,14 @@ pub enum Request {
         messages: Vec<ChatMessage>,
         context: String,
     },
+    /// Parses the batches and reports whether they only read. Never runs them.
+    Classify {
+        batches: Vec<crate::editor::Batch>,
+    },
+    /// Ends the session's open transaction with fixed SQL: `commit` or `rollback`.
+    Transaction {
+        action: &'static str,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -201,6 +209,11 @@ pub struct Reply {
     /// Line of a SQL Server error in the executed text, outside any procedure.
     #[serde(default, rename = "errorLine")]
     pub error_line: Option<usize>,
+    /// The session's @@TRANCOUNT after a query, when the driver read it.
+    #[serde(default)]
+    pub transactions: Option<u32>,
+    #[serde(default, rename = "readOnly")]
+    pub read_only: bool,
 }
 
 /// Una sesión admite una consulta a la vez. La escritura de Cancel es independiente de la lectura.
@@ -703,6 +716,54 @@ mod tests {
         Ok(())
     }
 
+    fn texts(sql: &[&str]) -> Vec<crate::editor::Batch> {
+        sql.iter().map(|text| (*text).into()).collect()
+    }
+
+    #[test]
+    fn production_guard_parses_without_running_or_a_connection() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let classify = |sql: &[&str]| {
+            block_on(parser.send(Request::Classify {
+                batches: texts(sql),
+            }))
+        };
+        let read = classify(&["SET NOCOUNT ON; SELECT 1;", "DECLARE @n int = 1; PRINT @n;"])?;
+        assert!(read.read_only && read.error.is_none(), "{read:?}");
+        for sql in [
+            "UPDATE dbo.t SET a = 1;",
+            "SELECT 1 AS a INTO #copy;",
+            "SELECT * FROM OPENQUERY(remote, 'SELECT 1');",
+            "SELEC 1;",
+            "BEGIN TRAN;",
+        ] {
+            assert!(!classify(&["SELECT 1;", sql])?.read_only, "{sql}");
+        }
+        // Classifying a session's script never runs it.
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let delete = block_on(session.send(Request::Classify {
+            batches: texts(&["DELETE FROM Orders;"]),
+        }))?;
+        assert!(!delete.read_only);
+        let count = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
+    fn sample_sessions_always_report_no_open_transaction() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        assert_eq!(block_on(session.send(Request::demo()))?.transactions, None);
+        let reply = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT 1;"]),
+        }))?;
+        assert_eq!(reply.transactions, Some(0));
+        Ok(())
+    }
+
     fn local_server() -> Result<Bridge> {
         let session = Bridge::open(Language::En.translator())?;
         let server = env::var("SQLSTUDIO_TEST_SERVER")?;
@@ -755,6 +816,53 @@ mod tests {
             "{inside:?}"
         );
         assert_eq!(script(&session, "DROP PROCEDURE #fails;")?.error, None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_reports_and_ends_open_transactions() -> Result<()> {
+        let session = local_server()?;
+        let run = |sql: &str| script(&session, sql);
+        let end = |action| block_on(session.send(Request::Transaction { action }));
+        // @@TRANCOUNT follows each run, nested and committed.
+        assert_eq!(run("SELECT 1;")?.transactions, Some(0));
+        run("CREATE TABLE #kept (id int);")?;
+        assert_eq!(
+            run("BEGIN TRAN; INSERT INTO #kept VALUES (1);")?.transactions,
+            Some(1)
+        );
+        assert_eq!(run("BEGIN TRAN;")?.transactions, Some(2));
+        let committed = end("commit")?;
+        assert_eq!((committed.error, committed.transactions), (None, Some(0)));
+        // Rolling back discards the work, also after a cancelled statement.
+        assert_eq!(
+            run("BEGIN TRAN; INSERT INTO #kept VALUES (2);")?.transactions,
+            Some(1)
+        );
+        let wait = session.send(Request::Query {
+            batches: texts(&["WAITFOR DELAY '00:00:10';"]),
+        });
+        thread::sleep(std::time::Duration::from_millis(400));
+        session.cancel(Language::En.translator())?;
+        let cancelled = block_on(wait)?;
+        assert!(cancelled.cancelled && cancelled.connected, "{cancelled:?}");
+        assert_eq!(cancelled.transactions, Some(1));
+        let rolled = end("rollback")?;
+        assert_eq!((rolled.error, rolled.transactions), (None, Some(0)));
+        assert_eq!(
+            run("SELECT COUNT(*) FROM #kept;")?.sets[0].rows[0][0].as_deref(),
+            Some("1")
+        );
+        assert_eq!(end("rollback")?.transactions, Some(0));
+        // Classifying a script never runs it.
+        let classified = block_on(session.send(Request::Classify {
+            batches: texts(&["DROP TABLE #kept;"]),
+        }))?;
+        assert!(!classified.read_only);
+        let exists = run("SELECT OBJECT_ID('tempdb..#kept');")?;
+        assert!(exists.sets[0].rows[0][0].is_some());
+        run("DROP TABLE #kept;")?;
         Ok(())
     }
 

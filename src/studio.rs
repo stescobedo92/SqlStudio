@@ -4,7 +4,7 @@ use crate::workbench::{Chat, Desk, Tool};
 use sql_studio::db::{Auth, Bridge, DbObject, Grid, Reply, Request};
 use sql_studio::editor::{DEMO_QUERY, Editor, FIRST_QUERY, batches};
 use sql_studio::preferences::{Language, Preferences, Theme, Translate};
-use sql_studio::profiles::{self, Profile};
+use sql_studio::profiles::{self, Environment, Profile};
 use std::{
     cell::Cell,
     collections::VecDeque,
@@ -12,7 +12,9 @@ use std::{
 };
 mod connections;
 mod find;
+mod safety;
 pub use find::Find;
+pub use safety::{Guarded, transaction_count};
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
 
 use crate::{
@@ -37,6 +39,7 @@ pub enum Menu {
     Destination,
     Agent,
     Model,
+    Environment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +124,14 @@ pub enum Cmd {
     ReplaceAll,
     CloseFind,
     GoToError,
+    /// Tags the connection in the form, or the current one.
+    Environment(Environment),
+    /// Commit when true, roll back otherwise, from a transaction dialog.
+    Transaction(bool),
+    /// Opens the dialog for the current session's open transaction.
+    Transactions,
+    /// Confirmation before SQL runs on a Production connection.
+    RunProduction,
 }
 
 #[derive(Default)]
@@ -134,6 +145,7 @@ pub struct Form {
     pub details: bool,
     pub error_row: usize,
     pub copied: bool,
+    pub environment: Environment,
 }
 
 const AZURE_SUFFIXES: [&str; 4] = [
@@ -247,6 +259,7 @@ impl Form {
             user,
             trust: self.trust && !self.auth.is_entra(),
             remember_password: self.auth == Auth::Sql && !self.forget_password,
+            environment: self.environment,
         };
         Ok((profile, std::mem::take(&mut self.fields[3]).text))
     }
@@ -416,6 +429,8 @@ pub struct Connection {
     pub active: usize,
     pub busy: bool,
     pub cancelling: bool,
+    /// @@TRANCOUNT of the session after its last query.
+    pub transactions: u32,
     running_preview: bool,
     generation: u64,
     pending_preview: Option<(usize, DbObject)>,
@@ -450,6 +465,7 @@ impl Connection {
             active: 0,
             busy: false,
             cancelling: false,
+            transactions: 0,
             running_preview: false,
             generation: 0,
             pending_preview: None,
@@ -616,6 +632,10 @@ pub struct Studio {
     pub find: Option<Find>,
     /// A short message in the status bar until the next input. True marks an error.
     pub notice: Option<(String, bool)>,
+    parser: Option<Bridge>,
+    parsing: bool,
+    guarded: Option<Guarded>,
+    exiting: usize,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -669,6 +689,10 @@ impl Studio {
             grid_focus: false,
             find: None,
             notice: None,
+            parser: None,
+            parsing: false,
+            guarded: None,
+            exiting: 0,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -702,6 +726,7 @@ impl Studio {
                 .connections
                 .iter()
                 .any(|s| s.busy || s.tabs.iter().any(|d| d.dirty || d.chat.active()))
+            || self.open_transactions() > 0
     }
     pub fn error(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
@@ -762,6 +787,10 @@ impl Studio {
         };
         if batches.is_empty() {
             return;
+        }
+        if self.conn().production() && !self.conn().busy && self.conn().driver.is_some() {
+            let origin = self.doc().editor.script_line();
+            return self.guard(origin, batches, ctx);
         }
         self.show_output = true;
         if !self.conn().busy {
@@ -873,6 +902,7 @@ impl Studio {
             if !reply.connected {
                 session.driver = None;
             }
+            session.track(&reply);
             let changed = reply.connected && reply.database != session.database;
             if changed {
                 session.database = reply.database.clone();

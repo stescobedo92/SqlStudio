@@ -23,6 +23,9 @@ impl Canvas<'_> {
             if active {
                 self.rect(r(tx, TOP, 184., 3.), BLUE);
             }
+            if let Some((tone, _)) = guard::environment_tones(s.conn().environment()) {
+                self.rect(r(tx, TOP + 32., 184., 3.), tone);
+            }
             let icon = match tab.preview_object().map(|object| object.kind.as_str()) {
                 Some("table") => "table-2.svg",
                 Some("view") => "panels-top-left.svg",

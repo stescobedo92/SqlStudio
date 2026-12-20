@@ -13,6 +13,7 @@ impl Form {
             focus: if p.auth == Auth::Sql { 3 } else { 0 },
             trust: p.trust,
             forget_password: p.auth == Auth::Sql && !p.remember_password,
+            environment: p.environment,
             ..Default::default()
         }
     }
@@ -22,6 +23,7 @@ impl Connection {
     fn connected(&mut self, bridge: Bridge, reply: Reply) {
         self.expanded = true;
         self.driver = Some(bridge);
+        self.transactions = 0;
         self.database = reply.database;
         self.azure = reply.azure;
         self.set_catalog(reply.databases, reply.objects);
@@ -36,6 +38,7 @@ impl Connection {
         self.clear_pending_preview();
         self.opening = None;
         self.driver = None;
+        self.transactions = 0;
         self.set_catalog(vec![], vec![]);
         self.expanded = false;
         self.doc_mut().status = Status::Disconnected;
@@ -254,6 +257,16 @@ impl Studio {
             done(s, result.unwrap_or(false), ctx);
             ctx.notify();
         });
+    }
+
+    /// Tags the current saved connection. The sample and scratch tabs have no tag.
+    pub fn set_environment(&mut self, environment: Environment) {
+        let c = self.conn_mut();
+        if c.demo() || c.scratch() || c.profile.environment == environment {
+            return;
+        }
+        c.profile.environment = environment;
+        self.persist_or_warn();
     }
 
     fn add_profile(&mut self, profile: Profile) -> usize {
@@ -506,6 +519,17 @@ impl Studio {
     fn complete_login(&mut self, profile: Profile, bridge: Bridge, reply: Reply) {
         self.form = None;
         self.grid_focus = false;
+        // Never replace a session that still has an open transaction.
+        if let Some(i) = self
+            .connections
+            .iter()
+            .position(|c| c.profile.same_login(&profile) && c.transactions > 0)
+        {
+            drop(bridge);
+            self.current = i;
+            self.confirm = Some(Cmd::Transactions);
+            return;
+        }
         self.current = if let Some(i) = self
             .connections
             .iter()

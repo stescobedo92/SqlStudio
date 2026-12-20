@@ -317,8 +317,12 @@ impl Canvas<'_> {
                 );
             }
             self.icon(x + 17., y + 5., item.icon, item.color, 16.);
+            let reserved = match item.cmd {
+                Cmd::Session(i) => self.session_marks(s, i, y),
+                _ => 0.,
+            };
             self.text(
-                r(x + 40., y + 4., m.x - x - 47., 20.),
+                r(x + 40., y + 4., m.x - x - 47. - reserved, 20.),
                 &item.title,
                 if item.selected { BLUE } else { INK },
                 13.5,

@@ -21,6 +21,37 @@ pub struct Profile {
     pub user: String,
     pub trust: bool,
     pub remember_password: bool,
+    // Older files have no tag. An untagged profile is written as before.
+    #[serde(default, skip_serializing_if = "Environment::is_none")]
+    pub environment: Environment,
+}
+
+/// A label the user gives a saved connection. Production adds a confirmation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Environment {
+    #[default]
+    None,
+    Development,
+    Test,
+    Production,
+}
+
+impl Environment {
+    pub const ALL: [Self; 4] = [Self::None, Self::Development, Self::Test, Self::Production];
+
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
+    pub fn label(self, t: crate::preferences::Translate) -> &'static str {
+        match self {
+            Self::None => t("None", "Ninguno"),
+            Self::Development => t("Development", "Desarrollo"),
+            Self::Test => t("Test", "Pruebas"),
+            Self::Production => t("Production", "Producción"),
+        }
+    }
 }
 
 impl Profile {
@@ -32,6 +63,7 @@ impl Profile {
             user: String::new(),
             trust: false,
             remember_password: false,
+            environment: Environment::None,
         }
     }
 
@@ -182,6 +214,7 @@ mod tests {
             user: "reader".into(),
             remember_password: true,
             trust: false,
+            environment: Environment::None,
         };
         let _request = profile.request("do-not-persist".into());
         write(dir, &[&Profile::demo(), &profile])?;
@@ -214,6 +247,7 @@ mod tests {
             user: "test".into(),
             remember_password: true,
             trust: false,
+            environment: Environment::None,
         };
         assert!(p.saved_request().is_err());
         ensure!(matches!(
@@ -239,6 +273,49 @@ mod tests {
     }
 
     #[test]
+    fn environment_tag_loads_old_files_and_saves_only_when_set() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        // A file written before environment tags existed loads unchanged.
+        fs::write(
+            dir.join("connections.json"),
+            br#"[{"auth":"windows","server":"host","database":"","user":"","trust":false,"remember_password":false}]"#,
+        )?;
+        let old = read(dir)?;
+        assert_eq!(old[0].environment, Environment::None);
+        write(dir, &[&old[0]])?;
+        assert!(!fs::read_to_string(dir.join("connections.json"))?.contains("environment"));
+        let tagged = Profile {
+            environment: Environment::Production,
+            ..old[0].clone()
+        };
+        write(dir, &[&tagged])?;
+        assert!(
+            fs::read_to_string(dir.join("connections.json"))?
+                .contains(r#""environment": "production""#)
+        );
+        assert_eq!(read(dir)?, std::slice::from_ref(&tagged));
+        // The tag is a label. It never changes where a saved password lives.
+        assert_eq!(tagged.credential_key(), old[0].credential_key());
+        assert!(tagged.same_login(&old[0]));
+        fs::write(
+            dir.join("connections.json"),
+            br#"[{"auth":"windows","server":"host","database":"","user":"","trust":false,"remember_password":false,"environment":"staging"}]"#,
+        )?;
+        assert!(read(dir).is_err());
+        assert_eq!(
+            [
+                Environment::Development,
+                Environment::Test,
+                Environment::Production
+            ]
+            .map(|e| e.label(crate::preferences::Language::Es.translator())),
+            ["Desarrollo", "Pruebas", "Producción"]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn changing_destination_or_tls_never_reuses_password() {
         let p = Profile {
             auth: Auth::Sql,
@@ -247,6 +324,7 @@ mod tests {
             user: "me".into(),
             trust: false,
             remember_password: true,
+            environment: Environment::None,
         };
         for different in [
             Profile {

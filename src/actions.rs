@@ -719,6 +719,9 @@ impl Studio {
                     return;
                 }
                 let closed = self.confirm.take();
+                if closed == Some(Cmd::RunProduction) {
+                    self.drop_guarded();
+                }
                 if closed == Some(Cmd::Tool(Work::TrustRepo)) {
                     self.desk.review = None;
                     self.desk.notice =
@@ -953,6 +956,17 @@ impl Studio {
                 );
             }
             CopyGrid | Export | Open | Save => self.files(cmd, ctx),
+            Environment(environment) => match &mut self.form {
+                Some(f) if self.pending.is_none() => f.environment = environment,
+                Some(_) => {}
+                None => self.set_environment(environment),
+            },
+            Transaction(commit) => {
+                let then = self.confirm.take();
+                let i = self.current;
+                self.end_transaction(i, commit, then, ctx);
+            }
+            Transactions if self.conn().transactions > 0 => self.confirm = Some(Transactions),
             Find(replace) => self.open_find(replace),
             FindField(i) => {
                 if let Some(find) = &mut self.find {
@@ -977,7 +991,9 @@ impl Studio {
             Cmd::Tool(Work::Task) => self.start_task(ctx),
             Cmd::Tool(Work::Forget(id)) => self.delete_session(id, ctx),
             Cmd::Tool(Work::TrustRepo) => self.trust_repo(ctx),
+            Cmd::Exit if self.open_transactions() > 0 => self.exit_after_rollback(ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
+            Cmd::RunProduction => self.run_guarded(ctx),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::Disconnect => {
                 self.conn_mut().disconnect();

@@ -32,6 +32,7 @@ fn main() {
         "TaskChecks.cs",
         "Subscriptions.cs",
         "Sample.cs",
+        "Guard.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

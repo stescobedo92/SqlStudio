@@ -4,6 +4,7 @@ use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};
 mod explorer;
 mod find;
+mod guard;
 mod popup;
 mod query;
 mod results;
@@ -100,7 +101,7 @@ impl Metrics {
         let rows = ((end - split - 69.) / ROW).max(1.) as usize;
         let tree_rows = ((end - TOP - 81.) / TREE_ROW).max(1.) as usize;
         let form_w = (w - 24.).min(510.);
-        let form_h = (h - 18.).min(472.);
+        let form_h = (h - 18.).min(512.);
         let padding = if form_h < 443. { 210. } else { 78. };
         let field_chars = ((form_w - padding) / s.fonts.advance).max(1.) as usize;
         Self {

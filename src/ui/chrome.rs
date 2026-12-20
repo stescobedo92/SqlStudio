@@ -265,6 +265,10 @@ impl Canvas<'_> {
                 "Replace every match as one undo step",
                 "Reemplazar todo en un solo paso de deshacer",
             )),
+            Cmd::Transactions => Some(t(
+                "Commit or roll back the open transaction",
+                "Confirmar o revertir la transacción abierta",
+            )),
             Cmd::GoToError => Some(t(
                 "Place the cursor on the line SQL Server reported",
                 "Llevar el cursor a la línea que indicó SQL Server",
@@ -310,8 +314,9 @@ impl Canvas<'_> {
             WHITE,
             16.,
         );
+        let sx = self.session_badges(s, 33., bottom + 3.);
         self.text(
-            r(33., bottom + 4., (m.w - 585.).max(95.), 20.),
+            r(sx, bottom + 4., (m.w - 552. - sx).max(95.), 20.),
             status,
             WHITE,
             13.,
