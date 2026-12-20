@@ -20,6 +20,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Conexiones | Cifrado obligatorio; certificados validados salvo que confíes en uno para un inicio de sesión de SQL o de Windows; secretos enviados por una tubería privada y eliminados de los errores |
 | IA | Resultados en tu equipo por defecto; cada ejecución revisada; lecturas del Agente validadas; límites por tarea |
 | Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
+| Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
 | Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar** y **CSV** |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
@@ -129,6 +130,18 @@ En toda conexión de SQL Server y Azure SQL, tenga la etiqueta que tenga, una ej
 
 El mismo proceso analiza el texto del editor mientras escribes. Solo analiza: nada de lo que lee llega al servidor. Consulta [Análisis de T-SQL](/es/editor/analysis).
 
+### Editar filas en la cuadrícula
+
+Las ediciones de la cuadrícula se quedan en SQL Studio hasta que eliges **Aplicar**. Entonces:
+
+- SQL Studio envía los cambios como valores, nunca como SQL. El controlador vuelve a leer las columnas y la clave de la tabla con SQL de metadatos fijo y parámetros, rechaza cualquier cambio que no coincida con ellos y construye cada instrucción él mismo.
+- Cada valor es un parámetro con tipo. Los nombres van entre corchetes con `]` duplicado. Cada `UPDATE` y cada `DELETE` encuentran su fila por la clave y por los valores que tenía al cargarse, con un tratamiento seguro de `NULL`.
+- Todos los cambios se ejecutan en una sola transacción. Una instrucción que no afecta exactamente a una fila, un error o **Esc** lo revierten todo.
+- En una conexión de **Producción**, **Aplicar** siempre pregunta **¿Aplicar cambios en Producción?**. Con una transacción abierta en la sesión, **Aplicar** se rechaza: los cambios de la cuadrícula nunca se unen a tu transacción.
+- Cada vez que aplicas, se registra en el historial de consultas cifrado como un script legible, con los valores de sus parámetros.
+
+Qué resultados se pueden editar, y por qué, se explica en [Editar datos en la cuadrícula](/es/run/edit-data#which-results-you-can-edit).
+
 ### Transacciones
 
 Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la misma sesión. Mientras hay una transacción abierta, la barra de estado muestra **Transacción abierta**, y **Confirmar transacción** y **Revertir transacción** ejecutan instrucciones fijas (`WHILE @@TRANCOUNT > 0 COMMIT;` e `IF @@TRANCOUNT > 0 ROLLBACK;`). **Desconectar** y **Eliminar conexión…** preguntan antes, y al salir se ofrece **Revertir y salir**. Consulta [Transacciones](/es/run/transactions).
@@ -147,6 +160,7 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 - Un índice faltante sugerido se abre como texto en una pestaña nueva.
 - Aceptar una sugerencia del autocompletado solo inserta texto.
 - Abrir una entrada del historial de consultas o un chat del historial de chats nunca lo ejecuta.
+- Escribir en la cuadrícula nunca escribe en el servidor: los cambios de la cuadrícula solo se ejecutan cuando eliges **Aplicar**, y **Actualizar** solo vuelve a ejecutar la consulta de la cuadrícula cuando haces clic en ese botón.
 
 ## Confianza en Git {#git-trust}
 

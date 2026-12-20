@@ -93,6 +93,10 @@ impl TypedActionView for Studio {
             }
             Input::Press(cmd, x, y, shift, count) => {
                 self.drag = Cmd::Nothing;
+                // A click elsewhere keeps a valid cell value, as Enter would.
+                if !self.keeps_cell(*cmd) {
+                    self.close_cell();
+                }
                 if !find_bar(*cmd)
                     && let Some(find) = &mut self.find
                 {
@@ -149,6 +153,12 @@ impl TypedActionView for Studio {
                     Cmd::Cell(i, j) => {
                         self.doc_mut().press_cell(i, j, *shift);
                         self.grid_focus = true;
+                        // A double-click edits a cell of a result the grid can edit.
+                        if *count == 2
+                            && (self.doc().editing().is_some() || self.doc().editable().is_some())
+                        {
+                            self.edit_cell();
+                        }
                     }
                     Cmd::Queries(Runs::Select(i)) if *count == 2 => {
                         self.queries_action(Runs::Select(i), ctx);
@@ -170,7 +180,7 @@ impl TypedActionView for Studio {
                 if self.confirm.is_none()
                     && !self.about
                     && self.menu.is_none()
-                    && (!self.grid_focus || self.doc().filtering)
+                    && (!self.grid_focus || self.doc().filtering || self.typing_in_grid())
                     && !self.form.as_ref().is_some_and(|f| f.details)
                 {
                     let chars: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -368,6 +378,13 @@ impl Studio {
                 d.row = shifted(d.row, dy, max);
                 return;
             }
+            if let Some(count) = self.review_count() {
+                let max = count.saturating_sub((m.rows / 2).max(1));
+                if let Some(e) = self.doc_mut().edit.as_deref_mut() {
+                    e.top = shifted(e.top, dy, max);
+                }
+                return;
+            }
             let d = self.doc_mut();
             if let Some(view) = d.plan_view() {
                 d.row = shifted(d.row, dy, view.rows.len().saturating_sub(m.plan_rows()));
@@ -399,7 +416,8 @@ impl Studio {
                         g.columns.len().saturating_sub(1),
                     );
                 } else {
-                    let visible = d.visible();
+                    // While editing, new rows follow the loaded ones.
+                    let visible = d.edit_rows();
                     d.row = shifted(d.row, dy, visible.saturating_sub(m.rows));
                 }
             }
@@ -430,6 +448,9 @@ impl Studio {
         }
         if self.queries.open {
             self.queries_text(text);
+            return;
+        }
+        if self.edit_text(text) {
             return;
         }
         if self.grid_focus && self.doc().filtering && self.form.is_none() {
@@ -502,6 +523,9 @@ impl Studio {
                     self.insert("");
                 }
             }
+            return;
+        }
+        if self.edit_clipboard(cmd, ctx) {
             return;
         }
         if self.form.is_none()
@@ -603,6 +627,9 @@ impl Studio {
                 self.close_find();
             } else if !self.grid_focus && self.snippet_key(key, false, false) {
                 // Esc ends the snippet's placeholders and keeps the caret.
+            } else if self.cell_editing() {
+                // Esc leaves the cell as it was before the editor opened.
+                self.cancel_cell();
             } else if self.grid_focus && self.doc_mut().clear_filter() {
                 // Esc empties the result filter before it stops a query.
             } else if self.find.is_some() && !self.conn().busy {
@@ -728,12 +755,19 @@ impl Studio {
             }
             return;
         }
+        // Grid editing: the cell editor, Insert, Delete and moves over new rows.
+        if self.edit_key(key, ctrl, k.shift) {
+            return;
+        }
         let cmd = match (ctrl, key) {
             (true, "n") => Cmd::New,
             (true, "o") => Cmd::Open,
             (true, "s") => Cmd::Save,
             (true, "w") => Cmd::Close(self.conn().active),
             (true, "r") => Cmd::ToggleOutput,
+            (true, "enter") if k.shift => Cmd::ApplyEdits,
+            (true, "insert") => Cmd::InsertRow,
+            (_, "f2") => Cmd::EditCell,
             (true, "enter") | (_, "f5") => Cmd::Run,
             (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
             (true, "p") if k.shift => Cmd::Palette,
@@ -848,6 +882,9 @@ impl Studio {
                 }
                 if closed == Some(Cmd::RunUnfiltered) {
                     self.drop_gate();
+                }
+                if closed == Some(Cmd::ApplyProduction) {
+                    self.drop_apply();
                 }
                 if closed == Some(Cmd::Tool(Work::TrustRepo)) {
                     self.desk.review = None;
@@ -1150,6 +1187,15 @@ impl Studio {
             Problems => self.toggle_problems(ctx),
             Problem(i) => self.go_to_problem(i),
             ToggleRule(i) => self.toggle_rule(i),
+            EditMode => self.edit_mode(),
+            EditCell if self.grid_focus => self.edit_cell(),
+            SetNull => self.set_null(),
+            InsertRow => self.insert_row(),
+            DeleteRow => self.delete_row(),
+            RevertCell | RevertRow | RevertAll => self.revert(cmd),
+            ReviewChanges => self.review_changes(),
+            ApplyEdits => self.apply_edits(ctx),
+            RefreshGrid => self.refresh_grid(ctx),
             ToggleComment => {
                 let m = self.metrics();
                 self.grid_focus = false;
@@ -1176,6 +1222,7 @@ impl Studio {
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::RunProduction => self.run_guarded(ctx),
             Cmd::RunUnfiltered => self.run_gated(ctx),
+            Cmd::ApplyProduction => self.send_edits(ctx),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::DeleteSnippet(i) => self.delete_snippet(i),
             Cmd::Disconnect => {

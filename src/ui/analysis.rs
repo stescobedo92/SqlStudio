@@ -48,7 +48,7 @@ pub(crate) fn hint(s: &Studio) -> Option<String> {
             )
             .into(),
         ),
-        _ => None,
+        _ => super::edit::hint(s),
     }
 }
 

@@ -20,6 +20,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Connections | Encryption required; certificates validated unless you trust one for a SQL or Windows sign-in; secrets passed over a private pipe and removed from errors |
 | AI | Results local by default; every run reviewed; agent reads validated; task limits |
 | Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run |
+| Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
 | Exports | Formula-like cells neutralized in **Copy** and **CSV** |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
@@ -129,6 +130,18 @@ On every SQL Server and Azure SQL connection, whatever its tag, an editor run fi
 
 The same worker analyzes the editor's text as you type. It only parses: nothing it reads reaches the server. See [T-SQL analysis](/editor/analysis).
 
+### Editing rows in the grid
+
+Grid edits stay in SQL Studio until you choose **Apply**. Then:
+
+- The app sends the changes as values, never as SQL. The driver re-reads the table's columns and key with fixed metadata SQL and parameters, refuses any change that doesn't match them, and builds each statement itself.
+- Every value is a typed parameter. Names are bracket-quoted with `]` doubled. Each `UPDATE` and `DELETE` finds its row by the key and the values it had when it loaded, `NULL`-safe.
+- All changes run in one transaction. A statement that doesn't affect exactly one row, an error or **Esc** rolls everything back.
+- On a **Production** connection, **Apply** always asks **Apply changes on Production?**. With an open transaction on the session, **Apply** is refused: grid changes never join your transaction.
+- The apply is recorded in the encrypted query history as a readable script with its parameter values.
+
+Which results are editable, and why, is described in [Edit data in the grid](/run/edit-data#which-results-you-can-edit).
+
 ### Transactions
 
 After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session. While a transaction is open, the status bar shows **Open transaction**, and **Commit** and **Roll back** run fixed statements (`WHILE @@TRANCOUNT > 0 COMMIT;` and `IF @@TRANCOUNT > 0 ROLLBACK;`). **Disconnect** and **Delete connection…** ask first, and quitting offers **Roll back and exit**. See [Transactions](/run/transactions).
@@ -147,6 +160,7 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 - A suggested missing index opens in a new tab as text.
 - Accepting an autocompletion suggestion only inserts text.
 - Opening an entry from the query history or a chat from the chat history never runs it.
+- Typing in the grid never writes: grid changes run only when you choose **Apply**, and **Refresh** reruns the grid's query only when you click it.
 
 ## Git trust {#git-trust}
 

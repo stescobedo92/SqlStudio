@@ -130,6 +130,19 @@ Cada llamada al modelo, incluidos los reintentos, puede contar para tu plan o tu
 
 Consulta [Análisis de T-SQL](/es/editor/analysis).
 
+## Editar filas en la cuadrícula
+
+| Qué | Límite |
+| --- | --- |
+| Filas que puedes editar | Las filas cargadas, como máximo 1000 por conjunto de resultados |
+| Cambios por cada **Aplicar** | 5000 |
+| Texto que escribes en una celda | 1 MiB, en una línea |
+| Cada instrucción que ejecuta **Aplicar** en SQL Server | 30 segundos |
+| Lectura de los metadatos de la tabla | 15 segundos |
+| Una celda que no se puede editar | Los valores que se acortaron al cargarse: más de 8192 caracteres o 4096 bytes |
+
+Consulta [Editar datos en la cuadrícula](/es/run/edit-data).
+
 ## Autocompletado
 
 | Qué | Límite |

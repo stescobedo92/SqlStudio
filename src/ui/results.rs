@@ -1,9 +1,10 @@
 use super::*;
 use crate::studio::{Output, PlanView};
 use sql_studio::db::Grid;
+use sql_studio::edit::Row;
 use sql_studio::plan::{Kind, Warning, number};
 
-fn column_widths(grid: &Grid, first: usize, available: f32) -> Vec<f32> {
+pub(super) fn column_widths(grid: &Grid, first: usize, available: f32) -> Vec<f32> {
     let mut widths = vec![];
     let mut used = 0.;
     for (index, name) in grid.columns.iter().enumerate().skip(first) {
@@ -256,8 +257,21 @@ impl Canvas<'_> {
                 Cmd::Export,
                 DIM,
             );
-            self.view_bar(s, grid);
-            self.grid(s, grid, &widths);
+            // While editing, the edit bar takes the filter's place.
+            match doc.editing() {
+                Some(e) => {
+                    self.edit_bar(s, e);
+                    if e.review {
+                        self.review(s, e);
+                    } else {
+                        self.grid(s, grid, &widths);
+                    }
+                }
+                None => {
+                    self.view_bar(s, grid);
+                    self.grid(s, grid, &widths);
+                }
+            }
         } else if matches!(doc.output, Output::Messages) {
             self.tool(
                 r(m.w - 38., y + 4., 31., 28.),
@@ -617,9 +631,11 @@ impl Canvas<'_> {
             .into(),
         };
         let start = left + count_width;
-        if m.w - 12. - start > 60. {
+        // A result the grid can edit offers Edit rows at the end of the bar.
+        let end = self.edit_button_bar(s, y);
+        if end - 12. - start > 60. {
             self.text(
-                r(start, y + 9., m.w - 12. - start, 19.),
+                r(start, y + 9., end - 12. - start, 19.),
                 note,
                 DIM,
                 13.,
@@ -631,9 +647,28 @@ impl Canvas<'_> {
     fn grid(&mut self, s: &Studio, grid: &Grid, widths: &[f32]) {
         let m = self.m;
         let doc = s.doc();
-        let total = doc.visible();
+        // While editing, new rows follow the loaded ones and pending values
+        // show over the loaded values, which never change.
+        let editing = doc.editing();
+        let total = doc.edit_rows();
+        // Why the last apply failed, in full, above the grid.
+        let failed = editing.and_then(|e| e.failed.as_deref());
+        let mut m = m;
+        let mut y = m.split + 36. + VIEW_BAR;
+        if let Some(reason) = failed {
+            self.rect(r(m.x, y, m.w - m.x, 26.), EDIT_DELETED);
+            self.icon(m.x + 12., y + 5., "triangle-alert.svg", RED, 15.);
+            self.text(
+                r(m.x + 34., y + 4., m.w - m.x - 46., 19.),
+                reason.lines().next().unwrap_or_default(),
+                RED,
+                13.,
+                true,
+            );
+            y += 26.;
+            m.rows = m.rows.saturating_sub(1).max(1);
+        }
         let top = doc.row.min(total.saturating_sub(m.rows));
-        let y = m.split + 36. + VIEW_BAR;
         let x = m.x;
         let mut px = x + 43.;
         self.rect(r(x, y, m.w - x, 29.), GRID_HEADER);
@@ -690,24 +725,26 @@ impl Canvas<'_> {
         }
         let range = doc.range();
         for pos in top..top + shown {
-            let Some(i) = doc.row_at(pos) else {
+            let Some(row) = doc.edit_row(pos) else {
                 break;
             };
-            let row = &grid.rows[i];
             let py = y + 29. + (pos - top) as f32 * ROW;
-            self.rect(r(x, py, 43., ROW), FAINT);
-            self.text(
-                r(x + 9., py + 4., 33., 20.),
-                (i + 1).to_string(),
-                DIM,
-                13.,
-                false,
-            );
+            let tint = editing.and_then(|e| super::edit::row_tone(e, row, grid.rows.len()));
+            self.rect(r(x, py, 43., ROW), tint.unwrap_or(FAINT));
+            let (number, deleted) = match row {
+                Row::Loaded(i) => (
+                    (i + 1).to_string(),
+                    editing.is_some_and(|e| e.pending.deleted(i)),
+                ),
+                Row::New(_) => ("+".into(), false),
+            };
+            self.text(r(x + 9., py + 4., 33., 20.), number, DIM, 13., false);
             let mut px = x + 43.;
             for (j, &w) in widths.iter().enumerate() {
                 let col = j + doc.col;
                 let area = r(px, py, w, ROW);
                 self.hit(area, Cmd::Cell(pos, col));
+                let look = super::edit::look(doc, grid, row, col);
                 let in_range = range
                     .as_ref()
                     .is_some_and(|(rows, cols)| rows.contains(&pos) && cols.contains(&col));
@@ -716,18 +753,44 @@ impl Canvas<'_> {
                     self.rect(r(px + 1., py + 1., w - 2., ROW - 2.), PALE);
                 } else if in_range {
                     self.rect(area, SELECTION);
-                } else if row[col].is_none() {
+                } else if look.changed {
+                    self.rect(area, EDIT_CHANGED);
+                } else if let Some(tint) = tint {
+                    self.rect(area, tint);
+                } else if look.value.is_none() {
                     self.rect(area, NULL_CELL);
                 }
-                let value = row[col].as_deref().unwrap_or("NULL");
-                self.text(
-                    r(px + 10., py + 4., w - 17., 20.),
-                    value,
-                    if row[col].is_none() { DIM } else { INK },
-                    13.5,
-                    false,
-                );
+                let editor = editing
+                    .and_then(|e| e.cell.as_ref())
+                    .filter(|c| c.row == row && c.col == col);
+                if let Some(cell) = editor {
+                    self.input_box(
+                        r(px + 2., py + 1., w - 4., ROW - 2.),
+                        &cell.editor,
+                        Cmd::Cell(pos, col),
+                        true,
+                        false,
+                        "",
+                    );
+                } else {
+                    let value = match look.value {
+                        Some(v) => v,
+                        None if look.default => "DEFAULT",
+                        None => "NULL",
+                    };
+                    self.text(
+                        r(px + 10., py + 4., w - 17., 20.),
+                        value,
+                        if look.value.is_none() { DIM } else { INK },
+                        13.5,
+                        look.changed,
+                    );
+                }
                 px += w;
+            }
+            if deleted {
+                // Struck through: the row is marked for deletion.
+                self.rect(r(x + 43., py + ROW / 2., px - x - 43., 1.5), RED);
             }
             self.rect(r(x, py + ROW - 1., px - x, 1.), EDGE);
         }

@@ -130,6 +130,19 @@ Each model call, including retries, can count against your plan or API quota. Se
 
 See [T-SQL analysis](/editor/analysis).
 
+## Editing rows in the grid
+
+| What | Limit |
+| --- | --- |
+| Rows you can edit | The rows loaded, at most 1,000 per result set |
+| Changes per **Apply** | 5,000 |
+| Text you type in one cell | 1 MiB, one line |
+| Each statement of an apply on SQL Server | 30 seconds |
+| Reading the table's metadata | 15 seconds |
+| A cell that can't be edited | Values shortened when they loaded: over 8,192 characters or 4,096 bytes |
+
+See [Edit data in the grid](/run/edit-data).
+
 ## Autocompletion
 
 | What | Limit |

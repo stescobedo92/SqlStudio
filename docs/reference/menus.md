@@ -68,6 +68,8 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **Limit simple SELECT \*** | | When checked (the default), a standalone SQL Server `SELECT * FROM schema.object` fetches at most 1,001 rows. |
 | **Copy results** | | Copies the current table, the JSON or the messages, as shown. |
 | **Export to CSV…** | | Saves the loaded rows of the current result set as `Results.csv`. |
+| **Edit rows** / **Stop editing rows** | F2 in the grid | Starts [editing](/run/edit-data) the current result set, or ends it. Gray unless the result comes from one table with a key. |
+| **Apply grid changes** | Ctrl+Shift+Enter | Applies the pending grid changes in one transaction. Gray while nothing waits. |
 | **History…** | Ctrl+Shift+H | Opens the query history. |
 | **Save query history** | | When checked (the default), editor runs are recorded in the encrypted history. |
 | **Preview 20 rows** / **Preview 100 rows** / **Preview 1,000 rows** | | How many rows a click on a table or view previews. 100 by default. |

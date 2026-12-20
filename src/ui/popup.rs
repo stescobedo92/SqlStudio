@@ -159,6 +159,32 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             ),
             (t("Copy results", "Copiar resultados"), "", CopyGrid),
             (t("Export to CSV…", "Exportar a CSV…"), "", Export),
+            if s.doc().editing().is_some() {
+                (
+                    t("Stop editing rows", "Dejar de editar filas"),
+                    "",
+                    EditMode,
+                )
+            } else {
+                (
+                    t("Edit rows", "Editar filas"),
+                    "",
+                    if s.doc().editable().is_some() && !s.conn().demo() {
+                        EditMode
+                    } else {
+                        Nothing
+                    },
+                )
+            },
+            (
+                t("Apply grid changes", "Aplicar cambios"),
+                "",
+                if s.doc().editing().is_some_and(|e| e.unsent()) {
+                    ApplyEdits
+                } else {
+                    Nothing
+                },
+            ),
             (
                 t("History…", "Historial…"),
                 "Ctrl+Shift+H",
@@ -625,6 +651,10 @@ impl Canvas<'_> {
         }
         if s.confirm == Some(Cmd::RunUnfiltered) {
             self.unfiltered_prompt(s);
+            return;
+        }
+        if s.confirm == Some(Cmd::ApplyProduction) {
+            self.apply_prompt(s);
             return;
         }
         if let Some(cmd) = s.confirm

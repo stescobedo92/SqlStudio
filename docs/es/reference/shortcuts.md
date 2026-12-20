@@ -95,7 +95,7 @@ Mientras la lista de sugerencias está abierta, **Tab** e **Intro** insertan pri
 | **Ctrl+L** | **⌘L** | Muestra el plan estimado de la selección o de todo el script. No se ejecuta nada. |
 | **Ctrl+M** | **⌘M** | Incluye el plan real en las ejecuciones de esta pestaña, o deja de incluirlo |
 
-**Esc** hace una sola cosa cada vez, en este orden: cierra la lista de sugerencias, cierra un menú o un diálogo, sale del cuadro de mensaje de la IA, sale de la barra de búsqueda, termina los marcadores de un fragmento, borra el filtro de resultados, cierra la barra de búsqueda y, solo entonces, cancela la operación en curso.
+**Esc** hace una sola cosa cada vez, en este orden: cierra la lista de sugerencias, cierra un menú o un diálogo, sale del cuadro de mensaje de la IA, sale de la barra de búsqueda, termina los marcadores de un fragmento, sale de una celda de la cuadrícula que estés editando, borra el filtro de resultados, cierra la barra de búsqueda y, solo entonces, cancela la operación en curso.
 
 ## Cuadrícula de resultados
 
@@ -111,6 +111,25 @@ Mientras la lista de sugerencias está abierta, **Tab** e **Intro** insertan pri
 | **Mayús** + rueda del ratón | **⇧** + desplazamiento | Desplazamiento horizontal |
 
 Haz clic en el encabezado de una columna para ordenar de forma ascendente, otra vez para descendente y una tercera vez para recuperar el orden en que se cargaron las filas.
+
+## Editar filas en la cuadrícula
+
+Estas teclas funcionan mientras se [edita](/es/run/edit-data) un resultado y la cuadrícula tiene el foco del teclado.
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **F2**, **Intro** o doble clic | **F2**, **↩** o doble clic | Edita la celda seleccionada. **F2** o un doble clic también empiezan a editar un resultado editable. |
+| Escribir | Escribir | Empieza a editar la celda seleccionada con lo que escribes |
+| **Intro** en una celda | **↩** | Guarda el valor |
+| **Tab** / **Mayús+Tab** en una celda | **Tab** / **⇧Tab** | Guarda el valor y pasa a la columna siguiente o a la anterior |
+| **Arriba** / **Abajo** en una celda | **↑** / **↓** | Guarda el valor y sube o baja |
+| **Esc** en una celda | **Esc** | Deja la celda como estaba |
+| **Insert** o **Ctrl+Insert** | Sin tecla Insert: usa **+ Fila** | Añade una fila al final |
+| **Supr** | **⌦** | Marca la fila seleccionada para eliminarla, o quita la marca. Una fila nueva se quita. |
+| Flechas, **Re Pág** / **Av Pág** | Las mismas teclas | Se mueven entre celdas, incluidas las filas nuevas |
+| **Ctrl+Shift+Enter** | **⌘⇧↩** | **Aplicar**: aplica todos los cambios pendientes en una sola transacción |
+
+**NULL**, los botones para revertir y **Cambios** están en la barra de edición, sobre la cuadrícula.
 
 ## Vista JSON
 
@@ -187,7 +206,7 @@ Las revisiones como **¿Autorizar esta tarea?** y **¿Autorizar esta consulta?**
 | **Esc** | **Esc** | Cierra el diálogo sin cambios |
 
 ::: warning Las confirmaciones necesitan un clic
-**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Ejecutar de todos modos**, **Confirmar transacción**, **Revertir transacción**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
+**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Ejecutar de todos modos**, **Aplicar en Producción**, **Confirmar transacción**, **Revertir transacción**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
 :::
 
 ## Acciones del ratón con un modificador

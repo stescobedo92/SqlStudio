@@ -212,6 +212,8 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
+| F2 / Insert / Delete | While editing rows in the grid: edit a cell, add a row, mark a row for deletion |
+| Ctrl+Shift+Enter | Apply the pending grid changes in one transaction |
 | Shift+click / Shift+arrows | Select a range of result cells |
 | Shift + mouse wheel | Scroll horizontally |
 
@@ -240,6 +242,10 @@ Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as
 ### Analyze T-SQL as you type
 
 About 600 ms after you stop typing, SQL Studio sends the tab's batches to an analysis worker: a separate driver process that parses them with Microsoft's T-SQL parser and has no database connection, so nothing reaches the server. Findings appear as a red, amber or blue bar beside the line, a line under the statement, a count in the status bar and the **Problems** panel (**View → Problems** or **Ctrl+Shift+M**), where a click goes to the line. The rules: `SQL001` `UPDATE` or `DELETE` without `WHERE`, `SQL002` `= NULL` and `<> NULL`, `SQL003` a function or arithmetic on a column in `WHERE` or `ON`, `SQL004` `NOLOCK` and `READUNCOMMITTED`, `SQL005` `SELECT *` in a view, procedure, function or `INSERT … SELECT`, `SQL006` a table without schema, `SQL007` `LIKE` with a leading `%` and `SQL008` `TEXT`, `NTEXT`, `IMAGE` and `SET ROWCOUNT` before DML. A syntax error is one problem at its line. Each rule reports only what the parse tree proves, and the switches at the top of **Problems** turn rules off, saved in `settings.json`. The SQLite sample and scripts over 4 MiB are not analyzed.
+
+### Edit rows in the grid
+
+When a SQL Server result comes from one table with a primary key, or a unique key on NOT NULL columns, and every key column is in it, **Edit rows** appears above the grid. **F2**, **Enter**, a double-click or typing edits a cell, checked against its type. **NULL** sets `NULL`, **Insert** adds a row and **Delete** marks one for deletion. Keys of loaded rows, identity, computed, `rowversion` and generated columns, expressions and shortened values stay read-only, and joins, unions and other databases are not editable. The loaded rows never change: pending values show on top of them, and **Cell**, **Row** and **All** revert. **Changes** shows each statement for review. **Apply** (**Ctrl+Shift+Enter**) sends the changes as values. The driver re-reads the table's metadata with fixed SQL, builds each `UPDATE`, `DELETE` and `INSERT` with bracket-quoted names and a typed parameter for every value, finds each row by its key and the values it loaded, and runs everything in one transaction. A statement that doesn't affect exactly one row rolls everything back and names the row. On Production, **Apply** always asks first. With an open transaction it is refused, so grid changes never join yours. Each apply is recorded in the query history as a readable script. **Refresh** reruns the grid's query only when you click it.
 
 ### Query history
 
@@ -310,6 +316,7 @@ cargo test --locked --all-targets
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs), [error explanations](src/workbench/explain.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs), [snippets](src/snippets.rs) with [their placeholders in the editor](src/studio/snippets.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | T-SQL analysis | [Rules and messages](src/analysis.rs), [the analyzer](driver/Analysis.cs), [the debounced worker](src/studio/analysis.rs), [the run check](src/studio/gate.rs) and [markers and Problems](src/ui/analysis.rs) |
+| Grid editing | [Pending changes and statements](src/edit.rs), [the edit flow](src/studio/edit.rs), [the driver's metadata checks and transaction](driver/Edits.cs) and [the edit bar](src/ui/edit.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 | Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 

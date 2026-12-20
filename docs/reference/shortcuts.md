@@ -93,7 +93,7 @@ While the suggestion list is open, **Tab** and **Enter** insert the suggestion f
 | **Ctrl+L** | **⌘L** | Display the estimated plan of the selection or the whole script. Nothing runs. |
 | **Ctrl+M** | **⌘M** | Include the actual plan in this tab's runs, or stop including it |
 
-**Esc** does one thing at a time, in this order: close the suggestion list, close a menu or dialog, leave the AI message box, leave the find bar, end a snippet's placeholders, clear the result filter, close the find bar, and only then cancel a running operation.
+**Esc** does one thing at a time, in this order: close the suggestion list, close a menu or dialog, leave the AI message box, leave the find bar, end a snippet's placeholders, leave a grid cell you are editing, clear the result filter, close the find bar, and only then cancel a running operation.
 
 ## Results grid
 
@@ -109,6 +109,25 @@ While the suggestion list is open, **Tab** and **Enter** insert the suggestion f
 | **Shift** + mouse wheel | **⇧** + scroll | Scroll horizontally |
 
 Click a column header to sort ascending, again for descending, and a third time to restore the loaded order.
+
+## Editing rows in the grid
+
+These keys work while a result is being [edited](/run/edit-data) and the grid has the keyboard focus.
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **F2**, **Enter** or double-click | **F2**, **↩** or double-click | Edit the selected cell. **F2** or a double-click also starts editing an editable result. |
+| Type | Type | Start editing the selected cell with what you type |
+| **Enter** in a cell | **↩** | Save the value |
+| **Tab** / **Shift+Tab** in a cell | **Tab** / **⇧Tab** | Save the value and move to the next or previous column |
+| **Up** / **Down** in a cell | **↑** / **↓** | Save the value and move up or down |
+| **Esc** in a cell | **Esc** | Leave the cell as it was |
+| **Insert** or **Ctrl+Insert** | No Insert key: use **+ Row** | Add a row at the end |
+| **Delete** | **⌦** | Mark the selected row for deletion, or clear the mark. A new row is removed. |
+| Arrow keys, **Page Up** / **Page Down** | Same keys | Move between cells, new rows included |
+| **Ctrl+Shift+Enter** | **⌘⇧↩** | **Apply** every pending change in one transaction |
+
+**NULL**, the revert buttons and **Changes** are in the edit bar above the grid.
 
 ## JSON view
 
@@ -185,7 +204,7 @@ Reviews such as **Allow this task?** and **Allow this query?** are confirmed wit
 | **Esc** | **Esc** | Close the dialog without changes |
 
 ::: warning Confirmations need a click
-**Enter** never confirms a confirmation dialog. **Run on Production**, **Run anyway**, **Commit**, **Roll back**, **Delete**, **Trust**, **Clear all** and **Roll back and exit** run only when you click them. **Esc** closes such a dialog without doing anything.
+**Enter** never confirms a confirmation dialog. **Run on Production**, **Run anyway**, **Apply on Production**, **Commit**, **Roll back**, **Delete**, **Trust**, **Clear all** and **Roll back and exit** run only when you click them. **Esc** closes such a dialog without doing anything.
 :::
 
 ## Mouse actions with a keyboard modifier

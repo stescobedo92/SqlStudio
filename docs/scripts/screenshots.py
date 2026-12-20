@@ -52,6 +52,7 @@ SCENES = [
     "object-menu", "script-as", "reports",
     "plan-estimated", "plan-actual", "plan-explain",
     "analysis-markers", "problems-panel", "no-where-confirm",
+    "grid-edit", "grid-pending-changes", "grid-edit-conflict",
     "ai-sign-in", "ai-ask", "ai-run-block", "ai-agent-task", "ai-approval", "ai-chat-history",
     "git-panel", "git-trust",
 ]

@@ -1343,7 +1343,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                     })
                     .await??;
                     if method == Auth::Windows {
-                        // The run gate, on a table of this session only.
+                        // The run gate and grid editing, on a table of this session only.
                         ui.spawn(|s, ctx| {
                             s.insert("CREATE TABLE #gate (Id int NOT NULL PRIMARY KEY, Name nvarchar(20) NULL);\nINSERT INTO #gate VALUES (1, N'one'), (2, N'two');");
                             execute(s, ctx);
@@ -1367,7 +1367,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             press(s, ctx, Cmd::Dismiss);
                             ensure!(s.gated().is_none() && !s.conn().busy);
                             press(s, ctx, Cmd::SelectAll);
-                            s.insert("SELECT COUNT(*) FROM #gate;");
+                            s.insert("SELECT Id, Name FROM #gate ORDER BY Id;");
                             execute(s, ctx);
                             Ok(())
                         })
@@ -1375,10 +1375,59 @@ pub fn start(ctx: &mut Ctx<'_>) {
                         idle().await?;
                         ui.spawn(|s, ctx| -> Result<()> {
                             ensure!(
-                                s.doc()
-                                    .grid()
-                                    .is_some_and(|g| g.rows[0][0].as_deref() == Some("2")),
+                                s.doc().grid().is_some_and(|g| g.rows.len() == 2),
                                 "The cancelled DELETE ran"
+                            );
+                            ensure!(s.doc().editable().is_some(), "#gate has a key");
+                            press(s, ctx, Cmd::EditMode);
+                            press(s, ctx, Cmd::Cell(0, 1));
+                            s.handle_action(
+                                &Input::Key(Keystroke {
+                                    key: "f2".into(),
+                                    ..Default::default()
+                                }),
+                                ctx,
+                            );
+                            s.handle_action(&Input::Text("uno".into()), ctx);
+                            s.handle_action(
+                                &Input::Key(Keystroke {
+                                    key: "enter".into(),
+                                    ..Default::default()
+                                }),
+                                ctx,
+                            );
+                            ensure!(s.doc().editing().is_some_and(|e| e.pending.count() == 1));
+                            s.handle_action(
+                                &Input::Key(Keystroke {
+                                    key: "enter".into(),
+                                    ctrl: true,
+                                    shift: true,
+                                    ..Default::default()
+                                }),
+                                ctx,
+                            );
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.doc().editing().is_some_and(|e| e.applied == Some(1)),
+                                "Apply failed: {:?}",
+                                s.notice
+                            );
+                            press(s, ctx, Cmd::RefreshGrid);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.doc().editing().is_none()
+                                    && s.doc()
+                                        .grid()
+                                        .is_some_and(|g| g.rows[0][1].as_deref() == Some("uno")),
+                                "Refresh did not show the applied value"
                             );
                             press(s, ctx, Cmd::SelectAll);
                             s.insert("");
@@ -1580,6 +1629,13 @@ mod docs {
         "problems-panel",
         "no-where-confirm",
         "~no-where-cancel",
+        "~edit-load",
+        "grid-edit",
+        "grid-pending-changes",
+        "~conflict-setup",
+        "~conflict-apply",
+        "grid-edit-conflict",
+        "~edit-cleanup",
         "environment-menu",
         "production-badge",
         "production-confirm",
@@ -1714,6 +1770,19 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
         "-- Restablecer los datos de prueba antes de la demostración\n",
     ];
     const NO_WHERE_SQL: &str = "UPDATE #Orders SET Status = 'Delivered';\nDELETE FROM #Customers;";
+
+    const EDIT: [&str; 2] = [
+        "-- Customers of this session\n",
+        "-- Clientes de esta sesión\n",
+    ];
+    const EDIT_SQL: &str = "SELECT Id, Name, City\nFROM #Customers\nORDER BY Id;";
+
+    /// Another script changes a row the grid edits, before Apply.
+    const CONFLICT: [&str; 2] = [
+        "-- Meanwhile, another script renames customer 3\n",
+        "-- Mientras tanto, otro script cambia el nombre del cliente 3\n",
+    ];
+    const CONFLICT_SQL: &str = "UPDATE #Customers SET Name = N'Sofía Vargas Peña' WHERE Id = 3;";
 
     /// Scripts of the Git fixture, which run on the SQLite sample.
     const REPO_FILES: [(&str, [&str; 2], &str); 4] = [
@@ -2383,6 +2452,96 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                 press(s, ctx, Cmd::Dismiss);
                 ensure!(s.gated().is_none() && !s.conn().busy && s.doc().grid().is_none());
                 transaction_tab(s, ctx)?;
+            }
+            "~edit-load" => {
+                // Room for every customer and a new row.
+                s.split = 0.3;
+                new_script(s, ctx, &format!("{}{EDIT_SQL}", pick(language, EDIT)));
+                execute(s, ctx);
+            }
+            "grid-edit" => {
+                ensure!(
+                    s.doc().grid().is_some_and(|g| g.rows.len() == 10)
+                        && s.doc().editable().is_some(),
+                    "#Customers is not editable: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::EditMode);
+                let edit = |s: &mut Studio, ctx: &mut Ctx<'_>, pos, col, text: &str| {
+                    press(s, ctx, Cmd::Cell(pos, col));
+                    key(s, ctx, "f2", false);
+                    typing(s, ctx, text);
+                    key(s, ctx, "enter", false);
+                };
+                edit(s, ctx, 0, 2, "San Pedro Garza García");
+                edit(s, ctx, 2, 1, "Sofía Vargas Ruiz");
+                press(s, ctx, Cmd::Cell(4, 0));
+                press(s, ctx, Cmd::DeleteRow);
+                press(s, ctx, Cmd::InsertRow);
+                key(s, ctx, "f2", false);
+                typing(s, ctx, "11");
+                key(s, ctx, "enter", false);
+                edit(s, ctx, 10, 1, "Paola Núñez");
+                edit(s, ctx, 10, 2, "Oaxaca");
+                // A cell editor open, as while typing.
+                press(s, ctx, Cmd::Cell(3, 2));
+                key(s, ctx, "f2", false);
+                typing(s, ctx, "Querétaro, Qro.");
+                ensure!(
+                    s.doc()
+                        .editing()
+                        .is_some_and(|e| e.pending.count() == 4 && e.cell.is_some()),
+                    "{:?}",
+                    s.notice
+                );
+            }
+            "grid-pending-changes" => {
+                key(s, ctx, "escape", false);
+                press(s, ctx, Cmd::ReviewChanges);
+                ensure!(
+                    s.doc()
+                        .editing()
+                        .is_some_and(|e| e.review && e.cell.is_none())
+                );
+            }
+            "~conflict-setup" => {
+                press(s, ctx, Cmd::ReviewChanges);
+                new_script(
+                    s,
+                    ctx,
+                    &format!("{}{CONFLICT_SQL}", pick(language, CONFLICT)),
+                );
+                execute(s, ctx);
+            }
+            "~conflict-apply" => {
+                ensure!(s.doc().result.error.is_none() && s.doc().result.affected == 1);
+                let tab = s
+                    .conn()
+                    .tabs
+                    .iter()
+                    .position(|d| d.edit.is_some())
+                    .ok_or_else(|| anyhow!("The edited tab is gone"))?;
+                press(s, ctx, Cmd::Tab(tab));
+                press(s, ctx, Cmd::ApplyEdits);
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.doc().editing().is_some_and(|e| e.failed.is_some())
+                }));
+            }
+            "grid-edit-conflict" => ensure!(
+                s.doc()
+                    .editing()
+                    .and_then(|e| e.conflict)
+                    .is_some_and(|c| c.row == 2 && c.affected == 0),
+                "{:?}",
+                s.notice
+            ),
+            "~edit-cleanup" => {
+                press(s, ctx, Cmd::RevertAll);
+                press(s, ctx, Cmd::EditMode);
+                ensure!(s.doc().edit.is_none());
+                transaction_tab(s, ctx)?;
+                s.split = 0.45;
+                ensure!(s.conn().transactions == 0 && !s.conn().busy);
             }
             "environment-menu" => {
                 // The sample comes first, then the LocalDB server. Click past its name.

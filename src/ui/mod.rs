@@ -1,7 +1,9 @@
 mod analysis;
 mod chrome;
 mod completion;
+mod edit;
 mod palette;
+pub(crate) use edit::cell_cols;
 use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};
 mod explorer;
@@ -489,9 +491,11 @@ impl Element for Surface {
                             | "home"
                             | "end"
                             | "tab"
+                            | "f2"
                             | "f3"
                             | "f5"
                             | "f8"
+                            | "insert"
                             | "pageup"
                             | "pagedown"
                     )

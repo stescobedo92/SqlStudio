@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod completion;
 pub mod db;
+pub mod edit;
 pub mod editor;
 pub mod fonts;
 pub mod fuzzy;

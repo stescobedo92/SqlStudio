@@ -177,6 +177,8 @@ Cada comprobación se aplica siempre que la ejecución fuera a empezar, también
 | **F5**, **Ctrl+Enter**, **Ejecutar** y **Consulta → Ejecutar** | **Mostrar plan estimado** (Ctrl+L): el servidor compila el script sin ejecutarlo. |
 | Ejecuciones con **Incluir plan real** o **Estadísticas de E/S y tiempo** activados | Las vistas previas y los informes del Explorador de objetos: SQL Studio genera consultas fijas de solo lectura. |
 | Una ejecución que empieza mientras hay una consulta de columnas del autocompletado | **Confirmar transacción** y **Revertir transacción** del distintivo de transacción: son decisiones explícitas en su propio diálogo. |
+| **Actualizar** después de editar filas en la cuadrícula: vuelve a ejecutar la consulta con las dos comprobaciones | |
+| **Aplicar** de los [cambios de la cuadrícula](/es/run/edit-data): siempre pregunta **¿Aplicar cambios en Producción?**, porque los cambios de la cuadrícula siempre escriben | |
 | | Abrir una entrada del historial de consultas o un script generado: insertar texto nunca lo ejecuta. |
 | | El chat de IA: tiene su propia revisión antes de ejecutar cualquier SQL. Consulta [Asistente de IA](/es/ai/). |
 

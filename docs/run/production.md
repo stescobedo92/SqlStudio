@@ -177,6 +177,8 @@ Each check applies whenever the run would start, including when it interrupts an
 | **F5**, **Ctrl+Enter**, **Execute** and **Query → Execute** | **Display estimated plan** (Ctrl+L): the server compiles the script without running it. |
 | Runs with **Include actual plan** or **I/O and time statistics** on | Object Explorer previews and reports: SQL Studio generates fixed read-only queries. |
 | A run that starts while an autocompletion lookup is in progress | **Commit** and **Roll back** in the transaction badge: they are explicit choices in their own dialog. |
+| **Refresh** after editing rows in the grid: it reruns the query through both checks | |
+| **Apply** of [grid changes](/run/edit-data): it always asks **Apply changes on Production?**, because grid changes always write | |
 | | Opening a query history entry or a generated script: inserting text never runs it. |
 | | The AI chat: it has its own review before any SQL runs. See [AI assistant](/ai/). |
 

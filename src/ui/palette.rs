@@ -62,3 +62,7 @@ pub(super) const ENV_TEST: Tone = Tone(0xf2b705, 0xf2b705);
 pub(super) const ENV_TEST_TEXT: Tone = Tone(0x2b2100, 0x2b2100);
 pub(super) const ENV_DEVELOPMENT: Tone = Tone(0x2e7d32, 0x2e7d32);
 pub(super) const OPEN_TRANSACTION: Tone = Tone(0xc2410c, 0xc2410c);
+/// Grid editing: a changed cell, a new row and a row marked for deletion.
+pub(super) const EDIT_CHANGED: Tone = Tone(0xfff0bf, 0x4d3f12);
+pub(super) const EDIT_NEW: Tone = Tone(0xdff5e7, 0x1c3d2a);
+pub(super) const EDIT_DELETED: Tone = Tone(0xfde2e2, 0x4d2329);

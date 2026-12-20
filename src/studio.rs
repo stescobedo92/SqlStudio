@@ -12,6 +12,7 @@ use std::{
 };
 mod analysis;
 mod connections;
+mod edit;
 mod find;
 mod format;
 mod gate;
@@ -20,6 +21,7 @@ mod safety;
 pub mod snippets;
 mod view;
 pub use analysis::{Checked, Lint, Skip};
+pub use edit::{Applying, Editing};
 pub use find::Find;
 pub use plan::{PlanView, sample_has_no_plans};
 pub use safety::{Guarded, transaction_count};
@@ -187,6 +189,24 @@ pub enum Cmd {
     ToggleRule(usize),
     /// Confirmation before a script with an UPDATE or DELETE without WHERE runs.
     RunUnfiltered,
+    /// Starts or ends editing the current result set.
+    EditMode,
+    /// F2: edits the selected cell.
+    EditCell,
+    SetNull,
+    InsertRow,
+    DeleteRow,
+    RevertCell,
+    RevertRow,
+    RevertAll,
+    /// Shows the pending statements instead of the grid, or the grid again.
+    ReviewChanges,
+    /// Applies the pending changes (Ctrl+Shift+Enter).
+    ApplyEdits,
+    /// Confirmation before pending changes apply on a Production connection.
+    ApplyProduction,
+    /// Reruns the query that loaded an edited grid. Only on request.
+    RefreshGrid,
 }
 
 #[derive(Default)]
@@ -416,6 +436,10 @@ pub struct Document {
     pub failure: Option<crate::workbench::Failure>,
     /// T-SQL analysis of the editor text.
     pub problems: Checked,
+    /// Editing of one result set, with its pending changes. The rows stay as loaded.
+    pub edit: Option<Box<Editing>>,
+    /// The batches that loaded the current result, for Refresh after editing.
+    pub(crate) ran: Option<Vec<sql_studio::editor::Batch>>,
 }
 
 impl Document {
@@ -442,6 +466,8 @@ impl Document {
             statistics: false,
             failure: None,
             problems: Checked::default(),
+            edit: None,
+            ran: None,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -465,7 +491,9 @@ impl Document {
         }
     }
     pub fn previews(&self, database: &str, object: &DbObject) -> bool {
+        // A preview with pending grid edits keeps its tab: another preview opens a new one.
         !self.dirty
+            && self.edit.as_ref().is_none_or(|e| e.pending.is_empty())
             && self
                 .preview
                 .as_ref()
@@ -771,6 +799,8 @@ pub struct Studio {
     pub snippets: snippets::Snippets,
     /// T-SQL analysis and the run gate, on a worker without a connection.
     pub lint: Lint,
+    /// Grid changes that wait for the Production confirmation.
+    pub applying: Option<Applying>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -835,6 +865,7 @@ impl Studio {
             recent: Vec::new(),
             snippets: Default::default(),
             lint: Lint::default(),
+            applying: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -910,6 +941,10 @@ impl Studio {
 
     /// `record` is false only for the sample's automatic first query.
     pub fn run_script(&mut self, record: bool, ctx: &mut Ctx<'_>) {
+        // A new result would replace the grid that pending edits refer to.
+        if self.keeps_edits() {
+            return;
+        }
         let sql = self.doc().editor.script();
         if sql.trim().is_empty() {
             self.doc_mut().status = Status::Empty;
@@ -1020,10 +1055,15 @@ impl Studio {
             creating || matches!(request, Request::Query { .. } | Request::AgentQuery { .. });
         // The batches of an editor run, a preview or an estimated plan, for an
         // error that Explain with assistant may attach.
-        let ran: Option<Vec<(usize, String)>> = match &request {
+        let sent: Option<Vec<(usize, String)>> = match &request {
             Request::Query { batches } | Request::Plan { batches } => {
                 Some(batches.iter().map(|b| (b.line, b.text.clone())).collect())
             }
+            _ => None,
+        };
+        // Refresh after grid edits reruns exactly what loaded the grid.
+        let rerun = match &request {
+            Request::Query { batches } => Some(edit::copy(batches)),
             _ => None,
         };
         let t = self.t();
@@ -1062,6 +1102,9 @@ impl Studio {
             session.tabs[tab].result = Reply::default();
             session.tabs[tab].output = Output::Table;
             session.tabs[tab].failure = None;
+            // Pending edits referred to the rows this result replaces.
+            session.tabs[tab].edit = None;
+            session.tabs[tab].ran = rerun;
         }
         if query {
             ctx.spawn(preview, move |s, reply, ctx| {
@@ -1178,9 +1221,9 @@ impl Studio {
                 } else {
                     Output::Table
                 };
-                d.failure = ran
+                d.failure = sent
                     .as_deref()
-                    .and_then(|ran| crate::workbench::Failure::from_reply(&reply, ran));
+                    .and_then(|sent| crate::workbench::Failure::from_reply(&reply, sent));
                 d.result = reply;
                 d.set = 0;
                 d.reset_grid();

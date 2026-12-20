@@ -18,6 +18,7 @@ if (args is ["--check-auth"])
     ProductionGuard.Check();
     Formatter.Check();
     Analyzer.Check();
+    Edits.Check();
     await Scripting.CheckColumns();
     ShowplanCheck.Check();
     PlanReader.Check();
@@ -65,7 +66,7 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
                string? Context = null, bool Write = false, bool Agent = false, bool Share = false,
-               bool ActualPlan = false, bool Statistics = false);
+               bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -98,6 +99,10 @@ sealed class Reply
     public List<Plan> Plans { get; } = [];
     // T-SQL analysis findings. Nothing runs to produce them.
     public List<Problem> Problems { get; } = [];
+    // One entry per result set of an editor run: its base table, or null when the grid cannot edit it.
+    public List<EditSource?> Editable { get; } = [];
+    // The change that rolled back an apply.
+    public EditConflict? Conflict { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -110,6 +115,10 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
     bool azureDatabase;
     SqlConnection? azureMaster;
     bool progress;
+    // One entry per result set of the current editor run, from browse metadata.
+    List<EditCandidate?>? candidates;
+    // The cell just read was shortened, so the grid must not edit it.
+    bool shortened;
     readonly Stopwatch watch = new();
     string T(string en, string es) => spanish ? es : en;
     const int CellLimit = 8192;
@@ -309,6 +318,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     // An actual plan or I/O statistics wrap the run in fixed SET statements.
                     var capture = Capture(db, request);
                     planBudget = MaxPlansChars;
+                    // Browse metadata tells which result sets the grid may edit.
+                    candidates = db is SqlConnection ? [] : null;
                     try
                     {
                         foreach (var (on, _) in capture) await SetOption(db, on, token);
@@ -320,7 +331,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                             for (int i = 0; i < batch.Count; i++)
                             {
                                 token.ThrowIfCancellationRequested();
-                                await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token);
+                                await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token,
+                                    browse: batch.Count == 1 && Edits.Browsable(batch.Text));
                             }
                         }
                     }
@@ -330,7 +342,23 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                         if (capture.Length > 0 && !await Restore(db!, capture.Reverse().Select(c => c.Off)))
                             EndSession(request.ActualPlan ? "STATISTICS XML" : "STATISTICS IO, TIME");
                     }
+                    // Only after the whole run succeeded: fixed metadata SQL, one entry
+                    // per result set, and no query for a set without a candidate. A
+                    // failure here only turns editing off.
+                    if (db is SqlConnection { State: ConnectionState.Open } editor && candidates is { Count: > 0 })
+                    {
+                        try { await Edits.Confirm(editor, candidates, current.Editable, token); }
+                        catch (Exception) { current.Editable.Clear(); }
+                    }
+                    candidates = null;
                     break;
+                case "edit" when db is SqlConnection server:
+                    // Parameterized statements in one transaction, only from Apply in the app.
+                    Message(await Edits.Apply(server, request, current, T, token));
+                    break;
+                case "edit" when db is SqliteConnection:
+                    throw new InvalidOperationException(T("Editing rows in the grid needs SQL Server.",
+                        "Editar filas en la cuadrícula requiere SQL Server."));
                 default:
                     throw new InvalidOperationException(T("No open connection.", "No hay una sesión abierta."));
             }
@@ -356,7 +384,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
             current.Error = current.Error.Replace(request.Key, "••••", StringComparison.Ordinal);
         if (current.Error != null && !string.IsNullOrEmpty(request.Password))
             current.Error = current.Error.Replace(request.Password, "••••", StringComparison.Ordinal);
-        if (request.Op is "query" or "agentquery" or "transaction")
+        candidates = null;
+        if (request.Op is "query" or "agentquery" or "transaction" or "edit")
             current.Transactions = await OpenTransactions();
         current.Azure = azureDatabase;
         current.Elapsed = watch.ElapsedMilliseconds;
@@ -458,7 +487,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex DynamicSql();
 
-    async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token)
+    async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token, bool browse = false)
     {
         using var interrupt = conn is SqliteConnection { Handle: { } handle }
             ? token.Register(() => SQLitePCL.raw.sqlite3_interrupt(handle))
@@ -468,7 +497,11 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         command.CommandTimeout = 60;
         bool limited = singleStatement && conn is SqlConnection && batch.Length <= 1024 && PlainSelect().IsMatch(batch);
         command.CommandText = limited ? batch.Insert(batch.IndexOf('*'), "TOP (1001) ") : batch;
-        using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, token);
+        // KeyInfo adds base table names and hidden key columns after the
+        // visible ones. The grid reads only the visible columns.
+        browse = browse && candidates != null && conn is SqlConnection;
+        using var reader = await command.ExecuteReaderAsync(
+            CommandBehavior.SequentialAccess | (browse ? CommandBehavior.KeyInfo : CommandBehavior.Default), token);
         // This worker owns a background thread. Keep cancellation independent of
         // synchronous, sequential reads without creating a Task for every cell.
         using var cancellation = conn is SqlConnection ? token.Register(command.Cancel) : default;
@@ -485,14 +518,15 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                 Message(T("Result limit reached.", "Se alcanzó el límite de resultados visibles."));
                 continue;
             }
-            int columns = Math.Min(reader.FieldCount, 256);
+            int columns = Math.Min(reader.VisibleFieldCount, 256);
             var names = Enumerable.Range(0, columns).Select(i =>
                 string.IsNullOrEmpty(reader.GetName(i)) ? $"{T("Column", "Columna")} {i + 1}" : reader.GetName(i)).ToArray();
             var rows = new List<string?[]>();
             var kinds = new List<string>();
             var types = new char[columns];
             cellTruncated = false;
-            bool truncated = columns < reader.FieldCount;
+            bool truncated = columns < reader.VisibleFieldCount;
+            var candidate = browse ? Edits.Candidate(reader, columns) : null;
             var sqlTypes = reader is SqlDataReader
                 ? Enumerable.Range(0, columns).Select(reader.GetDataTypeName).ToArray() : null;
             while (reader.Read())
@@ -509,6 +543,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                 for (int i = 0; i < columns; ++i)
                 {
                     row[i] = ReadCell(reader, i, types, sqlTypes?[i]);
+                    // A shortened value is not the stored one: `t` keeps the grid from editing it.
+                    if (shortened) (types[i], shortened) = ('t', false);
                     budget -= (row[i]?.Length ?? 0) + 16;
                 }
                 rows.Add(row);
@@ -523,6 +559,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
             }
             if (cellTruncated) Message(T("Long values were shortened in result ", "Se acortaron valores largos en el resultado ") + (current.Sets.Count + 1) + ".");
             current.Sets.Add(new(names, rows, kinds, truncated || cellTruncated));
+            candidates?.Add(candidate);
         } while (await reader.NextResultAsync(token));
         current.Affected += Math.Max(0, reader.RecordsAffected);
     }
@@ -571,7 +608,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
 
     string Shorten(ReadOnlySpan<char> value)
     {
-        cellTruncated = true;
+        cellTruncated = shortened = true;
         int end = char.IsHighSurrogate(value[CellLimit - 1]) ? CellLimit - 1 : CellLimit;
         return string.Concat(value[..end], "…");
     }
@@ -579,7 +616,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
     string Binary(ReadOnlySpan<byte> value)
     {
         if (value.Length <= CellLimit / 2) return "0x" + Convert.ToHexString(value);
-        cellTruncated = true;
+        cellTruncated = shortened = true;
         return "0x" + Convert.ToHexString(value[..(CellLimit / 2)]) + "…";
     }
 

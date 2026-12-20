@@ -75,7 +75,10 @@ impl AssetProvider for Icons {
             "terminal",
             "unplug",
             "x",
-            "triangle-alert"
+            "pencil",
+            "triangle-alert",
+            "undo-2",
+            "trash-2"
         )))
     }
 }

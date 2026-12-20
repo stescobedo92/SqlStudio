@@ -124,6 +124,14 @@ pub enum Request {
     Analyze {
         batches: Vec<crate::editor::Batch>,
     },
+    /// Applies the grid's pending changes to one table in one transaction,
+    /// as parameterized statements the driver builds from these values.
+    Edit {
+        database: String,
+        schema: String,
+        name: String,
+        changes: Vec<crate::edit::EditChange>,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -243,6 +251,12 @@ pub struct Reply {
     /// T-SQL analysis findings.
     #[serde(default)]
     pub problems: Vec<crate::analysis::Problem>,
+    /// One entry per result set of an editor run: the table the grid may edit.
+    #[serde(default)]
+    pub editable: Vec<Option<crate::edit::EditSource>>,
+    /// The change that rolled back an apply.
+    #[serde(default)]
+    pub conflict: Option<crate::edit::Conflict>,
 }
 
 /// How an editor run executes. The flags travel with the Query request.
@@ -1050,6 +1064,7 @@ mod tests {
             batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
         }))?;
         assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        assert!(count.editable.is_empty(), "the sample offers no editing");
         Ok(())
     }
 
@@ -1425,6 +1440,187 @@ mod tests {
             "{plain:?}"
         );
         assert_eq!(plain.sets[0].rows[0][0].as_deref(), Some("1"));
+        Ok(())
+    }
+
+    fn apply(
+        session: &Bridge,
+        source: &crate::edit::EditSource,
+        changes: Vec<crate::edit::EditChange>,
+    ) -> Result<Reply> {
+        block_on(session.send(Request::Edit {
+            database: source.database.clone(),
+            schema: source.schema.clone(),
+            name: source.table.clone(),
+            changes,
+        }))
+    }
+
+    fn values(reply: &Reply) -> Vec<Vec<Option<String>>> {
+        reply.sets[0].rows.clone()
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_offers_editing_only_for_one_keyed_table() -> Result<()> {
+        let session = local_server()?;
+        script(
+            &session,
+            "CREATE TABLE #keyed (Id int NOT NULL PRIMARY KEY, [a]]b] nvarchar(20) NULL,\n  Code varchar(10) NOT NULL, Seq int IDENTITY, Total AS Id * 2);\nINSERT INTO #keyed (Id, [a]]b], Code) VALUES (1, N'Ann', 'A'), (2, NULL, 'B'), (3, N'Cy', 'A');\nCREATE TABLE #loose (Id int NULL, Name nvarchar(10) NULL);\nINSERT INTO #loose VALUES (1, N'x');",
+        )?;
+        let loaded = script(
+            &session,
+            "SELECT Id, [a]]b], Code, Seq, Total FROM #keyed ORDER BY Id;",
+        )?;
+        let source = loaded.editable[0].clone().expect("one keyed table");
+        assert!(source.temporary && source.table == "#keyed" && source.fits(&loaded.sets[0]));
+        let column = |i: usize| source.columns[i].as_ref().unwrap();
+        assert!(column(0).key && !column(1).key && column(1).writable && column(1).nullable);
+        assert!(
+            !column(3).writable && !column(4).writable,
+            "identity and computed"
+        );
+        // An expression stays read-only, the rest of the set stays editable.
+        let partly = script(&session, "SELECT Id, Code, Id * 2 AS Twice FROM #keyed;")?;
+        let partly = partly.editable[0]
+            .clone()
+            .expect("a keyed table with an expression");
+        assert!(partly.columns[2].is_none() && partly.columns[1].is_some());
+        for sql in [
+            "SELECT e.Id, e.Code FROM #keyed AS e JOIN #keyed AS f ON f.Id = e.Id;",
+            "SELECT Code, COUNT(*) AS n FROM #keyed GROUP BY Code;",
+            "SELECT [a]]b], Code FROM #keyed;",
+            "SELECT Id FROM #keyed UNION ALL SELECT 4;",
+            "SELECT Id, Name FROM #loose;",
+            "SELECT 1 AS one;",
+            "SELECT name FROM sys.objects WHERE object_id < 5;",
+        ] {
+            let reply = script(&session, sql)?;
+            assert!(reply.error.is_none(), "{sql}: {:?}", reply.error);
+            assert_eq!(reply.editable.len(), reply.sets.len(), "{sql}");
+            assert!(reply.editable[0].is_none(), "{sql}");
+        }
+        // Browse metadata never adds columns or rows to what the user sees.
+        let distinct = script(&session, "SELECT DISTINCT Code FROM #keyed ORDER BY Code;")?;
+        assert_eq!(values(&distinct), [[Some("A".into())], [Some("B".into())]]);
+        let joined = script(
+            &session,
+            "SELECT e.Code FROM #keyed AS e JOIN #loose AS l ON l.Id = e.Id;\nSELECT 2 AS two;",
+        )?;
+        assert_eq!(joined.sets[0].columns, ["Code"]);
+        assert_eq!(values(&joined), [[Some("A".into())]]);
+        assert_eq!(joined.editable, [None, None]);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_applies_grid_edits_in_one_transaction_and_rolls_back_conflicts() -> Result<()> {
+        use crate::edit::{Conflict, Pending, Row};
+        let session = local_server()?;
+        script(
+            &session,
+            "CREATE TABLE #edit (Id int NOT NULL PRIMARY KEY, [a]]b] nvarchar(20) NULL, Code varchar(10) NOT NULL);\nINSERT INTO #edit VALUES (1, N'Ann', 'A'), (2, NULL, 'B'), (3, N'Cy', 'C');",
+        )?;
+        let select = "SELECT Id, [a]]b], Code FROM #edit ORDER BY Id;";
+        let loaded = script(&session, select)?;
+        let (source, grid) = (loaded.editable[0].clone().unwrap(), &loaded.sets[0]);
+        let mut p = Pending::default();
+        assert!(p.set(
+            &source,
+            grid,
+            Row::Loaded(0),
+            1,
+            Some("O'Brien]; --".into())
+        ));
+        assert!(p.set(&source, grid, Row::Loaded(1), 2, Some("B2".into())));
+        p.toggle_delete(2);
+        let new = p.insert();
+        p.set(&source, grid, Row::New(new), 0, Some("4".into()));
+        p.set(&source, grid, Row::New(new), 2, Some("D".into()));
+        let done = apply(&session, &source, p.changes(&source, grid))?;
+        assert!(done.error.is_none(), "{:?}", done.error);
+        assert_eq!((done.affected, done.transactions), (4, Some(0)));
+        let text = done.script.unwrap_or_default();
+        assert!(
+            text.contains("UPDATE [#edit] SET [a]]b] = @v1 WHERE [Id] = @k1 AND [a]]b] = @o1;"),
+            "{text}"
+        );
+        assert!(
+            !text
+                .lines()
+                .filter(|l| !l.starts_with("--"))
+                .any(|l| l.contains("Brien")),
+            "{text}"
+        );
+        let row = |id: &str, name: Option<&str>, code: &str| {
+            vec![
+                Some(id.to_owned()),
+                name.map(str::to_owned),
+                Some(code.to_owned()),
+            ]
+        };
+        assert_eq!(
+            values(&script(&session, select)?),
+            [
+                row("1", Some("O'Brien]; --"), "A"),
+                row("2", None, "B2"),
+                row("4", None, "D")
+            ]
+        );
+        // Someone else changes row 2 after it loaded: the second update matches
+        // no row, so the first one rolls back too.
+        let loaded = script(&session, select)?;
+        let (source, grid) = (loaded.editable[0].clone().unwrap(), &loaded.sets[0]);
+        let mut p = Pending::default();
+        p.set(&source, grid, Row::Loaded(0), 2, Some("Z".into()));
+        p.set(&source, grid, Row::Loaded(1), 1, Some("Bea".into()));
+        script(&session, "UPDATE #edit SET [a]]b] = N'Other' WHERE Id = 2;")?;
+        let conflict = apply(&session, &source, p.changes(&source, grid))?;
+        assert_eq!(
+            conflict.conflict,
+            Some(Conflict {
+                change: 1,
+                row: 1,
+                affected: 0
+            })
+        );
+        assert!(
+            conflict
+                .error
+                .unwrap()
+                .starts_with("Row 2 changed or was deleted")
+        );
+        assert_eq!(conflict.transactions, Some(0));
+        let after = values(&script(&session, select)?);
+        assert_eq!(after[0], row("1", Some("O'Brien]; --"), "A"), "rolled back");
+        // A delete of a row that is already gone matches no row either.
+        let mut gone = Pending::default();
+        gone.toggle_delete(2);
+        script(&session, "DELETE FROM #edit WHERE Id = 4;")?;
+        let missing = apply(&session, &source, gone.changes(&source, grid))?;
+        assert_eq!(
+            missing.conflict.map(|c| (c.change, c.affected)),
+            Some((0, 0))
+        );
+        // A value the column can't hold rolls back with the row it came from.
+        let mut wrong = Pending::default();
+        let new = wrong.insert();
+        wrong.set(&source, grid, Row::New(new), 0, Some("5".into()));
+        let failed = apply(&session, &source, wrong.changes(&source, grid))?;
+        assert!(
+            failed.error.is_some() && failed.conflict.is_some(),
+            "Code is NOT NULL"
+        );
+        // With an open transaction the changes are refused, never joined.
+        script(&session, "BEGIN TRANSACTION;")?;
+        let mut later = Pending::default();
+        later.set(&source, grid, Row::Loaded(0), 2, Some("Y".into()));
+        let refused = apply(&session, &source, later.changes(&source, grid))?;
+        assert!(refused.error.unwrap().contains("open transaction"));
+        assert_eq!(refused.transactions, Some(1));
+        script(&session, "ROLLBACK;")?;
+        assert_eq!(values(&script(&session, select)?).len(), 2);
         Ok(())
     }
 
