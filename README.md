@@ -2,7 +2,7 @@
 
 SQL Studio is a desktop query editor for **Microsoft SQL Server and Azure SQL Database**. Browse database objects on the left, edit a script above the results, and switch between the grid and server messages without leaving the query tab.
 
-[Download the latest release](https://github.com/stescobedo92/SqlStudio/releases/latest) · [Report an issue](https://github.com/stescobedo92/SqlStudio/issues)
+**[Documentation](https://stescobedo92.github.io/SqlStudio/)** · [Download the latest release](https://github.com/stescobedo92/SqlStudio/releases/latest) · [Report an issue](https://github.com/stescobedo92/SqlStudio/issues)
 
 ![SQL Studio in light mode, with Object Explorer, a sales query and the result grid](docs/studio.png)
 
