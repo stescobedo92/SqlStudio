@@ -11,6 +11,18 @@ Every SQL Studio version, newest first. Each entry summarizes the release notes 
 v0.4.0 and v0.6.1 were never published separately. Their changes shipped in v0.5.0 and v0.6.2.
 :::
 
+## v0.7.1
+
+*Published December 20, 2026* · [Release](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.1)
+
+**Documentation and updated components.**
+
+- This documentation site, in English and Spanish.
+- SqlClient 8.0 with MSAL 4.92 for Microsoft sign-in. TCP connections try every address of a server name in parallel, and pool waits count toward the connect timeout.
+- Microsoft.Bcl.Cryptography 10.0.16, pinned for CVE-2026-128145, which SqlClient 8.0 would otherwise bring in.
+- Current RustCrypto releases for the chat and query history encryption. Saved data and remembered passwords keep working.
+- SMO 181.48 and Rust 1.100.1. A release build stops on a known high or critical .NET package vulnerability.
+
 ## v0.7.0
 
 *Published December 20, 2026* · [Release](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.0)

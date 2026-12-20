@@ -77,8 +77,8 @@ Runs only for a pushed tag starting with `v`, after `version`, `advisories` and 
 
 | Release detail | Rule |
 | --- | --- |
-| Pre-release | A version with a pre-release identifier, such as `v0.7.0-beta.1`, becomes a GitHub prerelease. Build metadata after `+` is ignored for this check. |
-| Release notes | `docs/releases/<tag>.md` when it exists, such as `docs/releases/v0.7.0.md`. Otherwise GitHub generates notes. |
+| Pre-release | A version with a pre-release identifier, such as `v0.7.1-beta.1`, becomes a GitHub prerelease. Build metadata after `+` is ignored for this check. |
+| Release notes | `docs/releases/<tag>.md` when it exists, such as `docs/releases/v0.7.1.md`. Otherwise GitHub generates notes. |
 
 ## Make a release
 
@@ -110,15 +110,15 @@ Every release lists `SHA256SUMS` next to the packages. Releases after v0.6.1 als
 ::: code-group
 
 ```sh [Linux]
-sha256sum sql-studio-v0.7.0-linux-x64.tar.gz
+sha256sum sql-studio-v0.7.1-linux-x64.tar.gz
 ```
 
 ```sh [macOS]
-shasum -a 256 ~/Downloads/sql-studio-v0.7.0-macos-arm64.dmg
+shasum -a 256 ~/Downloads/sql-studio-v0.7.1-macos-arm64.dmg
 ```
 
 ```powershell [Windows]
-Get-FileHash .\sql-studio-v0.7.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sql-studio-v0.7.1-windows-x64.zip -Algorithm SHA256
 ```
 
 :::
@@ -132,7 +132,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 **2. Verify the provenance attestation.** With the [GitHub CLI](https://cli.github.com/):
 
 ```sh
-gh attestation verify sql-studio-v0.7.0-windows-x64.zip --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v0.7.1-windows-x64.zip --repo stescobedo92/SqlStudio
 ```
 
 A successful verification confirms that this repository's release workflow built the file, and from which commit. A matching digest confirms that the file is the one published.

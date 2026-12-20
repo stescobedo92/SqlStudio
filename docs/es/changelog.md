@@ -11,6 +11,18 @@ Aquí tienes todas las versiones de SQL Studio, de la más reciente a la más an
 v0.4.0 y v0.6.1 nunca se publicaron por separado. Sus cambios llegaron con v0.5.0 y v0.6.2.
 :::
 
+## v0.7.1
+
+*Publicada el 20 de diciembre de 2026* · [Versión](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.1)
+
+**Documentación y componentes actualizados.**
+
+- Este sitio de documentación, en inglés y en español.
+- SqlClient 8.0 con MSAL 4.92 para el inicio de sesión de Microsoft. Las conexiones TCP prueban en paralelo todas las direcciones de un nombre de servidor, y la espera de una conexión del grupo cuenta para el tiempo de conexión.
+- Microsoft.Bcl.Cryptography 10.0.16, fijada por CVE-2026-128145, que SqlClient 8.0 traería de otro modo.
+- Versiones actuales de RustCrypto para el cifrado de los historiales de chat y de consultas. Los datos guardados y las contraseñas recordadas siguen funcionando.
+- SMO 181.48 y Rust 1.100.1. Una compilación de versión se detiene ante una vulnerabilidad conocida alta o crítica en un paquete .NET.
+
 ## v0.7.0
 
 *Publicada el 20 de diciembre de 2026* · [Versión](https://github.com/stescobedo92/SqlStudio/releases/tag/v0.7.0)

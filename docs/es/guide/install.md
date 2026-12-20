@@ -32,14 +32,14 @@ Busca una línea que empiece por `Microsoft.NETCore.App 10.` o por una versión 
 
 ## Descargar
 
-Abre la [última versión](https://github.com/stescobedo92/SqlStudio/releases/latest) en GitHub. Cada versión trae cuatro paquetes y un archivo de sumas de comprobación. Los nombres siguen este patrón, donde `v0.7.0` es la etiqueta de la versión:
+Abre la [última versión](https://github.com/stescobedo92/SqlStudio/releases/latest) en GitHub. Cada versión trae cuatro paquetes y un archivo de sumas de comprobación. Los nombres siguen este patrón, donde `v0.7.1` es la etiqueta de la versión:
 
 | Archivo | Para |
 | --- | --- |
-| `sql-studio-v0.7.0-windows-x64.zip` | Windows x64 |
-| `sql-studio-v0.7.0-macos-arm64.dmg` | Mac con chip de Apple |
-| `sql-studio-v0.7.0-macos-x64.dmg` | Mac con procesador Intel |
-| `sql-studio-v0.7.0-linux-x64.tar.gz` | Linux x64 |
+| `sql-studio-v0.7.1-windows-x64.zip` | Windows x64 |
+| `sql-studio-v0.7.1-macos-arm64.dmg` | Mac con chip de Apple |
+| `sql-studio-v0.7.1-macos-x64.dmg` | Mac con procesador Intel |
+| `sql-studio-v0.7.1-linux-x64.tar.gz` | Linux x64 |
 | `SHA256SUMS` | Resúmenes SHA-256 de los cuatro paquetes |
 
 ::: tip ¿Qué Mac tengo?
@@ -57,7 +57,7 @@ Descarga `SHA256SUMS` de la misma versión y compara el resumen de tu archivo co
 ::: code-group
 
 ```powershell [Windows]
-Get-FileHash .\sql-studio-v0.7.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sql-studio-v0.7.1-windows-x64.zip -Algorithm SHA256
 ```
 
 ```sh [macOS]
@@ -77,7 +77,7 @@ En Windows y macOS, compara el resumen que aparece con la línea correspondiente
 Las versiones posteriores a v0.6.1 incluyen además una atestación de procedencia de compilación. Demuestra que el flujo de publicación de este repositorio compiló el archivo. Con la [CLI de GitHub](https://cli.github.com/) instalada y con la sesión iniciada, ejecuta:
 
 ```sh
-gh attestation verify sql-studio-v0.7.0-linux-x64.tar.gz --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v0.7.1-linux-x64.tar.gz --repo stescobedo92/SqlStudio
 ```
 
 Cambia el nombre por el del paquete que descargaste. El comando falla si el archivo no lo compiló el flujo de este repositorio. Los paquetes publicados se compilan a partir del código etiquetado, sin caché de compilación, y un aviso de seguridad conocido en una dependencia de Rust detiene la publicación.
@@ -90,7 +90,7 @@ Detente si un resumen no coincide o si falla la comprobación de la atestación.
 
 1. Instala el [runtime de .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0) si `dotnet --list-runtimes` no lo muestra.
 2. Haz clic derecho en el ZIP y elige **Extraer todo**. Extrae el archivo **completo** en una carpeta que vayas a conservar, por ejemplo dentro de tu perfil de usuario.
-3. Abre la carpeta extraída `sql-studio-v0.7.0-windows-x64` y ejecuta `sql-studio.exe`.
+3. Abre la carpeta extraída `sql-studio-v0.7.1-windows-x64` y ejecuta `sql-studio.exe`.
 
 La carpeta contiene `sql-studio.exe`, la carpeta `driver` y el README con sus imágenes. SQL Studio inicia el controlador con el comando `dotnet`, así que el runtime debe estar en tu `PATH`.
 
@@ -140,8 +140,8 @@ La versión de Linux está compilada para Ubuntu 24.04 y necesita una sesión de
 2. Extrae el archivo completo en una carpeta que vayas a conservar:
 
    ```sh
-   tar -xzf sql-studio-v0.7.0-linux-x64.tar.gz
-   cd sql-studio-v0.7.0-linux-x64
+   tar -xzf sql-studio-v0.7.1-linux-x64.tar.gz
+   cd sql-studio-v0.7.1-linux-x64
    ```
 
 3. Inicia SQL Studio desde un escritorio gráfico:

@@ -24,7 +24,7 @@ La carpeta `driver` tiene que quedarse junto al ejecutable (`sql-studio.exe` o `
 Compara el resumen SHA-256 del archivo con la línea correspondiente de `SHA256SUMS` en la misma versión. Las versiones posteriores a v0.6.1 también llevan una atestación de procedencia de la compilación que puedes comprobar con la [CLI de GitHub](https://cli.github.com/):
 
 ```sh
-gh attestation verify sql-studio-v0.7.0-windows-x64.zip --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v0.7.1-windows-x64.zip --repo stescobedo92/SqlStudio
 ```
 
 Consulta [Versiones](/es/develop/releases#verificar-una-descarga). Los paquetes de Windows no llevan firma de editor.
