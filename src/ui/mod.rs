@@ -11,6 +11,7 @@ mod plan_compare;
 pub(crate) use edit::cell_cols;
 use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};
+mod ask;
 mod explorer;
 mod find;
 mod guard;
@@ -420,7 +421,8 @@ impl Element for Surface {
                     | Cmd::FindField(_)
                     | Cmd::GridFilter
                     | Cmd::PaletteQuery
-                    | Cmd::Parameters(crate::studio::parameters::Act::Field(..)) => Cursor::IBeam,
+                    | Cmd::Parameters(crate::studio::parameters::Act::Field(..))
+                    | Cmd::Ask(crate::studio::ask::Act::Field) => Cursor::IBeam,
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
                     Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,

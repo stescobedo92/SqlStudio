@@ -83,6 +83,9 @@ pub(super) const SERIES: [Tone; 8] = [
 /// Chart gridlines, one step off the surface, and the zero baseline.
 pub(super) const GRIDLINE: Tone = Tone(0xedf1f6, 0x252e3d);
 pub(super) const BASELINE: Tone = Tone(0xb9c4d2, 0x51607a);
+/// Ask AI review: added and removed lines.
+pub(super) const DIFF_ADDED: Tone = Tone(0xe6f5ea, 0x173a2b);
+pub(super) const DIFF_REMOVED: Tone = Tone(0xfcebea, 0x47242b);
 
 impl Tone {
     /// This color laid over `under` at `alpha`, as an opaque color, so

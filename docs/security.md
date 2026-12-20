@@ -92,6 +92,7 @@ What each provider receives is described line by line in [Privacy](/ai/privacy).
 - **Plans** are sent as a text summary of up to 16 KiB, never as XML, with actual row counts and parameter values withheld unless you share.
 - **Subscription clients run with their tools off**: in a temporary folder, without shell, file, web, plugin or hook tools, and without `OPENAI_*` or `ANTHROPIC_*` variables, so no API key is billed by accident. SQL Studio never reads the clients' credentials and never falls back to an API key.
 - **Ollama** requests go to `127.0.0.1:11434`, to whatever process listens there. On a shared computer, start Ollama under your own account first.
+- **Ask AI in the editor** (**Ctrl+K**) sends only when you press **Enter** in its prompt, which shows the exact request first: your instruction, the dialect, the selected SQL or the batch around the caret (up to 32 KiB) and, only when you include it, the names and column types of the catalog tables the SQL uses (up to 16 KiB). It goes through the tab's provider with the same sign-in check, to a worker without a database connection. The reply is untrusted text: SQL Studio reads the first fenced `sql` block, up to 128,000 characters of reply and 64 KiB of SQL, and shows it as a diff. **Accept** only replaces editor text, as one undo step, and only when every character shows as it would run; otherwise the proposal can only be copied. Nothing runs, and nothing is written to the chat archive. See [Ask AI to edit](/editor/ask-ai).
 
 ### Approvals
 

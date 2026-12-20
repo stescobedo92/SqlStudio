@@ -42,6 +42,7 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 | **Ctrl+Inicio** / **Ctrl+Fin** | **⌘Home** / **⌘End** | Principio o final del script |
 | **Re Pág** / **Av Pág** | **Page Up** / **Page Down** | Mueve el cursor una pantalla arriba o abajo. Agrega **Mayús** para seleccionar. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Formatear SQL: la selección o todo el script |
+| **Ctrl+K** | **⌘K** | **Preguntar a la IA…**: la selección o el lote del cursor. No se envía nada antes de **Intro**. |
 | **Ctrl+J** | **⌘J** | **Insertar fragmento…**: abre el selector de fragmentos |
 | **Ctrl+Shift+M** | **⌘⇧M** | Abre el panel **Problemas** del [análisis de T-SQL](/es/editor/analysis), o vuelve a los resultados |
 | Doble clic | Doble clic | Selecciona una palabra |
@@ -194,6 +195,21 @@ Consulta [Paleta de comandos](/es/editor/palette).
 | **Ctrl+C** | **⌘C** | **Copiar SQL** de la fila seleccionada |
 
 Escribir en la pestaña del monitor no edita nada. Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
+
+## Preguntar a la IA
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **Ctrl+K** | **⌘K** | Abre el cuadro, o lo cierra mientras escribes |
+| **Intro** en el cuadro | **↩** | Envía la instrucción. Antes no se envía nada. |
+| **Esc** en el cuadro | **Esc** | Lo cierra. Mientras espera, detiene la petición y conserva la instrucción. |
+| **Arriba** / **Abajo** con **Ver la petición** abierto | **↑** / **↓** | Desplazan la petición |
+| **Intro** en la revisión | **↩** | **Aceptar**: reemplaza el SQL en un solo paso de deshacer. No hace nada si la propuesta solo se puede copiar. |
+| **Esc** en la revisión | **Esc** | **Rechazar** |
+| **Ctrl+C** en la revisión | **⌘C** | **Copiar** el SQL propuesto |
+| **Arriba** / **Abajo**, **Re Pág** / **Av Pág**, **Inicio** / **Fin** | Las mismas teclas | Desplazan la comparación |
+
+Consulta [Preguntar a la IA](/es/editor/ask-ai).
 
 ## Parámetros de consulta
 

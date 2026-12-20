@@ -35,6 +35,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **Toggle line comment** | Ctrl+/ | Adds or removes `-- ` on the current or selected lines. |
 | **Format SQL** | Ctrl+Shift+F | Lays out the selection or the whole script with the T-SQL parser. Never runs it. |
 | **Insert snippet…** | Ctrl+J | Opens the snippet picker. Choosing a snippet inserts its text at the caret and never runs it. See [Snippets](/editor/snippets). |
+| **Ask AI to edit…** | Ctrl+K | Opens a prompt at the selection, or at the batch around the caret, that shows exactly what would go to the tab's AI provider. **Enter** sends, and the proposal comes back as a diff to accept or reject. Never runs anything. See [Ask AI to edit](/editor/ask-ai). |
 | **Save selection as snippet…** | | Saves the selected SQL as one of your snippets, with a title and a prefix. Gray while nothing is selected. |
 
 ## View

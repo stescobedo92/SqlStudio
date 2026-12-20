@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod aiedit;
 pub mod analysis;
 pub mod chart;
 pub mod compare;

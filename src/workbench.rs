@@ -102,6 +102,10 @@ pub const PROVIDERS: [&str; 5] = [
     "Claude · API",
 ];
 const CLIENTS: [&str; 5] = ["codex", "claude-code", "ollama", "openai", "claude"];
+/// The client ID the driver knows a provider by, such as `claude-code`.
+pub fn client(agent: usize) -> &'static str {
+    CLIENTS.get(agent).copied().unwrap_or("?")
+}
 pub fn provider_name(id: &str) -> &'static str {
     CLIENTS
         .iter()
@@ -279,6 +283,13 @@ impl PlanAttachment {
             "{dialect}\n{}",
             sql_studio::plan::summary(&self.plans, share)
         )
+    }
+}
+
+impl Desk {
+    /// The API key typed in Settings for a provider, kept in memory only.
+    pub fn api_key(&self, agent: usize) -> &str {
+        self.keys.get(agent).map_or("", String::as_str)
     }
 }
 

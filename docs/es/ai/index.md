@@ -149,4 +149,5 @@ Un ID de modelo puede tener hasta 128 caracteres, sin espacios. En ChatGPT y Cla
 - Haz preguntas y ejecuta SQL revisado en el [Modo Preguntar](/es/ai/ask).
 - Deja que el asistente consulte tu base de datos en las [Tareas del Agente](/es/ai/agent).
 - Pregunta por qué falló una ejecución con [Explicar un error](/es/ai/explain-error).
+- Reescribe SQL en el editor con [Preguntar a la IA](/es/editor/ask-ai) (**Ctrl+K**), que usa el mismo proveedor y el mismo modelo.
 - Lee [Privacidad](/es/ai/privacy) antes de compartir resultados.

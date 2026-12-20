@@ -10,7 +10,7 @@ El asistente de IA te resulta útil porque ve tu SQL y tu esquema. En esta pági
 Hay dos reglas que se cumplen siempre:
 
 - **Los valores de los resultados se quedan en tu equipo por defecto.** El modelo solo ve valores de filas cuando eliges una opción para compartir en esa tarea o en esa ejecución.
-- **No se envía nada sin ti.** Una petición solo empieza cuando pulsas **Enviar**, **Enviar vista previa** o autorizas una ejecución con la opción de compartir marcada.
+- **No se envía nada sin ti.** Una petición solo empieza cuando pulsas **Enviar**, **Enviar vista previa**, **Intro** en el cuadro de [Preguntar a la IA](/es/editor/ask-ai) o autorizas una ejecución con la opción de compartir marcada.
 
 ## Adónde van las peticiones
 
@@ -90,6 +90,12 @@ En los dos casos, el seguimiento lleva tu pregunta original, el SQL y una vista 
 ## Errores
 
 **Explicar con el asistente** en **Mensajes** adjunta el error tal como lo muestra **Mensajes** y el SQL ejecutado: el lote que falló cuando SQL Server indica su línea y, si no, la selección o el script completo. Nunca las filas de la ejecución ni sus demás mensajes. Consulta [Explicar un error](/es/ai/explain-error#que-recibe-el-proveedor).
+
+## Preguntar a la IA en el editor {#ask-ai-in-the-editor}
+
+**Ctrl+K** envía una petición, aparte del chat, cuando pulsas **Intro** en su cuadro. Contiene las instrucciones fijas de SQL Studio para ediciones, tu instrucción, el dialecto y el SQL seleccionado o el lote del cursor (hasta 32 KiB). Con **Incluir el esquema**, también contiene los nombres y los tipos de columna de las tablas y vistas del catálogo que usa el SQL (hasta 16 KiB). **Ver la petición** muestra el mensaje antes de enviarlo.
+
+Nunca contiene filas de resultados ni mensajes, el resto del script, otras pestañas, mensajes anteriores del chat, el nombre del servidor o de la base de datos, ni tu inicio de sesión. La petición va a un proceso sin conexión a ninguna base de datos, y la respuesta se muestra como una comparación que nunca se ejecuta. Ctrl+K nunca escribe en el archivo de chats. Consulta [Preguntar a la IA](/es/editor/ask-ai#what-the-provider-receives).
 
 ## Qué puede deducir aun así el modelo {#what-the-model-can-still-infer}
 

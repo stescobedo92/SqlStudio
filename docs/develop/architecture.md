@@ -46,7 +46,7 @@ The client starts driver processes as children and exchanges one JSON object per
 | --- | --- | --- |
 | One **session** driver per connection | When the connection opens. At startup, saved connections reopen in the background, at most three at a time and one Microsoft sign-in at a time. | `connect`, `query`, `catalog`, `members`, `columns`, `script`, `create`, `plan`, `transaction`, `agentquery` and AI database tasks (`task`), which need the session |
 | One **parser worker** | The first time it is needed, then kept | `classify` for the Production guard, `format` for **Format SQL** and `variables` for the parameters dialog. It never connects to a database, so nothing it parses can run. |
-| **Assistant workers** | Per sign-in check or chat request without a database task | `account` checks of the official clients and `chat` with a provider when no database task is involved |
+| **Assistant workers** | Per sign-in check, chat request without a database task, or **Ask AI to edit** request | `account` checks of the official clients, `chat` with a provider when no database task is involved, and `rewrite` for **Ctrl+K**, which uses the same providers with fixed rewrite instructions. It is a different op from the grid's `edit`, which only a database session accepts. A worker never connects to a database. |
 | `git` | Per Git operation, with fixed arguments and no shell | The Git panel. See [Work with Git](/git). |
 
 On Windows and Linux, the client runs `dotnet driver/SqlBridge.dll` from the folder of the executable, so the .NET 10 runtime must be installed. On macOS, the app bundle carries a self-contained `Contents/Resources/driver/SqlBridge` with its own .NET runtime, and a Finder launch uses that copy only.

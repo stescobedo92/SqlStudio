@@ -25,11 +25,11 @@ static partial class QueryParameters
     [GeneratedRegex(@"\A@[\p{L}_#][\p{L}\p{Nd}_#$@]{0,126}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Name();
 
-    [GeneratedRegex(@"\A(?<name>int|bigint|bit|date|datetime2|uniqueidentifier)\z|\A(?:decimal|numeric)\((?<p>\d{1,2}),(?<s>\d{1,2})\)\z|\A(?<text>nvarchar|varchar)\((?<n>\d{1,4}|max)\)\z",
+    [GeneratedRegex(@"\A(?<name>int|bigint|bit|date|datetime2|uniqueidentifier)\z|\A(?:decimal|numeric)\((?<p>[0-9]{1,2}),(?<s>[0-9]{1,2})\)\z|\A(?<text>nvarchar|varchar)\((?<n>[0-9]{1,4}|max)\)\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex TypeName();
 
-    [GeneratedRegex(@"\A[+-]?(?<int>\d*)(?:\.(?<frac>\d*))?\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[+-]?(?<int>[0-9]*)(?:\.(?<frac>[0-9]*))?\z", RegexOptions.CultureInvariant)]
     private static partial Regex Number();
 
     static readonly string[] DateTimeFormats = [.. new[] { " ", "T" }.SelectMany(sep =>

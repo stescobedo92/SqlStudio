@@ -44,7 +44,7 @@ SCENES = [
     "production-badge", "production-confirm",
     "editor-batches", "find-bar", "replace-bar", "go-to-line", "error-go-to-line",
     "format-before", "format-after", "completion-tables", "completion-columns",
-    "palette", "palette-objects",
+    "palette", "palette-objects", "ask-ai-prompt", "ask-ai-diff",
     "snippets-picker", "snippet-placeholders", "snippet-save",
     "explain-error-messages", "explain-error",
     "results-sets", "messages", "grid-sort-filter", "grid-summary", "json-view",

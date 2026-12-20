@@ -11,6 +11,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 mod analysis;
+pub mod ask;
 mod chart;
 pub mod compare;
 mod connections;
@@ -248,6 +249,8 @@ pub enum Cmd {
     /// The query parameters dialog, before a run whose script uses
     /// variables it never declares.
     Parameters(parameters::Act),
+    /// Edit → Ask AI to edit… (Ctrl+K), its prompt and its review.
+    Ask(ask::Act),
 }
 
 #[derive(Default)]
@@ -871,6 +874,8 @@ pub struct Studio {
     pub baseline: Option<sql_studio::plan::compare::Baseline>,
     /// The query parameters dialog and the parser check before it.
     pub params: parameters::Parameters,
+    /// Ask AI in the editor: the prompt, the request and the review.
+    pub ask: Option<ask::Ask>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -940,6 +945,7 @@ impl Studio {
             export_format: Default::default(),
             baseline: None,
             params: Default::default(),
+            ask: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]

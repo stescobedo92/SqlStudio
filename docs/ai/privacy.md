@@ -10,7 +10,7 @@ The AI assistant is useful because it sees your SQL and your schema. This page l
 Two rules hold everywhere:
 
 - **Result values stay local by default.** The model sees row values only when you choose a sharing option for that task or run.
-- **Nothing is sent without you.** A request starts only when you press **Send**, **Send preview**, or approve a run with the sharing option checked.
+- **Nothing is sent without you.** A request starts only when you press **Send**, **Send preview**, **Enter** in the [Ask AI](/editor/ask-ai) prompt, or approve a run with the sharing option checked.
 
 ## Where requests go
 
@@ -90,6 +90,12 @@ Either way, the follow-up contains your original question, the SQL and a preview
 ## Errors
 
 **Explain with assistant** in **Messages** attaches the error exactly as **Messages** shows it and the SQL that ran: the failing batch when SQL Server names its line, otherwise the selection or the whole script. Never the run's rows or its other messages. See [Explain an error](/ai/explain-error#what-the-provider-receives).
+
+## Ask AI in the editor {#ask-ai-in-the-editor}
+
+**Ctrl+K** sends one request, separate from the chat, when you press **Enter** in its prompt. It holds SQL Studio's fixed instructions for edits, your instruction, the dialect and the selected SQL or the batch around the caret (up to 32 KiB). With **Include the schema**, it also holds the names and column types of the catalog tables and views that the SQL uses (up to 16 KiB). **Show request** displays the message before you send it.
+
+It never holds result rows or messages, the rest of the script, other tabs, earlier chat messages, the server or database name, or your login. The request goes to a worker without a database connection, and the answer is shown as a diff that never runs. Ctrl+K never writes to the chat archive. See [Ask AI to edit](/editor/ask-ai#what-the-provider-receives).
 
 ## What the model can still infer
 

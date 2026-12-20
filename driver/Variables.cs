@@ -285,10 +285,10 @@ static partial class VariableFinder
         return $"decimal({precision},{Math.Min(scale, precision)})";
     }
 
-    [GeneratedRegex(@"\A\d{4}-\d{2}-\d{2}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z", RegexOptions.CultureInvariant)]
     private static partial Regex DateText();
 
-    [GeneratedRegex(@"\A\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,7})?)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex DateTimeText();
 
     static string TextOf(string value, bool national) =>

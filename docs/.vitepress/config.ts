@@ -43,6 +43,7 @@ const sections: Section[] = [
       ['editor/autocomplete', ['Autocompletion', 'Autocompletado']],
       ['editor/formatting', ['Format SQL', 'Formatear SQL']],
       ['editor/snippets', ['Snippets', 'Fragmentos']],
+      ['editor/ask-ai', ['Ask AI to edit', 'Preguntar a la IA']],
       ['editor/palette', ['Command palette', 'Paleta de comandos']],
       ['editor/analysis', ['T-SQL analysis', 'Análisis de T-SQL']],
     ],

@@ -40,6 +40,7 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 | **Ctrl+Home** / **Ctrl+End** | **⌘Home** / **⌘End** | Start or end of the script |
 | **Page Up** / **Page Down** | **Page Up** / **Page Down** | Move the cursor one screen up or down. Add **Shift** to select. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Format SQL: the selection, or the whole script |
+| **Ctrl+K** | **⌘K** | **Ask AI to edit…**: the selection, or the batch around the caret. Nothing is sent before **Enter**. |
 | **Ctrl+J** | **⌘J** | **Insert snippet…**: open the snippet picker |
 | **Ctrl+Shift+M** | **⌘⇧M** | Open the **Problems** panel of the [T-SQL analysis](/editor/analysis), or return to the results |
 | Double-click | Double-click | Select a word |
@@ -192,6 +193,21 @@ See [Command palette](/editor/palette).
 | **Ctrl+C** | **⌘C** | **Copy SQL** of the selected row |
 
 Typing on the monitor's tab edits nothing. See [Live Activity Monitor](/explore/activity-monitor).
+
+## Ask AI to edit
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **Ctrl+K** | **⌘K** | Open the prompt, or close it while you type |
+| **Enter** in the prompt | **↩** | Send the instruction. Nothing is sent before. |
+| **Esc** in the prompt | **Esc** | Close it. While waiting, stop the request and keep the instruction. |
+| **Up** / **Down** with **Show request** open | **↑** / **↓** | Scroll the request |
+| **Enter** in the review | **↩** | **Accept**: replace the SQL as one undo step. Does nothing when the proposal can only be copied. |
+| **Esc** in the review | **Esc** | **Reject** |
+| **Ctrl+C** in the review | **⌘C** | **Copy** the proposed SQL |
+| **Up** / **Down**, **Page Up** / **Page Down**, **Home** / **End** | Same keys | Scroll the diff |
+
+See [Ask AI to edit](/editor/ask-ai).
 
 ## Query parameters
 

@@ -1,5 +1,6 @@
 //! Column types that an open dialog can use: the parameters dialog, for the
-//! type of a variable compared with a column. They come from the same fixed,
+//! type of a variable compared with a column, and the Ask AI prompt, for the
+//! schema it can include. They come from the same fixed,
 //! parameterized metadata request as autocompletion, one object at a time and
 //! only while the connection is idle, and they fill the same cache. The
 //! user's own SQL never runs here.
@@ -30,7 +31,9 @@ impl Connection {
 impl Studio {
     /// Catalog objects, as schema and name, whose columns a dialog wants.
     fn wanted_tables(&self) -> Vec<(String, String)> {
-        self.parameter_tables()
+        let mut wanted = self.parameter_tables();
+        wanted.extend(self.ask_tables());
+        wanted
     }
 
     /// Starts the lookup of the next wanted object that is not cached yet.

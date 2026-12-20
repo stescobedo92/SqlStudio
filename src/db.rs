@@ -88,6 +88,17 @@ pub enum Request {
         messages: Vec<ChatMessage>,
         context: String,
     },
+    /// Ask AI in the editor (Ctrl+K): a plain completion with SQL Studio's
+    /// fixed edit instructions, through the same provider paths as the chat.
+    /// It goes to a worker without a database, and no tools run. Its op is
+    /// `rewrite`, apart from the grid's `edit`.
+    Rewrite {
+        provider: String,
+        model: String,
+        key: String,
+        messages: Vec<ChatMessage>,
+        context: String,
+    },
     Task {
         database: String,
         schema: Option<String>,
@@ -2295,6 +2306,38 @@ INSERT INTO #People (Id, Code) VALUES (@newId, @newCode);",
         ] {
             assert!(!classify(&["SELECT 1;", write])?.read_only, "{write}");
         }
+        Ok(())
+    }
+
+    fn rewrite(provider: &str) -> Request {
+        Request::Rewrite {
+            provider: provider.into(),
+            model: "offline-model".into(),
+            key: String::new(),
+            messages: vec![ChatMessage {
+                role: "user".into(),
+                content: "Instruction: Add paging".into(),
+            }],
+            context: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_rewrite_never_reaches_a_database_session() -> Result<()> {
+        let json = serde_json::to_value(rewrite("claude"))?;
+        assert_eq!(json["op"], "rewrite");
+        assert!(json.get("database").is_none() && json.get("batches").is_none());
+        // A session with a database refuses it.
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let refused = block_on(session.send(rewrite("ollama")))?;
+        assert!(refused.error.is_some() && refused.answer.is_none());
+        // A worker without a database hands it to the assistant, which knows
+        // no such provider. Nothing reaches the network.
+        let worker = Bridge::assistant(Language::En.translator())?;
+        let reply = block_on(worker.send(rewrite("none")))?;
+        assert_eq!(reply.error.as_deref(), Some("Unknown provider."));
+        assert!(reply.answer.is_none());
         Ok(())
     }
 

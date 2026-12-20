@@ -211,6 +211,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Shift+H | Open the query history |
 | Ctrl+Shift+P | Open the command palette |
 | Ctrl+J | Insert a snippet. Tab and Shift+Tab move between its placeholders |
+| Ctrl+K | Ask AI to edit the selection or the current batch, then review the diff |
 | Ctrl+Space | Suggest names at the caret |
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
@@ -267,6 +268,10 @@ SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire f
 ### Command palette
 
 Press **Ctrl+Shift+P** or choose **View → Command palette…** to search every enabled menu command, with its menu and shortcut, the other tabs of the connection, the snippets, the 50 newest query history entries and, once you type, the objects of the active database. Names that start with the search come first, then names whose words start with its parts, such as `est plan` for **Display estimated plan**, then names that hold its letters in order. Items you chose recently move up within each group until you quit. **Up** and **Down** choose, **Enter** acts and **Esc** closes. A command does exactly what its menu item does, so **Close tab** still asks about unsaved changes and **Execute** still waits for the **Production** confirmation. A table or view opens its preview like a click in Object Explorer, a snippet is inserted at the caret and a history entry opens in a new tab without running.
+
+### Ask AI to edit
+
+**Edit → Ask AI to edit…** (**Ctrl+K**) opens a prompt at the selection or, without one, at the batch around the caret (the whole script on the SQLite sample). Type an instruction such as *Add paging* or *Rewrite as a CTE*. The prompt names the tab's AI provider and model, the lines and size of the SQL and the dialect, and **Show request** displays the exact message. **Include the schema** adds the names and column types of the catalog tables the SQL uses, never a row. Nothing is sent until **Enter**, which goes through the same provider, sign-in check and model as the chat, to a worker without a database connection, with fixed instructions that ask for the complete replacement in one fenced `sql` block. The request holds up to 32 KiB of SQL and 16 KiB of schema, and never results, other tabs, the server or the database name. SQL Studio reads the first `sql` block of the reply and shows a diff of the original and the proposal. **Accept** replaces the SQL as one undo step and marks the tab changed, **Reject** discards it, **Regenerate** asks again and **Copy** copies it. A proposal with characters that would not show as they run, such as a direction override, can only be copied, and the diff names each such character. Nothing runs, and nothing goes to the chat archive.
 
 ### Snippets
 
@@ -327,7 +332,7 @@ cargo test --locked --all-targets
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs), [query parameters](src/studio/parameters.rs) with [their detection](driver/Variables.cs) and [binding](driver/Parameters.cs), and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs), [error explanations](src/workbench/explain.rs) and [provider requests](driver/Assistant.cs) |
-| Editor | [Text editing and batch parsing](src/editor.rs), [snippets](src/snippets.rs) with [their placeholders in the editor](src/studio/snippets.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs), [Ask AI to edit](src/studio/ask.rs) with [its prompt, reply and diff](src/aiedit.rs), [snippets](src/snippets.rs) with [their placeholders in the editor](src/studio/snippets.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | T-SQL analysis | [Rules and messages](src/analysis.rs), [the analyzer](driver/Analysis.cs), [the debounced worker](src/studio/analysis.rs), [the run check](src/studio/gate.rs) and [markers and Problems](src/ui/analysis.rs) |
 | Grid editing | [Pending changes and statements](src/edit.rs), [the edit flow](src/studio/edit.rs), [the driver's metadata checks and transaction](driver/Edits.cs) and [the edit bar](src/ui/edit.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |

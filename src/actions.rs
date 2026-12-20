@@ -177,8 +177,9 @@ impl TypedActionView for Studio {
                 self.after_key(ctx);
             }
             Input::Text(text) => {
-                // The parameters dialog takes typed text while it is open.
-                if !self.parameters_text(text)
+                // Ask AI and the parameters dialog take typed text while open.
+                if !self.ask_text(text)
+                    && !self.parameters_text(text)
                     && self.confirm.is_none()
                     && !self.about
                     && self.menu.is_none()
@@ -310,7 +311,7 @@ impl Studio {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool) {
-        if self.parameters_scroll(dy) {
+        if self.ask_scroll(dy) || self.parameters_scroll(dy) {
             return;
         }
         let m = self.metrics();
@@ -639,8 +640,8 @@ impl Studio {
         if self.completion.is_some() && self.completion_key(key, ctrl, k.shift) {
             return;
         }
-        // The parameters dialog takes every key while it is open.
-        if self.parameters_key(k, ctx) {
+        // Ask AI and the parameters dialog take every key while open.
+        if self.ask_key(k, ctx) || self.parameters_key(k, ctx) {
             return;
         }
         // Compare schemas keeps the keyboard while it is open.
@@ -811,6 +812,10 @@ impl Studio {
         if self.edit_key(key, ctrl, k.shift) {
             return;
         }
+        // Ctrl+K edits the SQL, never a cell: in the cell editor it does nothing.
+        if ctrl && key == "k" && self.cell_editing() {
+            return;
+        }
         let cmd = match (ctrl, key) {
             (true, "n") => Cmd::New,
             (true, "o") => Cmd::Open,
@@ -824,6 +829,7 @@ impl Studio {
             (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
             (true, "p") if k.shift => Cmd::Palette,
             (true, "j") => Cmd::Snippets,
+            (true, "k") => Cmd::Ask(crate::studio::ask::Act::Open),
             (true, " ") => Cmd::Suggest,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
@@ -1286,6 +1292,7 @@ impl Studio {
             EditSnippet(i) => self.edit_snippet(i),
             DeleteSnippet(i) if i < self.snippets.user.len() => self.confirm = Some(cmd),
             Parameters(act) => self.parameters_act(act, ctx),
+            Ask(act) => self.ask_act(act, ctx),
             FormatSql => self.format_sql(ctx),
             Problems => self.toggle_problems(ctx),
             Problem(i) => self.go_to_problem(i),

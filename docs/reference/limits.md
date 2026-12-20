@@ -147,6 +147,19 @@ The oldest conversations expire first. See [Files and storage](/reference/files)
 
 See [Live Activity Monitor](/explore/activity-monitor).
 
+## Ask AI to edit
+
+| What | Limit |
+| --- | --- |
+| SQL sent | 32 KiB. A larger selection: **Select up to 32 KiB of SQL for Ask AI.** |
+| Schema sent | 16 KiB and 20 tables or views, cut at a whole table with a note |
+| Instruction | One line, 2 KiB |
+| Reply read | 128,000 characters |
+| Proposed SQL | 64 KiB, the first fenced `sql` block |
+| Diff aligned line by line | 2,000 × 2,000 changed lines. Beyond that, the review shows every old line removed and every new line added. |
+
+See [Ask AI to edit](/editor/ask-ai).
+
 ## AI assistant
 
 | What | Limit |

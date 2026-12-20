@@ -27,6 +27,7 @@ if (args is ["--check-auth"])
     Session.CheckPlanLimits();
     VariableFinder.Check();
     QueryParameters.Check();
+    await Assistant.CheckRewrite();
     return;
 }
 
@@ -243,6 +244,14 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     (current.Account, current.Answer) = await Subscriptions.Chat(request, chat, token);
                     break;
                 case "chat" when db is null:
+                    current.Answer = await Assistant.Ask(request, chat, token);
+                    break;
+                // Ask AI in the editor: the same providers and checks as the chat,
+                // with the rewrite instructions, on a worker without a database.
+                case "rewrite" when db is null && request.Provider is "codex" or "claude-code":
+                    (current.Account, current.Answer) = await Subscriptions.Chat(request, chat, token);
+                    break;
+                case "rewrite" when db is null:
                     current.Answer = await Assistant.Ask(request, chat, token);
                     break;
                 case "checkwindow" when db is SqliteConnection:

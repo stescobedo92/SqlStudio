@@ -147,6 +147,19 @@ Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenam
 
 Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
 
+## Preguntar a la IA
+
+| Qué | Límite |
+| --- | --- |
+| SQL enviado | 32 KiB. Una selección mayor: **Selecciona hasta 32 KiB de SQL para Preguntar a la IA.** |
+| Esquema enviado | 16 KiB y 20 tablas o vistas, cortado en una tabla completa con una nota |
+| Instrucción | Una línea, 2 KiB |
+| Respuesta leída | 128 000 caracteres |
+| SQL propuesto | 64 KiB, el primer bloque `sql` delimitado |
+| Comparación alineada línea a línea | 2000 × 2000 líneas cambiadas. Por encima, la revisión muestra todas las líneas antiguas como quitadas y todas las nuevas como añadidas. |
+
+Consulta [Preguntar a la IA](/es/editor/ask-ai).
+
 ## Asistente de IA
 
 | Qué | Límite |

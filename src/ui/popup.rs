@@ -57,6 +57,11 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 Snippets,
             ),
             (
+                t("Ask AI to edit…", "Preguntar a la IA…"),
+                "Ctrl+K",
+                Ask(crate::studio::ask::Act::Open),
+            ),
+            (
                 t(
                     "Save selection as snippet…",
                     "Guardar selección como fragmento…",
@@ -611,6 +616,7 @@ impl Canvas<'_> {
             && !s.queries.open
             && s.palette.is_none()
             && s.params.dialog.is_none()
+            && s.ask.is_none()
         {
             return;
         }
@@ -695,6 +701,11 @@ impl Canvas<'_> {
                 }
             }
             self.scroller(x + 264., y + 3., h - 6., first, page, entries.len());
+            return;
+        }
+        // Ask AI opens at the editor and leaves it in view.
+        if s.ask.is_some() {
+            self.ask_ai(s);
             return;
         }
 

@@ -1776,6 +1776,9 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
                 s.params.dialog.is_some() && s.doc().export.is_some(),
                 "The export did not wait for the parameters"
             );
+            // Ctrl+K waits while the export waits.
+            press(s, ctx, Cmd::Ask(crate::studio::ask::Act::Open));
+            ensure!(s.ask.is_none(), "Ask AI opened while an export waited");
             s.handle_action(&Input::Key(plain("escape")), ctx);
             ensure!(s.params.dialog.is_none() && s.doc().export.is_none() && !s.conn().busy);
             s.start_export(target("ana.csv"), ctx);
@@ -1801,6 +1804,101 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             ensure!(text.matches("\"Ana Torres\"").count() == 6, "{text}");
             ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 6));
             let _ = std::fs::remove_dir_all(&folder);
+        }
+        "ask-ai-prompt" => {
+            use crate::studio::ask::{Act, Stage};
+            press(s, ctx, Cmd::New);
+            s.insert(
+                "SELECT City, COUNT(*) AS Orders\nFROM Sales\nGROUP BY City\nORDER BY Orders DESC;",
+            );
+            // Ollama needs no sign-in.
+            press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+            s.handle_action(&Input::Key(ctrl("a")), ctx);
+            s.handle_action(&Input::Key(ctrl("k")), ctx);
+            let a = s
+                .ask
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No Ask AI prompt"))?;
+            ensure!(a.selected && a.original.ends_with("ORDER BY Orders DESC;"));
+            ensure!(a.tables == [("main".to_string(), "Sales".to_string())]);
+            s.handle_action(&Input::Text("Add paging".into()), ctx);
+            press(s, ctx, Cmd::Ask(Act::Request));
+            let a = s.ask.as_ref().unwrap();
+            ensure!(a.instruction.text == "Add paging" && a.show);
+            // Nothing was sent: no worker, no request, nothing running.
+            ensure!(matches!(a.stage, Stage::Compose) && !s.conn().busy);
+        }
+        "ask-ai-diff" => {
+            use crate::studio::ask::Stage;
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            let Some(Stage::Waiting {
+                ticket,
+                worker: None,
+            }) = s.ask.as_ref().map(|a| &a.stage)
+            else {
+                anyhow::bail!("Enter did not wait for a reply");
+            };
+            let ticket = *ticket;
+            // A simulated reply. The test never calls a provider.
+            s.ask_answered(
+                ticket,
+                Ok(sql_studio::db::Reply {
+                    answer: Some("```sql\nSELECT City, COUNT(*) AS Orders\nFROM Sales\nGROUP BY City\nORDER BY Orders DESC\nLIMIT 10 OFFSET 0;\n```\nAdded LIMIT and OFFSET.".into()),
+                    ..Default::default()
+                }),
+            );
+            let Some(Stage::Review(r)) = s.ask.as_ref().map(|a| &a.stage) else {
+                anyhow::bail!("No review");
+            };
+            ensure!(r.displayable && r.added == 2 && r.removed == 1);
+            ensure!(!s.conn().busy && s.conn().run.is_none());
+        }
+        "ask-ai-accepted" => {
+            let before = s.doc().editor.text.clone();
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            ensure!(s.ask.is_none() && s.doc().editor.text.ends_with("LIMIT 10 OFFSET 0;"));
+            // Accepting only edits the text: the tab is changed and nothing ran.
+            ensure!(s.doc().dirty && !s.conn().busy && s.conn().run.is_none());
+            ensure!(s.doc().result.sets.is_empty());
+            s.handle_action(&Input::Key(ctrl("z")), ctx);
+            ensure!(s.doc().editor.text == before, "one undo step");
+            s.handle_action(&Input::Key(ctrl("y")), ctx);
+            ensure!(s.doc().editor.text.ends_with("LIMIT 10 OFFSET 0;"));
+        }
+        "ask-ai-hidden" => {
+            use crate::studio::ask::{Act, Stage};
+            s.handle_action(&Input::Key(ctrl("a")), ctx);
+            s.handle_action(&Input::Key(ctrl("k")), ctx);
+            s.handle_action(&Input::Text("Rename the column".into()), ctx);
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            let Some(Stage::Waiting { ticket, .. }) = s.ask.as_ref().map(|a| &a.stage) else {
+                anyhow::bail!("Enter did not wait for a reply");
+            };
+            let ticket = *ticket;
+            // A right-to-left override hides what the SQL says.
+            s.ask_answered(
+                ticket,
+                Ok(sql_studio::db::Reply {
+                    answer: Some("```sql\nSELECT City /* \u{202E} */ FROM Sales;\n```".into()),
+                    ..Default::default()
+                }),
+            );
+            let text = s.doc().editor.text.clone();
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            press(s, ctx, Cmd::Ask(Act::Accept));
+            let a = s
+                .ask
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("The review closed"))?;
+            ensure!(matches!(&a.stage, Stage::Review(r) if !r.displayable
+                && r.lines.iter().any(|l| l.text.contains("<U+202E>"))));
+            ensure!(s.doc().editor.text == text);
+        }
+        "ask-ai-rejected" => {
+            let text = s.doc().editor.text.clone();
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.ask.is_none() && s.doc().editor.text == text);
+            ensure!(!s.conn().busy && s.conn().run.is_none());
         }
         "connection-menu" => {
             ensure!(
@@ -2026,6 +2124,11 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "parameters-cancelled",
                 "parameters-export",
                 "parameters-exported",
+                "ask-ai-prompt",
+                "ask-ai-diff",
+                "ask-ai-accepted",
+                "ask-ai-hidden",
+                "ask-ai-rejected",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -2271,6 +2374,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             s.handle_action(&Input::Text(HOSTILE.into()), ctx);
                             press(s, ctx, Cmd::Parameters(Act::Run));
                             ensure!(s.conn().bound.is_some() && s.gate_pending());
+                            // Ctrl+K waits while the run gate reads the script.
+                            s.handle_action(&Input::Key(ctrl("k")), ctx);
+                            ensure!(s.ask.is_none(), "Ask AI opened while the gate was pending");
                             Ok(())
                         })
                         .await??;
@@ -2317,6 +2423,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                             );
                             ensure!(s.conn().bound.is_some(), "The guarded run lost its values");
                             ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+                            press(s, ctx, Cmd::Ask(crate::studio::ask::Act::Open));
+                            ensure!(s.ask.is_none(), "Ask AI opened while the guard was pending");
                             press(s, ctx, Cmd::Confirm);
                             Ok(())
                         })
@@ -2341,6 +2449,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                         idle().await?;
                         ui.spawn(|s, ctx| -> Result<()> {
                             ensure!(s.params.dialog.is_some(), "Refresh ran without asking");
+                            press(s, ctx, Cmd::Ask(crate::studio::ask::Act::Open));
+                            ensure!(s.ask.is_none(), "Ask AI opened over the parameters dialog");
                             s.handle_action(&Input::Key(plain("escape")), ctx);
                             ensure!(s.params.dialog.is_none() && !s.conn().busy);
                             s.conn_mut().profile.environment = sql_studio::profiles::Environment::None;
@@ -2357,6 +2467,36 @@ pub fn start(ctx: &mut Ctx<'_>) {
                                 "{:?}",
                                 s.doc().result.error
                             );
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("SELECT Id, Name FROM #p ORDER BY Id;");
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            use crate::studio::ask::Act;
+                            ensure!(s.doc().editable().is_some(), "#p has a key");
+                            press(s, ctx, Cmd::EditMode);
+                            press(s, ctx, Cmd::Cell(0, 1));
+                            s.handle_action(&Input::Key(plain("f2")), ctx);
+                            ensure!(s.cell_editing());
+                            // Ctrl+K never fires in the cell editor, which stays open.
+                            s.handle_action(&Input::Key(ctrl("k")), ctx);
+                            ensure!(s.ask.is_none(), "Ctrl+K opened Ask AI from the cell editor");
+                            ensure!(s.cell_editing(), "Ctrl+K left the cell editor");
+                            s.handle_action(&Input::Text("uno".into()), ctx);
+                            // The menu's click keeps the value, as Enter would,
+                            // and the change now waits to be applied.
+                            press(s, ctx, Cmd::Ask(Act::Open));
+                            ensure!(s.ask.is_none(), "Ask AI opened over unsent grid changes");
+                            ensure!(s.doc().editing().is_some_and(|e| e.pending.count() == 1));
+                            s.grid_focus = false;
+                            s.handle_action(&Input::Key(ctrl("k")), ctx);
+                            ensure!(s.ask.is_none(), "Ask AI opened over unsent grid changes");
+                            press(s, ctx, Cmd::RevertAll);
+                            press(s, ctx, Cmd::EditMode);
+                            ensure!(s.doc().editing().is_none());
                             press(s, ctx, Cmd::SelectAll);
                             s.insert("");
                             Ok(())
@@ -2518,6 +2658,10 @@ mod docs {
         "palette",
         "palette-objects",
         "~palette-close",
+        "~ask-ai-open",
+        "ask-ai-prompt",
+        "ask-ai-diff",
+        "~ask-ai-close",
         "object-menu",
         "~script-create",
         "script-as",
@@ -2809,6 +2953,15 @@ FROM #OrderLines AS l
 JOIN #Orders AS o ON o.Id = l.OrderId
 JOIN #Customers AS c ON c.Id = o.CustomerId
 ORDER BY l.OrderId, l.Line;";
+
+    const ASK_EDIT: [&str; 2] = [
+        "Add paging with parameters",
+        "Añade paginación con parámetros",
+    ];
+    const ASK_EDIT_ANSWER: [&str; 2] = [
+        "```sql\nSELECT City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC\nLIMIT @page_size OFFSET @offset;\n```\n\nAdded `LIMIT` and `OFFSET` with two parameters, so you can page through the cities.",
+        "```sql\nSELECT City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC\nLIMIT @page_size OFFSET @offset;\n```\n\nAñadí `LIMIT` y `OFFSET` con dos parámetros para recorrer las ciudades por páginas.",
+    ];
 
     const PARAMS: [&str; 2] = [
         "-- Best customers for one order status since a date\n",
@@ -3179,6 +3332,55 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
             "~palette-close" => {
                 key(s, ctx, "escape", false);
                 ensure!(s.palette.is_none());
+            }
+            "~ask-ai-open" => {
+                use crate::studio::ask::Act;
+                new_script(s, ctx, TRY_QUERY);
+                // Claude through its subscription client, signed in as in the AI scenes.
+                press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+                s.desk.accounts[1].state = AccountState::Ready;
+                press(s, ctx, Cmd::Tool(Tool::Model(1)));
+                ensure!(s.model() == "sonnet");
+                key(s, ctx, "a", true);
+                key(s, ctx, "k", true);
+                ensure!(s.ask.is_some(), "Ctrl+K opened nothing");
+                typing(s, ctx, pick(language, ASK_EDIT));
+                press(s, ctx, Cmd::Ask(Act::Schema));
+                press(s, ctx, Cmd::Ask(Act::Request));
+                // The schema waits for the Sales columns, read like autocompletion's.
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.conn().cached_columns("main", "Sales").is_some()
+                }));
+            }
+            "ask-ai-prompt" => {
+                let a = s.ask.as_ref().ok_or_else(|| anyhow!("No Ask AI prompt"))?;
+                ensure!(a.schema && a.show && a.tables.len() == 1);
+                ensure!(matches!(a.stage, crate::studio::ask::Stage::Compose));
+            }
+            "ask-ai-diff" => {
+                use crate::studio::ask::Stage;
+                key(s, ctx, "enter", false);
+                let Some(Stage::Waiting { ticket, .. }) = s.ask.as_ref().map(|a| &a.stage) else {
+                    bail!("Enter did not wait for a reply");
+                };
+                let ticket = *ticket;
+                // A simulated reply, as the other assistant scenes use.
+                s.ask_answered(
+                    ticket,
+                    Ok(sql_studio::db::Reply {
+                        answer: Some(pick(language, ASK_EDIT_ANSWER).into()),
+                        ..Default::default()
+                    }),
+                );
+                ensure!(matches!(
+                    s.ask.as_ref().map(|a| &a.stage),
+                    Some(Stage::Review(r)) if r.displayable && r.added == 2
+                ));
+            }
+            "~ask-ai-close" => {
+                key(s, ctx, "enter", false);
+                ensure!(s.ask.is_none() && s.doc().editor.text.contains("@page_size"));
+                ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
             }
             "object-menu" => {
                 let i = s

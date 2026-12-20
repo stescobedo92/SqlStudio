@@ -35,6 +35,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Comentar líneas** | Ctrl+/ | Agrega o quita `-- ` en la línea actual o en las seleccionadas. |
 | **Formatear SQL** | Ctrl+Shift+F | Ordena la selección o todo el script con el analizador de T-SQL. Nunca lo ejecuta. |
 | **Insertar fragmento…** | Ctrl+J | Abre el selector de fragmentos. Elegir un fragmento inserta su texto en el cursor y nunca lo ejecuta. Consulta [Fragmentos](/es/editor/snippets). |
+| **Preguntar a la IA…** | Ctrl+K | Abre un cuadro junto a la selección, o al lote del cursor, que muestra exactamente lo que iría al proveedor de IA de la pestaña. **Intro** lo envía y la propuesta vuelve como una comparación que aceptas o rechazas. Nunca ejecuta nada. Consulta [Preguntar a la IA](/es/editor/ask-ai). |
 | **Guardar selección como fragmento…** | | Guarda el SQL seleccionado como uno de tus fragmentos, con un título y un prefijo. En gris mientras no hay nada seleccionado. |
 
 ## Ver

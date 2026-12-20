@@ -563,6 +563,7 @@ impl Studio {
             || self.palette.is_some()
             || self.queries.open
             || self.compare.is_some()
+            || self.ask.is_some()
     }
 
     /// A run that waited for the parameters ends without running: an export
