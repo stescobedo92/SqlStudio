@@ -844,6 +844,25 @@ mod tests {
     }
 
     #[test]
+    fn parsing_survives_deeply_nested_and_long_batches() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let terms: Vec<String> = (0..32_000).map(|i| format!("a = {i}")).collect();
+        let deep = format!("SELECT 1 FROM t WHERE {}", terms.join(" OR "));
+        let read = block_on(parser.send(Request::Classify {
+            batches: texts(&[&deep]),
+        }))?;
+        assert!(read.read_only && read.error.is_none(), "{:?}", read.error);
+        let long: Vec<String> = (0..5_000).map(|i| format!("select a{i} from t")).collect();
+        let reply = format(&parser, &[&long.join("\n")])?;
+        let text = reply.formatted[0].text.as_deref().unwrap();
+        assert!(
+            text.starts_with("SELECT a0\nFROM t\n\nSELECT a1\n")
+                && text.ends_with("SELECT a4999\nFROM t")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn sample_sessions_always_report_no_open_transaction() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
         assert_eq!(block_on(session.send(Request::demo()))?.transactions, None);

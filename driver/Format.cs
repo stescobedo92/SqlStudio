@@ -91,9 +91,17 @@ static class Formatter
     {
         if (tree.ScriptTokenStream.Any(t => t.TokenType is TSqlTokenType.SingleLineComment or TSqlTokenType.MultilineComment))
             return new(null, "comments");
-        if (tree is not TSqlScript { Batches.Count: 1 }) return new(null, "tokens");
-        new Sql170ScriptGenerator(Options()).GenerateScript(tree, out var generated);
-        var layout = Parse(generated, out var errors);
+        if (tree is not TSqlScript { Batches: [var batch] }) return new(null, "tokens");
+        // The generator slows down sharply on a batch with many statements,
+        // so it lays out one statement at a time. Align restores the semicolons.
+        var generator = new Sql170ScriptGenerator(Options());
+        var parts = new List<string>(batch.Statements.Count);
+        foreach (var statement in batch.Statements)
+        {
+            generator.GenerateScript(statement, out var part);
+            parts.Add(part.Trim());
+        }
+        var layout = Parse(string.Join("\n\n", parts), out var errors);
         if (layout == null || errors.Count > 0) return new(null, "tokens");
         var text = Align(Significant(tree), layout.ScriptTokenStream.Where(t => t.TokenType != TSqlTokenType.EndOfFile).ToList());
         return text != null && Equivalent(input, text) ? new(text, null) : new(null, "tokens");
@@ -102,48 +110,45 @@ static class Formatter
     // Walk the generator's tokens against the input. Restore the input's spelling
     // of identifiers, literal prefixes and keyword synonyms, drop keywords and
     // semicolons the generator added and put back those it left out. Whatever
-    // this produces must still pass Equivalent, which decides.
+    // this produces must still pass Equivalent, which decides. The result is
+    // built in a new list so a long batch takes linear time.
     static string? Align(List<TSqlParserToken> input, List<TSqlParserToken> output)
     {
+        var result = new List<TSqlParserToken>(output.Count + 16);
         int i = 0, j = 0;
         while (true)
         {
-            while (j < output.Count && Layout(output[j].TokenType)) j++;
+            while (j < output.Count && Layout(output[j].TokenType)) result.Add(output[j++]);
             bool more = j < output.Count;
             if (!more && i == input.Count) break;
             if (more && i < input.Count)
             {
                 var (a, b) = (input[i], output[j]);
-                if (Same(a, b))
+                if (Same(a, b) || Respell(a, b))
                 {
-                    (i, j) = (i + 1, j + 1);
-                    continue;
-                }
-                if (Respell(a, b))
-                {
-                    output[j] = new TSqlParserToken(a.TokenType, Exact(a.TokenType) ? a.Text : a.Text.ToUpperInvariant());
+                    result.Add(Same(a, b) ? b : new TSqlParserToken(a.TokenType, Exact(a.TokenType) ? a.Text : a.Text.ToUpperInvariant()));
                     (i, j) = (i + 1, j + 1);
                     continue;
                 }
                 var next = Next(output, j);
                 bool extra = !Exact(b.TokenType) && next < output.Count && Same(a, output[next]);
                 bool missing = !Exact(a.TokenType) && i + 1 < input.Count && Same(input[i + 1], b);
-                if (extra || !missing && !Exact(b.TokenType)) j = Remove(output, j);
+                if (extra || !missing && !Exact(b.TokenType)) j = Skip(result, output, j);
                 else if (Exact(a.TokenType)) return null;
-                else (i, j) = (i + 1, Insert(output, j, a));
+                else Append(result, input[i++]);
             }
             else if (more)
             {
                 if (Exact(output[j].TokenType)) return null;
-                j = Remove(output, j);
+                j = Skip(result, output, j);
             }
             else if (Exact(input[i].TokenType)) return null;
-            else (i, j) = (i + 1, Insert(output, j, input[i]));
+            else Append(result, input[i++]);
         }
         // Whitespace tokens never sit inside a literal, so trimming them is safe.
         var text = new System.Text.StringBuilder();
         var space = new System.Text.StringBuilder();
-        foreach (var token in output.Append(new TSqlParserToken(TSqlTokenType.EndOfFile, "")))
+        foreach (var token in result.Append(new TSqlParserToken(TSqlTokenType.EndOfFile, "")))
         {
             if (token.TokenType == TSqlTokenType.WhiteSpace)
             {
@@ -176,31 +181,34 @@ static class Formatter
         };
     }
 
-    // Returns the position of the token that followed the removed one.
-    static int Remove(List<TSqlParserToken> tokens, int j)
+    static bool Space(TSqlParserToken t) => t.TokenType == TSqlTokenType.WhiteSpace && !t.Text.Contains('\n');
+
+    // Leaves out the generator's token at j and one space beside it. Returns
+    // the position after what it skipped.
+    static int Skip(List<TSqlParserToken> result, List<TSqlParserToken> output, int j)
     {
-        tokens.RemoveAt(j);
-        static bool Space(TSqlParserToken t) => t.TokenType == TSqlTokenType.WhiteSpace && !t.Text.Contains('\n');
-        if (j < tokens.Count && Space(tokens[j])) tokens.RemoveAt(j);
-        else if (j > 0 && Space(tokens[j - 1])) tokens.RemoveAt(--j);
-        return j;
+        if (j + 1 < output.Count && Space(output[j + 1])) return j + 2;
+        if (result.Count > 0 && Space(result[^1])) result.RemoveAt(result.Count - 1);
+        return j + 1;
     }
 
-    // Returns the position of the token that followed the insertion point.
-    static int Insert(List<TSqlParserToken> tokens, int j, TSqlParserToken token)
+    // Puts back a keyword or semicolon of the input that the generator left out.
+    static void Append(List<TSqlParserToken> result, TSqlParserToken token)
     {
         var copy = new TSqlParserToken(token.TokenType, token.Text.ToUpperInvariant());
         if (token.TokenType == TSqlTokenType.Semicolon)
         {
-            tokens.Insert(j, copy);
-            return j + 1;
+            // A terminator belongs right after the statement, before the line break.
+            int at = result.Count;
+            while (at > 0 && result[at - 1].TokenType == TSqlTokenType.WhiteSpace) at--;
+            result.Insert(at, copy);
+            return;
         }
-        // Spaces on both sides keep the new keyword from joining a neighbour.
-        TSqlParserToken[] run = j > 0 && tokens[j - 1].TokenType != TSqlTokenType.WhiteSpace
-            ? [new(TSqlTokenType.WhiteSpace, " "), copy, new(TSqlTokenType.WhiteSpace, " ")]
-            : [copy, new(TSqlTokenType.WhiteSpace, " ")];
-        tokens.InsertRange(j, run);
-        return j + run.Length;
+        // Spaces on both sides keep the keyword from joining a neighbour.
+        if (result.Count > 0 && result[^1].TokenType != TSqlTokenType.WhiteSpace)
+            result.Add(new(TSqlTokenType.WhiteSpace, " "));
+        result.Add(copy);
+        result.Add(new(TSqlTokenType.WhiteSpace, " "));
     }
 
     static string TrimLines(string space)

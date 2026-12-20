@@ -260,10 +260,11 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     await RunApprovedQuery(request, token);
                     break;
                 case "classify":
-                    current.ReadOnly = ProductionGuard.ReadOnly(request.Batches ?? []);
+                    current.ReadOnly = await OnLargeStack(() => ProductionGuard.ReadOnly(request.Batches ?? []));
                     break;
                 case "format":
-                    current.Formatted.AddRange(Formatter.Format(request.Batches ?? [], out var invalid));
+                    (var layout, var invalid) = await OnLargeStack(() => (Formatter.Format(request.Batches ?? [], out var error), error));
+                    current.Formatted.AddRange(layout);
                     if (invalid is { Line: var row, Message: var problem })
                     {
                         current.ErrorLine = row;
@@ -321,6 +322,20 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         current.Connected = db?.State == ConnectionState.Open;
         if (current.Connected) current.Database = db!.Database;
         return current;
+    }
+
+    // ScriptDom parses and generates recursively. Deeply nested SQL needs more
+    // stack than a pool thread has, and running out ends the process.
+    static Task<T> OnLargeStack<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { done.SetResult(work()); }
+            catch (Exception e) { done.SetException(e); }
+        }, 256 * 1024 * 1024) { IsBackground = true };
+        thread.Start();
+        return done.Task;
     }
 
     // Reads @@TRANCOUNT with fixed SQL in its own command, also after a
