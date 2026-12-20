@@ -314,6 +314,7 @@ mod tests {
     #[test]
     #[ignore = "uses a unique temporary entry in the native credential store"]
     fn reopen_query_history_with_native_key_after_restart() -> Result<()> {
+        let _store = crate::native_store();
         let dir = tempfile::tempdir()?;
         let account = format!("query-test-{:032x}", u128::from_le_bytes(new_id()));
         let open = || keyring::Entry::new("com.stescobedo92.sqlstudio", &account);

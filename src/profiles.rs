@@ -233,6 +233,7 @@ mod tests {
     #[test]
     #[ignore = "uses a temporary entry in the current user's native credential store"]
     fn native_round_trip_with_reloaded_profile() -> Result<()> {
+        let _store = crate::native_store();
         let temp = tempfile::tempdir()?;
         let test_id = temp
             .path()
