@@ -301,6 +301,35 @@ mod tests {
         assert_eq!(doc.copy_cells().as_deref(), Some("A\tB\r\n'=1+1\t2\r\n"));
     }
 
+    /// The cells of driver/export-vector.json as a grid.
+    fn vector() -> (Grid, serde_json::Value) {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../../driver/export-vector.json")).unwrap();
+        let strings = |value: &serde_json::Value| -> Vec<Option<String>> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|cell| cell.as_str().map(str::to_owned))
+                .collect()
+        };
+        let grid = Grid {
+            columns: strings(&v["columns"]).into_iter().flatten().collect(),
+            rows: v["rows"].as_array().unwrap().iter().map(strings).collect(),
+            kinds: strings(&v["kinds"]).into_iter().flatten().collect(),
+            truncated: false,
+        };
+        (grid, v)
+    }
+
+    #[test]
+    fn the_shared_export_vector_is_exactly_what_table_writes() {
+        // The driver's CSV export writes the same file for the same cells:
+        // see db::tests::sample_export_matches_the_shared_vector.
+        let (grid, v) = vector();
+        assert_eq!(table(&grid, true), v["csv"].as_str().unwrap());
+    }
+
     #[test]
     fn chart_data_copies_through_the_table_writer_and_neutralizes_formulas() {
         let t = sql_studio::preferences::Language::En.translator();

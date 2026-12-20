@@ -38,6 +38,8 @@ fn main() {
         "Plans.cs",
         "Analysis.cs",
         "Edits.cs",
+        "Export.cs",
+        "ExportRun.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

@@ -323,6 +323,11 @@ impl Canvas<'_> {
             _ => None,
         };
         let notice = s.notice.as_ref().filter(|_| hint.is_none());
+        let exporting = d
+            .exporting
+            .as_ref()
+            .filter(|p| conn.busy && !p.done)
+            .map(|p| p.label(t));
         // While a snippet is active, how to move between its placeholders.
         let placeholder = s
             .snippets
@@ -348,6 +353,8 @@ impl Canvas<'_> {
             placeholder
         } else if conn.opening.is_some() {
             t("Connecting…", "Conectando…")
+        } else if let Some(exporting) = &exporting {
+            exporting
         } else if conn.busy && d.result.partial {
             t("Loading remaining rows…", "Cargando filas restantes…")
         } else if conn.busy {

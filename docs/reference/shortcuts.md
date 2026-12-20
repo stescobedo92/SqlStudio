@@ -92,6 +92,7 @@ While the suggestion list is open, **Tab** and **Enter** insert the suggestion f
 | **Esc**, again while cancelling | **Esc** | Close the session. The server rolls back any open transaction. |
 | **Ctrl+L** | **⌘L** | Display the estimated plan of the selection or the whole script. Nothing runs. |
 | **Ctrl+M** | **⌘M** | Include the actual plan in this tab's runs, or stop including it |
+| **Ctrl+Shift+E** | **⌘⇧E** | **Export all rows…**: choose a format and a file, then run the selection or the whole script and write every row. See [Export all rows](/run/export). |
 
 **Esc** does one thing at a time, in this order: close the suggestion list, close a menu or dialog, leave the AI message box, leave the find bar, end a snippet's placeholders, leave a grid cell you are editing, clear the result filter, close the find bar, and only then cancel a running operation.
 

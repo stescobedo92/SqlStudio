@@ -106,7 +106,7 @@ GROUP BY Status;
 | **Ctrl+C** sobre una celda | El valor exacto de esa celda |
 | **Ctrl+C** sobre un rango | El rango como texto separado por tabuladores, con los nombres de sus columnas |
 
-La cuadrícula, **Copiar**, **CSV** y **Ctrl+C** siguen el orden y el filtro actuales: obtienes lo que ves. Solo contienen las filas cargadas.
+La cuadrícula, **Copiar**, **CSV** y **Ctrl+C** siguen el orden y el filtro actuales: obtienes lo que ves. Solo contienen las filas cargadas. Para escribir todas las filas que devuelve una consulta, usa [Exportar todas las filas](/es/run/export) (**Ctrl+Shift+E**).
 
 Detalles de los formatos:
 

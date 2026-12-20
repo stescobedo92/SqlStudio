@@ -808,6 +808,7 @@ impl Studio {
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
             (true, "f") if k.shift => Cmd::FormatSql,
+            (true, "e") if k.shift => Cmd::ExportAll,
             (true, "f") => Cmd::Find(false),
             (true, "h") if !k.shift => Cmd::Find(true),
             (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
@@ -910,9 +911,11 @@ impl Studio {
                 }
                 let closed = self.confirm.take();
                 if closed == Some(Cmd::RunProduction) {
+                    self.drop_pending_exports();
                     self.drop_guarded();
                 }
                 if closed == Some(Cmd::RunUnfiltered) {
+                    self.drop_pending_exports();
                     self.drop_gate();
                 }
                 if closed == Some(Cmd::ApplyProduction) {
@@ -1260,6 +1263,11 @@ impl Studio {
                 self.doc_mut().chart_select(point);
                 self.grid_focus = true;
             }
+            ExportAll => self.export_all(),
+            ExportFormat(format) if self.confirm == Some(ExportAll) => {
+                // A click on a format keeps the dialog open.
+                self.export_format = format;
+            }
             ToggleComment => {
                 let m = self.metrics();
                 self.grid_focus = false;
@@ -1289,6 +1297,7 @@ impl Studio {
             Cmd::ApplyProduction => self.send_edits(ctx),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::DeleteSnippet(i) => self.delete_snippet(i),
+            Cmd::ExportAll => self.choose_export_file(ctx),
             Cmd::Disconnect => {
                 self.conn_mut().disconnect();
                 self.restore_next(ctx);

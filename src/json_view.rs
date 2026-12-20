@@ -129,4 +129,29 @@ mod tests {
         };
         assert_eq!(JsonView::from_grid(&empty).unwrap().text, "[]");
     }
+
+    #[test]
+    fn the_shared_export_vector_is_exactly_what_copy_json_writes() {
+        // The driver's JSON export writes the same text for the same cells.
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../driver/export-vector.json")).unwrap();
+        let strings = |value: &serde_json::Value| -> Vec<Option<String>> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|cell| cell.as_str().map(str::to_owned))
+                .collect()
+        };
+        let grid = Grid {
+            columns: strings(&v["columns"]).into_iter().flatten().collect(),
+            rows: v["rows"].as_array().unwrap().iter().map(strings).collect(),
+            kinds: strings(&v["kinds"]).into_iter().flatten().collect(),
+            truncated: false,
+        };
+        assert_eq!(
+            JsonView::from_grid(&grid).unwrap().text,
+            v["json"].as_str().unwrap()
+        );
+    }
 }

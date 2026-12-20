@@ -94,6 +94,7 @@ Mientras la lista de sugerencias está abierta, **Tab** e **Intro** insertan pri
 | **Esc**, otra vez mientras se cancela | **Esc** | Cierra la sesión. El servidor revierte cualquier transacción abierta. |
 | **Ctrl+L** | **⌘L** | Muestra el plan estimado de la selección o de todo el script. No se ejecuta nada. |
 | **Ctrl+M** | **⌘M** | Incluye el plan real en las ejecuciones de esta pestaña, o deja de incluirlo |
+| **Ctrl+Shift+E** | **⌘⇧E** | **Exportar todas las filas…**: elige un formato y un archivo, y luego ejecuta la selección o todo el script y escribe todas las filas. Consulta [Exportar todas las filas](/es/run/export). |
 
 **Esc** hace una sola cosa cada vez, en este orden: cierra la lista de sugerencias, cierra un menú o un diálogo, sale del cuadro de mensaje de la IA, sale de la barra de búsqueda, termina los marcadores de un fragmento, sale de una celda de la cuadrícula que estés editando, borra el filtro de resultados, cierra la barra de búsqueda y, solo entonces, cancela la operación en curso.
 

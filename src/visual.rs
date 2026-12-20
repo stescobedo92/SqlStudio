@@ -1240,7 +1240,131 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             s.handle_action(&Input::Key(plain("escape")), ctx);
             ensure!(s.compare.is_none() && !s.conn().busy);
         }
+        "export-dialog" => {
+            press(s, ctx, Cmd::New);
+            s.handle_action(
+                &Input::Text("SELECT OrderID, Customer, Total FROM Sales;".into()),
+                ctx,
+            );
+            // Unsent grid edits refuse an export as they refuse any run.
+            let mut pending = sql_studio::edit::Pending::default();
+            pending.insert();
+            s.doc_mut().edit = Some(Box::new(crate::studio::Editing {
+                set: 0,
+                source: sql_studio::edit::EditSource {
+                    database: "main".into(),
+                    schema: "main".into(),
+                    table: "Sales".into(),
+                    temporary: false,
+                    columns: vec![],
+                },
+                pending,
+                cell: None,
+                review: false,
+                top: 0,
+                applied: None,
+                conflict: None,
+                failed: None,
+                applying: false,
+            }));
+            let export = |s: &mut Studio, ctx: &mut Ctx<'_>| {
+                s.handle_action(
+                    &Input::Key(Keystroke {
+                        key: "e".into(),
+                        ctrl: true,
+                        shift: true,
+                        ..Default::default()
+                    }),
+                    ctx,
+                )
+            };
+            export(s, ctx);
+            ensure!(s.confirm.is_none());
+            ensure!(
+                s.notice
+                    .as_ref()
+                    .is_some_and(|(n, error)| *error && n.starts_with("Apply or revert"))
+            );
+            // Also when the file is already chosen: nothing runs or waits.
+            let folder = std::env::current_dir()?.join("target").join("check-export");
+            s.start_export(
+                sql_studio::db::ExportTarget {
+                    path: folder.join("Refused.csv").to_string_lossy().into_owned(),
+                    format: sql_studio::db::ExportFormat::Csv,
+                },
+                ctx,
+            );
+            ensure!(!s.conn().busy && s.doc().export.is_none() && s.doc().exporting.is_none());
+            s.doc_mut().edit = None;
+            export(s, ctx);
+            ensure!(s.confirm == Some(Cmd::ExportAll));
+            press(
+                s,
+                ctx,
+                Cmd::ExportFormat(sql_studio::db::ExportFormat::Xlsx),
+            );
+            ensure!(s.confirm == Some(Cmd::ExportAll));
+            press(s, ctx, Cmd::ExportFormat(sql_studio::db::ExportFormat::Csv));
+            ensure!(s.export_format == sql_studio::db::ExportFormat::Csv);
+            // Nothing runs before a file is chosen.
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+        }
+        "export-run" => {
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(s.confirm.is_none() && s.doc().export.is_none());
+            let folder = std::env::current_dir()?.join("target").join("check-export");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder)?;
+            // What the save dialog's callback does with the chosen file.
+            s.start_export(
+                sql_studio::db::ExportTarget {
+                    path: folder.join("Sales.csv").to_string_lossy().into_owned(),
+                    format: sql_studio::db::ExportFormat::Csv,
+                },
+                ctx,
+            );
+            ensure!(s.conn().busy && s.doc().exporting.is_some() && s.doc().export.is_none());
+        }
+        "export-done" => {
+            let progress = s
+                .doc()
+                .exporting
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("No export report"))?;
+            ensure!(progress.done && progress.rows == 60 && progress.files == 1);
+            let folder = std::env::current_dir()?.join("target").join("check-export");
+            let text = std::fs::read_to_string(folder.join("Sales.csv"))?;
+            ensure!(text.starts_with("\"OrderID\",\"Customer\",\"Total\"\r\n"));
+            ensure!(text.matches("\r\n").count() == 61);
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 60));
+            // Recorded in the query history like any editor run.
+            ensure!(
+                s.queries
+                    .entries
+                    .first()
+                    .is_some_and(|e| e.sql.contains("OrderID, Customer"))
+            );
+            press(s, ctx, Cmd::Messages);
+            ensure!(
+                s.doc()
+                    .result
+                    .messages
+                    .iter()
+                    .any(|m| m.starts_with("Exported 60 rows"))
+            );
+            // Execute afterwards never exports again.
+            let _ = std::fs::remove_file(folder.join("Sales.csv"));
+            execute(s, ctx);
+        }
         "connection-menu" => {
+            ensure!(
+                !std::env::current_dir()?
+                    .join("target")
+                    .join("check-export")
+                    .join("Sales.csv")
+                    .exists(),
+                "Execute exported again"
+            );
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
         }
@@ -1438,6 +1562,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "schema-compare-empty",
                 "schema-compare-result",
                 "schema-compare-closed",
+                "export-dialog",
+                "export-run",
+                "export-done",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1749,7 +1876,7 @@ mod docs {
     };
     use anyhow::{Result, anyhow, bail, ensure};
     use futures::channel::oneshot;
-    use sql_studio::db::{Activity, Auth, ChatMessage, Request};
+    use sql_studio::db::{Activity, Auth, ChatMessage, ExportFormat, ExportTarget, Request};
     use sql_studio::editor::Editor;
     use sql_studio::history::{Change, new_id};
     use sql_studio::plan::Warning;
@@ -1872,6 +1999,13 @@ mod docs {
         "schema-sync-script",
         "~compare-cleanup",
         "~compare-closed",
+        "~export-setup",
+        "export-dialog",
+        "export-progress",
+        "export-done",
+        "~export-close",
+        "~export-no-where",
+        "~export-no-where-cancel",
         "environment-menu",
         "production-badge",
         "production-confirm",
@@ -2041,6 +2175,26 @@ JOIN #Customers AS c ON c.Id = o.CustomerId
 WHERE o.OrderDate >= @since AND o.Status = @status
 GROUP BY c.Name, c.City
 ORDER BY Revenue DESC;";
+
+    /// Eight lines per order, 400,000 in all, for Export all rows. Session only.
+    const EXPORT_SETUP: &str = "CREATE TABLE #OrderLines (OrderId int NOT NULL, Line int NOT NULL,
+    Product nvarchar(40) NOT NULL, Quantity int NOT NULL, Price decimal(10, 2) NOT NULL,
+    PRIMARY KEY (OrderId, Line));
+INSERT INTO #OrderLines (OrderId, Line, Product, Quantity, Price)
+SELECT o.Id, l.value,
+    CHOOSE(1 + (o.Id + l.value) % 6, N'Laptop', N'Monitor', N'Keyboard', N'Mouse', N'Headset', N'Webcam'),
+    1 + (o.Id * l.value) % 5, 5 + (o.Id + 7 * l.value) % 400
+FROM #Orders AS o CROSS JOIN GENERATE_SERIES(1, 8) AS l;";
+    const EXPORT: [&str; 2] = [
+        "-- Every order line of the year, for the auditors\n",
+        "-- Todas las líneas de pedido del año, para los auditores\n",
+    ];
+    const EXPORT_SQL: &str = "SELECT l.OrderId, l.Line, c.Name AS Customer, c.City, o.OrderDate,
+       l.Product, l.Quantity, l.Price, l.Quantity * l.Price AS Amount
+FROM #OrderLines AS l
+JOIN #Orders AS o ON o.Id = l.OrderId
+JOIN #Customers AS c ON c.Id = o.CustomerId
+ORDER BY l.OrderId, l.Line;";
 
     const TRANSACTION: [&str; 2] = [
         "BEGIN TRANSACTION;\nUPDATE #Orders SET Status = 'Shipped'\nWHERE Status = 'Delivered' AND OrderDate >= '2026-12-15';\nPRINT CONCAT(@@ROWCOUNT, ' orders marked as shipped. Commit or roll back to finish.');",
@@ -2980,6 +3134,115 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                     press(s, ctx, Cmd::Confirm);
                 }
                 transaction_tab(s, ctx)?;
+            }
+            "~export-setup" => {
+                // A new tab, so the transaction script keeps its messages. Not recorded.
+                press(s, ctx, Cmd::New);
+                s.request(
+                    Request::Query {
+                        batches: sql_studio::editor::batches(EXPORT_SETUP)
+                            .map_err(|line| anyhow!("GO on line {line}"))?,
+                    },
+                    ctx,
+                );
+            }
+            "export-dialog" => {
+                ensure!(
+                    s.doc().result.error.is_none() && s.doc().result.affected == 400_000,
+                    "The export setup failed: {:?}",
+                    s.doc().result.error
+                );
+                paste(s, ctx, &format!("{}{EXPORT_SQL}", pick(language, EXPORT)));
+                key(s, ctx, "home", true);
+                s.handle_action(
+                    &Input::Key(Keystroke {
+                        key: "e".into(),
+                        ctrl: true,
+                        shift: true,
+                        ..Default::default()
+                    }),
+                    ctx,
+                );
+                press(s, ctx, Cmd::ExportFormat(ExportFormat::Xlsx));
+                ensure!(s.confirm == Some(Cmd::ExportAll) && !s.conn().busy);
+            }
+            "export-progress" => {
+                press(s, ctx, Cmd::Dismiss);
+                let folder = repo
+                    .and_then(Path::parent)
+                    .ok_or_else(|| anyhow!("No export folder"))?;
+                // What the save dialog's callback does with the chosen file.
+                s.start_export(
+                    ExportTarget {
+                        path: folder
+                            .join(t("OrderLines.xlsx", "LineasDePedido.xlsx"))
+                            .to_string_lossy()
+                            .into_owned(),
+                        format: ExportFormat::Xlsx,
+                    },
+                    ctx,
+                );
+                // On SQL Server the run gate reads the script first: the export
+                // waits with its run, then leaves with it.
+                ensure!(
+                    s.doc().export.is_some() || s.doc().exporting.is_some(),
+                    "The export did not start: {:?}",
+                    s.notice
+                );
+                return Ok(Wait::Until(|s| {
+                    s.doc()
+                        .exporting
+                        .as_ref()
+                        .is_some_and(|p| p.done || p.rows >= 60_000)
+                }));
+            }
+            "export-done" => {
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.doc().exporting.as_ref().is_some_and(|p| p.done)
+                }));
+            }
+            "~export-close" => {
+                let progress = s
+                    .doc()
+                    .exporting
+                    .clone()
+                    .ok_or_else(|| anyhow!("No export report"))?;
+                ensure!(
+                    progress.done && progress.rows == 400_000 && progress.files == 1,
+                    "{progress:?}"
+                );
+                press(s, ctx, Cmd::Close(s.conn().active));
+                press(s, ctx, Cmd::Confirm);
+                ensure!(s.confirm.is_none() && s.doc().exporting.is_none());
+            }
+            "~export-no-where" => {
+                // An export of a DELETE without WHERE waits for the run gate's question.
+                new_script(s, ctx, "DELETE FROM #OrderLines;");
+                let folder = repo
+                    .and_then(Path::parent)
+                    .ok_or_else(|| anyhow!("No export folder"))?;
+                s.start_export(
+                    ExportTarget {
+                        path: folder.join("NoWhere.csv").to_string_lossy().into_owned(),
+                        format: ExportFormat::Csv,
+                    },
+                    ctx,
+                );
+                return Ok(Wait::Until(|s| s.confirm == Some(Cmd::RunUnfiltered)));
+            }
+            "~export-no-where-cancel" => {
+                ensure!(s.doc().export.is_some(), "the export waits with its run");
+                press(s, ctx, Cmd::Dismiss);
+                // Cancel drops the run and its export: nothing runs or stays armed.
+                ensure!(s.gated().is_none() && s.doc().export.is_none());
+                ensure!(!s.conn().busy && s.doc().exporting.is_none());
+                let folder = repo
+                    .and_then(Path::parent)
+                    .ok_or_else(|| anyhow!("No export folder"))?;
+                ensure!(!folder.join("NoWhere.csv").exists());
+                press(s, ctx, Cmd::Close(s.conn().active));
+                press(s, ctx, Cmd::Confirm);
+                ensure!(s.confirm.is_none());
             }
             "environment-menu" => {
                 // The sample comes first, then the LocalDB server. Click past its name.

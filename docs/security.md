@@ -23,7 +23,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
 | Schema compare | Fixed catalog queries with names as parameters; the sync script only opens in a tab and never runs; drops and data loss commented out until you include them |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
-| Exports | Formula-like cells neutralized in **Copy**, **CSV** and **Copy chart data** |
+| Exports | Formula-like cells neutralized in **Copy**, **CSV**, **Copy chart data** and **Export all rows**; Excel text never a formula; files written to a hidden temporary file and moved into place only on success |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
 
 ## Local storage
@@ -195,7 +195,16 @@ See [Work with Git](/git).
 | `@SUM(A1:A2)` | `'@SUM(A1:A2)` | `"'@SUM(A1:A2)"` |
 | `-42` | `-42` (a number, unchanged) | `"-42"` |
 
-See [Results, JSON and messages](/run/results).
+### Export all rows {#export-all-rows}
+
+**Query → Export all rows…** is an ordinary run: it goes through the run gate and the Production guard, is recorded in the query history and reads `@@TRANCOUNT` afterwards, and unsent grid changes refuse it. The export is bound to the exact batches you chose it for, which are the batches both checks hand on, and dismissing either question drops it, so no other run writes to its file. The file holds only the columns the query returns, never the hidden key columns read for grid editing.
+
+- **CSV** follows the rules of **Copy** and **CSV** above. A shared test vector checks that the driver's writer and the app's produce exactly the same bytes for the same cells.
+- **Excel workbooks** store every text value as an inline string and contain no formulas, so nothing in a cell is ever evaluated. Numbers that Excel cannot hold exactly stay text.
+- **JSON** escapes every string.
+- The file is written to a hidden temporary file in the folder you chose and moved into place only when the whole run succeeds. The save dialog asks before replacing an existing file. Further files, such as `Orders-2.csv`, never replace one. An error or a cancellation deletes the temporary files.
+
+See [Results, JSON and messages](/run/results) and [Export all rows](/run/export).
 
 ## Release provenance
 

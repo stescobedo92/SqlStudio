@@ -1,0 +1,57 @@
+{
+  "about": "Shared test vector: the driver's CSV and JSON export writers and the app's table() and Copy JSON must produce exactly csv and json for these cells. kinds holds one type marker per cell: n for a number, s for anything else.",
+  "columns": [
+    "Name",
+    "=Total",
+    "Name",
+    " @Note"
+  ],
+  "rows": [
+    [
+      "=1+1",
+      "-32",
+      "@SUM(A1)",
+      "plain"
+    ],
+    [
+      " =x",
+      "+1",
+      "\"=x\"",
+      "a,\"b\""
+    ],
+    [
+      "-inf",
+      "+NaN",
+      "-1e5",
+      "- 1"
+    ],
+    [
+      null,
+      "México 😀 ñ",
+      "line\r\nbreak",
+      "tab\there"
+    ],
+    [
+      "　=1",
+      "-e5",
+      "--1",
+      ""
+    ],
+    [
+      "-.5",
+      "1.5",
+      "'quoted'",
+      "NULL"
+    ]
+  ],
+  "kinds": [
+    "snss",
+    "ssss",
+    "ssss",
+    "ssss",
+    "ssss",
+    "snss"
+  ],
+  "csv": "\"Name\",\"'=Total\",\"Name\",\"' @Note\"\r\n\"'=1+1\",\"-32\",\"'@SUM(A1)\",\"plain\"\r\n\"' =x\",\"+1\",\"'\"\"=x\"\"\",\"a,\"\"b\"\"\"\r\n\"-inf\",\"+NaN\",\"-1e5\",\"'- 1\"\r\n\"NULL\",\"México 😀 ñ\",\"line\r\nbreak\",\"tab\there\"\r\n\"'　=1\",\"'-e5\",\"'--1\",\"\"\r\n\"-.5\",\"1.5\",\"'quoted'\",\"NULL\"\r\n",
+  "json": "[\n  {\n    \"Name\": \"=1+1\",\n    \"=Total\": -32,\n    \"Name_2\": \"@SUM(A1)\",\n    \" @Note\": \"plain\"\n  },\n  {\n    \"Name\": \" =x\",\n    \"=Total\": \"+1\",\n    \"Name_2\": \"\\\"=x\\\"\",\n    \" @Note\": \"a,\\\"b\\\"\"\n  },\n  {\n    \"Name\": \"-inf\",\n    \"=Total\": \"+NaN\",\n    \"Name_2\": \"-1e5\",\n    \" @Note\": \"- 1\"\n  },\n  {\n    \"Name\": null,\n    \"=Total\": \"México 😀 ñ\",\n    \"Name_2\": \"line\\r\\nbreak\",\n    \" @Note\": \"tab\\there\"\n  },\n  {\n    \"Name\": \"　=1\",\n    \"=Total\": \"-e5\",\n    \"Name_2\": \"--1\",\n    \" @Note\": \"\"\n  },\n  {\n    \"Name\": \"-.5\",\n    \"=Total\": 1.5,\n    \"Name_2\": \"'quoted'\",\n    \" @Note\": \"NULL\"\n  }\n]"
+}

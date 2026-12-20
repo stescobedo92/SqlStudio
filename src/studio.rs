@@ -15,6 +15,7 @@ mod chart;
 pub mod compare;
 mod connections;
 mod edit;
+pub mod export;
 mod find;
 mod format;
 mod gate;
@@ -229,6 +230,10 @@ pub enum Cmd {
     ChartPoint(usize),
     /// Connection → Compare schemas… and its dialog.
     Compare(compare::Act),
+    /// Query → Export all rows… (Ctrl+Shift+E): format, file, then an editor run.
+    ExportAll,
+    /// A format in the Export all rows dialog.
+    ExportFormat(sql_studio::db::ExportFormat),
 }
 
 #[derive(Default)]
@@ -466,6 +471,10 @@ pub struct Document {
     pub(crate) ran: Option<Vec<sql_studio::editor::Batch>>,
     /// The choices of the Chart tab.
     pub chart: ChartState,
+    /// Export all rows chosen for this tab's next run of exactly these batches.
+    pub export: Option<export::Pending>,
+    /// The export of the last run: rows written so far, or its files.
+    pub exporting: Option<export::Progress>,
 }
 
 impl Document {
@@ -495,6 +504,8 @@ impl Document {
             edit: None,
             ran: None,
             chart: ChartState::default(),
+            export: None,
+            exporting: None,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -830,6 +841,8 @@ pub struct Studio {
     pub applying: Option<Applying>,
     /// Connection → Compare schemas…, while its dialog is open.
     pub compare: Option<Box<compare::Compare>>,
+    /// The format chosen last in Export all rows, for this session.
+    pub export_format: sql_studio::db::ExportFormat,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -896,6 +909,7 @@ impl Studio {
             lint: Lint::default(),
             applying: None,
             compare: None,
+            export_format: Default::default(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -966,6 +980,8 @@ impl Studio {
     }
 
     pub fn run(&mut self, ctx: &mut Ctx<'_>) {
+        // Execute never exports: an export chosen earlier and not started ends here.
+        self.doc_mut().export = None;
         self.run_script(true, ctx);
     }
 
@@ -1021,6 +1037,8 @@ impl Studio {
         entry: Option<sql_studio::history::queries::Entry>,
         ctx: &mut Ctx<'_>,
     ) {
+        // A pending export rides only the run Export all rows starts.
+        self.doc_mut().claim_export();
         if self.conn().driver.is_some() && self.conn().gates_run() {
             return self.gate(origin, batches, entry, ctx);
         }
@@ -1098,6 +1116,9 @@ impl Studio {
         };
         let t = self.t();
         let options = self.connections[i].run_options(tab, self.preferences.limit_simple);
+        // Export all rows rides only on the run of the batches it was chosen for.
+        let export_to = self.connections[i].export_for(tab, &request);
+        let editor_run = matches!(request, Request::Query { .. });
         let session = &mut self.connections[i];
         if session.busy {
             // An autocompletion lookup only reads metadata. Stop it and start
@@ -1125,8 +1146,25 @@ impl Studio {
         session.generation += 1;
         let generation = session.generation;
         let (first, preview) = futures::channel::oneshot::channel();
-        let task = driver.send_options(request, self.preferences.language, options, first);
+        let (exported, progress) = std::sync::mpsc::channel();
+        let task = driver.send_export(
+            request,
+            self.preferences.language,
+            options,
+            export_to.clone(),
+            first,
+            export_to.is_some().then_some(exported),
+        );
         session.busy = true;
+        if editor_run && let Some(d) = session.tabs.get_mut(tab) {
+            // The next editor run of this tab consumes a pending export, used or not.
+            d.export = None;
+            d.exporting = None;
+        }
+        if let Some(target) = &export_to {
+            export::begin(session, tab, target);
+            Self::watch_export(id, generation, tab, progress, ctx);
+        }
         if query || estimate {
             session.tabs[tab].status = Status::Executing;
             session.tabs[tab].result = Reply::default();
@@ -1165,6 +1203,8 @@ impl Studio {
                 error: Some(e.to_string()),
                 ..Default::default()
             });
+            let exported = reply.exported.take();
+            let connected = reply.connected;
             let recorded = recorded.map(|mut entry| {
                 entry.finish(&reply);
                 entry
@@ -1298,6 +1338,11 @@ impl Studio {
             }
             if let Some(entry) = recorded {
                 s.record_query(entry, ctx);
+            }
+            if let Some(target) = &export_to
+                && let Some(i) = s.index_of(id)
+            {
+                s.finish_export(i, tab, target, exported, connected);
             }
             ctx.notify();
         });

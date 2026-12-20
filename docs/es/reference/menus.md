@@ -71,6 +71,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Exportar a CSV…** | | Guarda las filas cargadas del conjunto de resultados actual como `Resultados.csv`. |
 | **Editar filas** / **Dejar de editar filas** | F2 en la cuadrícula | Empieza a [editar](/es/run/edit-data) el conjunto de resultados actual, o termina la edición. En gris salvo que el resultado venga de una sola tabla con clave. |
 | **Aplicar cambios** | Ctrl+Shift+Enter | Aplica los cambios pendientes de la cuadrícula en una sola transacción. En gris mientras no hay nada pendiente. |
+| **Exportar todas las filas…** | Ctrl+Shift+E | Pide un formato (CSV, libro de Excel o JSON) y un archivo, y luego ejecuta la selección o todo el script y escribe todas las filas de todos los conjuntos de resultados. Consulta [Exportar todas las filas](/es/run/export). |
 | **Historial…** | Ctrl+Shift+H | Abre el historial de consultas. |
 | **Guardar historial de consultas** | | Si está marcado (es lo predeterminado), las ejecuciones del editor se registran en el historial cifrado. |
 | **Vista previa de 20 filas** / **Vista previa de 100 filas** / **Vista previa de 1000 filas** | | Cuántas filas muestra la vista previa al hacer clic en una tabla o vista. 100 de forma predeterminada. |

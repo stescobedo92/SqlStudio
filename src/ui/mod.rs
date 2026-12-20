@@ -4,6 +4,7 @@ mod chrome;
 mod compare;
 mod completion;
 mod edit;
+mod export;
 mod palette;
 pub(crate) use edit::cell_cols;
 use palette::*;

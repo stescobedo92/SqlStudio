@@ -187,6 +187,11 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 },
             ),
             (
+                t("Export all rows…", "Exportar todas las filas…"),
+                "Ctrl+Shift+E",
+                ExportAll,
+            ),
+            (
                 t("History…", "Historial…"),
                 "Ctrl+Shift+H",
                 Queries(crate::queries::Act::Toggle),
@@ -671,6 +676,10 @@ impl Canvas<'_> {
         }
         if s.confirm == Some(Cmd::ApplyProduction) {
             self.apply_prompt(s);
+            return;
+        }
+        if s.confirm == Some(Cmd::ExportAll) {
+            self.export_prompt(s);
             return;
         }
         if let Some(cmd) = s.confirm

@@ -59,8 +59,23 @@ A command that times out fails with the driver's message in **Messages**. For lo
 When a cell is shortened, **Messages** says **Long values were shortened in result N.** and the set is marked as truncated. Sorting, filtering, totals, **Copy** and **CSV** work on the loaded rows only.
 
 ::: tip Need more rows?
-Page through large data in SQL, for example with `ORDER BY … OFFSET … ROWS FETCH NEXT … ROWS ONLY`, or aggregate on the server. SQL Studio is a query editor, not an export tool for millions of rows.
+**Query → Export all rows…** (**Ctrl+Shift+E**) writes every row of every result set to a CSV, Excel or JSON file. See [Export all rows](#export-all-rows). To work with the rows in SQL Studio itself, page through them in SQL, for example with `ORDER BY … OFFSET … ROWS FETCH NEXT … ROWS ONLY`, or aggregate on the server.
 :::
+
+## Export all rows
+
+| What | Limit |
+| --- | --- |
+| Rows, result sets and columns written | None: every row of every result set and every column |
+| A value written | Whole, without the grid's 8,192-character limit |
+| Rows and sets shown in the grid during an export | The usual limits above |
+| Rows per Excel sheet | 1,048,576 with the column names. A larger set continues on another sheet. |
+| Text in one Excel cell | 32,767 characters, then cut. **Messages** counts the cut values. |
+| Digits of a number stored as an Excel number | 15 significant digits. Longer values are stored as text. |
+| Excel sheet name | 31 characters |
+| Progress updates | About four per second |
+
+A file is complete only when the whole run succeeds. See [Export all rows](/run/export).
 
 ## Query history
 

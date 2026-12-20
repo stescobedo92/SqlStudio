@@ -266,6 +266,68 @@ pub struct Reply {
     /// The schema model a SchemaModel request read.
     #[serde(default)]
     pub model: Option<crate::compare::Model>,
+    /// Export all rows: progress in partial replies, then the files written.
+    #[serde(default)]
+    pub exported: Option<Exported>,
+}
+
+/// The file formats of Query → Export all rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    #[default]
+    Csv,
+    Xlsx,
+    Json,
+}
+
+impl ExportFormat {
+    pub const ALL: [Self; 3] = [Self::Csv, Self::Xlsx, Self::Json];
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Xlsx => "xlsx",
+            Self::Json => "json",
+        }
+    }
+}
+
+/// Where an export writes: the path the save dialog returned and the format.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ExportTarget {
+    pub path: String,
+    pub format: ExportFormat,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ExportedFile {
+    pub path: String,
+    pub rows: u64,
+    pub bytes: u64,
+}
+
+/// Rows and bytes written so far, and once `done`, the files moved into place.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Exported {
+    pub rows: u64,
+    pub bytes: u64,
+    pub sets: u32,
+    pub done: bool,
+    pub files: Vec<ExportedFile>,
+}
+
+/// The hidden name of a file an export is still writing, next to its target.
+/// The driver deletes it after an error or a cancellation. The app deletes it
+/// when the driver itself stopped.
+pub fn is_partial_export(name: &str, target: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(target))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".sqlstudio-partial"))
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// How an editor run executes. The flags travel with the Query request.
@@ -450,6 +512,30 @@ impl Bridge {
         self.send_with(move || Ok(request), Language::En, options, None, None)
     }
 
+    /// An editor run, as `send_options`, that may also export every row of
+    /// every result set. Only a `Query` carries the export. Its progress goes
+    /// to `progress`, never to `first`.
+    pub fn send_export(
+        &self,
+        request: Request,
+        language: Language,
+        options: RunOptions,
+        export: Option<ExportTarget>,
+        first: oneshot::Sender<Reply>,
+        progress: Option<std::sync::mpsc::Sender<Exported>>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        let export = export.filter(|_| matches!(request, Request::Query { .. }));
+        self.send_envelope(
+            move || Ok(request),
+            language,
+            options,
+            Some(first),
+            None,
+            export,
+            progress,
+        )
+    }
+
     pub fn send_chat(
         &self,
         request: Request,
@@ -515,8 +601,22 @@ impl Bridge {
         prepare: F,
         language: Language,
         options: RunOptions,
+        first: Option<oneshot::Sender<Reply>>,
+        events: Option<std::sync::mpsc::Sender<Activity>>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
+        self.send_envelope(prepare, language, options, first, events, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_envelope<F: FnOnce() -> Result<Request> + Send + 'static>(
+        &self,
+        prepare: F,
+        language: Language,
+        options: RunOptions,
         mut first: Option<oneshot::Sender<Reply>>,
         events: Option<std::sync::mpsc::Sender<Activity>>,
+        export: Option<ExportTarget>,
+        exported: Option<std::sync::mpsc::Sender<Exported>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
         #[derive(Serialize)]
         struct Envelope<'a> {
@@ -529,6 +629,9 @@ impl Bridge {
             statistics: bool,
             #[serde(rename = "ownerPid")]
             owner_pid: u32,
+            /// Export all rows. Absent for every other request.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            export: Option<&'a ExportTarget>,
             #[serde(flatten)]
             request: &'a Request,
         }
@@ -547,6 +650,9 @@ impl Bridge {
                     actual_plan: options.actual_plan && matches!(request, Request::Query { .. }),
                     statistics: options.statistics && matches!(request, Request::Query { .. }),
                     owner_pid: std::process::id(),
+                    export: export
+                        .as_ref()
+                        .filter(|_| matches!(request, Request::Query { .. })),
                     request: &request,
                 })?;
                 line.push(b'\n');
@@ -585,6 +691,13 @@ impl Bridge {
                     ))?;
                     if !reply.partial {
                         return Ok(reply);
+                    }
+                    // Export progress has its own channel: it is never the grid preview.
+                    if let Some(progress) = reply.exported {
+                        if let Some(exported) = &exported {
+                            let _ = exported.send(progress);
+                        }
+                        continue;
                     }
                     if let Some(sender) = first.take() {
                         let _ = sender.send(reply);
@@ -1110,6 +1223,459 @@ mod tests {
             batches: texts(&["SELECT 1;"]),
         }))?;
         assert_eq!(reply.transactions, Some(0));
+        Ok(())
+    }
+
+    /// An editor run that exports every row to `path`.
+    fn export(
+        session: &Bridge,
+        sql: &str,
+        path: &std::path::Path,
+        format: ExportFormat,
+        progress: Option<std::sync::mpsc::Sender<Exported>>,
+    ) -> Result<Reply> {
+        let (first, _preview) = oneshot::channel();
+        block_on(
+            session.send_export(
+                Request::Query {
+                    batches: crate::editor::batches(sql)
+                        .map_err(|line| anyhow::anyhow!("GO on line {line}"))?,
+                },
+                Language::En,
+                RunOptions::default(),
+                Some(ExportTarget {
+                    path: path.to_string_lossy().into_owned(),
+                    format,
+                }),
+                first,
+                progress,
+            ),
+        )
+    }
+
+    fn files_in(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The cells of driver/export-vector.json as one SQLite SELECT.
+    fn vector_sql(v: &serde_json::Value) -> String {
+        let columns = v["columns"].as_array().unwrap();
+        let kinds = v["kinds"].as_array().unwrap();
+        let rows = v["rows"].as_array().unwrap();
+        let selects: Vec<String> = rows
+            .iter()
+            .enumerate()
+            .map(|(r, row)| {
+                let kind = kinds[r].as_str().unwrap().as_bytes();
+                let cells: Vec<String> = row
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cell)| {
+                        let literal = match cell.as_str() {
+                            None => "NULL".to_string(),
+                            Some(text) if kind[i] == b'n' => text.to_string(),
+                            Some(text) => format!("'{}'", text.replace('\'', "''")),
+                        };
+                        if r == 0 {
+                            let name = columns[i].as_str().unwrap().replace('"', "\"\"");
+                            format!("{literal} AS \"{name}\"")
+                        } else {
+                            literal
+                        }
+                    })
+                    .collect();
+                format!("SELECT {}", cells.join(", "))
+            })
+            .collect();
+        selects.join("\nUNION ALL ")
+    }
+
+    #[test]
+    fn partial_export_names_are_recognized_exactly() {
+        let id = "0123456789abcdef0123456789ABCDEF";
+        assert!(is_partial_export(
+            &format!(".Orders.csv.{id}.sqlstudio-partial"),
+            "Orders.csv"
+        ));
+        for other in [
+            "Orders.csv".to_string(),
+            format!("Orders.csv.{id}.sqlstudio-partial"),
+            format!(".Other.csv.{id}.sqlstudio-partial"),
+            format!(".Orders.csv.{}.sqlstudio-partial", &id[1..]),
+            format!(".Orders.csv.{id}.sqlstudio-partial.txt"),
+            ".Orders.csv.zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.sqlstudio-partial".into(),
+        ] {
+            assert!(!is_partial_export(&other, "Orders.csv"), "{other}");
+        }
+    }
+
+    #[test]
+    fn sample_export_matches_the_shared_vector() -> Result<()> {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../driver/export-vector.json"))?;
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let dir = tempfile::tempdir()?;
+        let sql = vector_sql(&v);
+        let csv = dir.path().join("vector.csv");
+        let reply = export(&session, &sql, &csv, ExportFormat::Csv, None)?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        // The grid holds the very cells the file was written from.
+        let rows = v["rows"].as_array().unwrap();
+        assert_eq!(reply.sets[0].rows.len(), rows.len());
+        assert_eq!(reply.sets[0].rows[3][1].as_deref(), Some("México 😀 ñ"));
+        assert_eq!(
+            reply.sets[0].kinds,
+            v["kinds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(std::fs::read_to_string(&csv)?, v["csv"].as_str().unwrap());
+        let json = dir.path().join("vector.json");
+        assert!(
+            export(&session, &sql, &json, ExportFormat::Json, None)?
+                .error
+                .is_none()
+        );
+        assert_eq!(std::fs::read_to_string(&json)?, v["json"].as_str().unwrap());
+        assert_eq!(files_in(dir.path()), ["vector.csv", "vector.json"]);
+        Ok(())
+    }
+
+    #[test]
+    fn sample_export_writes_every_row_while_the_grid_keeps_its_limit() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("rows.csv");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sql = "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x + 1 FROM n WHERE x < 5000)\nSELECT x AS id, printf('=row %d', x) AS label FROM n;\nSELECT COUNT(*) AS total FROM Sales;";
+        let reply = export(&session, sql, &path, ExportFormat::Csv, Some(sender))?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        assert_eq!(reply.sets[0].rows.len(), 1000);
+        assert!(reply.sets[0].truncated);
+        let report = reply.exported.expect("an export report");
+        assert!(
+            report.done && report.rows == 5001 && report.sets == 2,
+            "{report:?}"
+        );
+        assert_eq!(report.files.len(), 2);
+        let text = std::fs::read_to_string(&path)?;
+        assert_eq!(text.matches("\r\n").count(), 5001);
+        assert!(text.ends_with("\"5000\",\"'=row 5000\"\r\n"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("rows-2.csv"))?,
+            "\"total\"\r\n\"60\"\r\n"
+        );
+        assert_eq!(report.files[0].rows, 5000);
+        assert_eq!(
+            report.bytes,
+            report.files.iter().map(|f| f.bytes).sum::<u64>()
+        );
+        // Progress came through its own channel, up to every row of the first set.
+        let progress: Vec<Exported> = receiver.try_iter().collect();
+        assert!(progress.iter().any(|p| p.rows >= 5000), "{progress:?}");
+        assert!(progress.iter().all(|p| !p.done));
+        assert!(
+            reply
+                .messages
+                .iter()
+                .any(|m| m.starts_with("Exported 5,001 rows to 2 files"))
+        );
+        // A workbook holds both sets as sheets of one file.
+        let book = dir.path().join("rows.xlsx");
+        let reply = export(&session, sql, &book, ExportFormat::Xlsx, None)?;
+        let report = reply.exported.unwrap();
+        assert!(report.done && report.files.len() == 1 && report.files[0].bytes > 0);
+        assert_eq!(std::fs::read(&book)?[..2], *b"PK");
+        assert_eq!(
+            files_in(dir.path()),
+            ["rows-2.csv", "rows.csv", "rows.xlsx"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_cancelled_or_failed_export_leaves_no_file() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("huge.csv");
+        std::fs::write(&path, "keep me")?;
+        let (first, _preview) = oneshot::channel();
+        let wait = session.send_export(
+            Request::Query {
+                batches: vec!["WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x < 50000000) SELECT x FROM n".into()],
+            },
+            Language::En,
+            RunOptions::default(),
+            Some(ExportTarget {
+                path: path.to_string_lossy().into_owned(),
+                format: ExportFormat::Csv,
+            }),
+            first,
+            None,
+        );
+        // A hidden partial file appears next to the target while rows stream in.
+        let partial = || {
+            files_in(dir.path())
+                .iter()
+                .any(|name| is_partial_export(name, "huge.csv"))
+        };
+        for _ in 0..100 {
+            if partial() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(partial(), "no partial file appeared");
+        session.cancel(Language::En.translator())?;
+        let stopped = block_on(wait)?;
+        assert!(stopped.cancelled, "{stopped:?}");
+        assert!(stopped.exported.is_some_and(|e| !e.done));
+        assert_eq!(files_in(dir.path()), ["huge.csv"]);
+        assert_eq!(std::fs::read_to_string(&path)?, "keep me");
+        // An error after some rows also deletes the partial file.
+        let failed = export(
+            &session,
+            "SELECT 1 AS one;\nSELECT * FROM no_such_table;",
+            &path,
+            ExportFormat::Json,
+            None,
+        )?;
+        assert!(failed.error.is_some() && failed.exported.is_some_and(|e| !e.done));
+        assert_eq!(files_in(dir.path()), ["huge.csv"]);
+        // A target the driver refuses runs nothing.
+        let refused = export(
+            &session,
+            "DELETE FROM Orders;",
+            std::path::Path::new("relative.csv"),
+            ExportFormat::Csv,
+            None,
+        )?;
+        assert!(refused.error.is_some_and(|e| e.contains("Choose a file")));
+        let count = block_on(session.send(Request::Query {
+            batches: vec!["SELECT COUNT(*) FROM Orders;".into()],
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_exports_5000_rows_from_a_temp_table() -> Result<()> {
+        let session = local_server()?;
+        let setup = script(
+            &session,
+            "CREATE TABLE #export (id int NOT NULL PRIMARY KEY, name nvarchar(40) NOT NULL,\n    amount decimal(12, 2) NOT NULL, note nvarchar(max) NULL, created datetime2 NOT NULL);\nINSERT INTO #export (id, name, amount, note, created)\nSELECT value, CONCAT(N'Row ', value), value * 1.25,\n    CASE WHEN value % 100 = 0 THEN N'=HYPERLINK(\"x\")' END, DATEADD(minute, value, '2026-01-01')\nFROM GENERATE_SERIES(1, 5000);",
+        )?;
+        assert!(setup.error.is_none(), "{:?}", setup.error);
+        let dir = tempfile::tempdir()?;
+        // A plain SELECT * that Limit simple SELECT * would cut to 1,001 rows.
+        let csv = dir.path().join("export.csv");
+        let reply = export(
+            &session,
+            "SELECT * FROM #export;",
+            &csv,
+            ExportFormat::Csv,
+            None,
+        )?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        assert!(reply.sets[0].rows.len() == 1000 && reply.sets[0].truncated);
+        assert_eq!(reply.exported.as_ref().map(|e| e.rows), Some(5000));
+        let text = std::fs::read_to_string(&csv)?;
+        assert_eq!(text.lines().count(), 5001);
+        assert!(text.contains("\"'=HYPERLINK(\"\"x\"\")\""));
+        assert!(text.contains("\"6250.00\""));
+        let json = dir.path().join("export.json");
+        assert!(
+            export(
+                &session,
+                "SELECT * FROM #export ORDER BY id;",
+                &json,
+                ExportFormat::Json,
+                None
+            )?
+            .error
+            .is_none()
+        );
+        let rows: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json)?)?;
+        assert_eq!(rows.as_array().map(Vec::len), Some(5000));
+        assert_eq!(rows[4999]["amount"], serde_json::json!(6250.00));
+        assert!(rows[0]["note"].is_null() && rows[99]["note"] == "=HYPERLINK(\"x\")");
+        let book = dir.path().join("export.xlsx");
+        let reply = export(
+            &session,
+            "SELECT * FROM #export ORDER BY id;",
+            &book,
+            ExportFormat::Xlsx,
+            None,
+        )?;
+        assert!(reply.exported.is_some_and(|e| e.done && e.rows == 5000));
+        assert_eq!(
+            files_in(dir.path()),
+            ["export.csv", "export.json", "export.xlsx"]
+        );
+        assert_eq!(
+            script(&session, "SELECT @@TRANCOUNT;")?.transactions,
+            Some(0)
+        );
+        script(&session, "DROP TABLE #export;")?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_export_leaves_out_key_info_hidden_columns() -> Result<()> {
+        let session = local_server()?;
+        let setup = script(
+            &session,
+            "CREATE TABLE #keyed (Id int NOT NULL PRIMARY KEY, Name nvarchar(20) NOT NULL);\nINSERT INTO #keyed (Id, Name) VALUES (1, N'Ana'), (2, N'=Luis');",
+        )?;
+        assert!(setup.error.is_none(), "{:?}", setup.error);
+        let dir = tempfile::tempdir()?;
+        // KeyInfo appends the hidden key column Id to this result. The grid
+        // and every file hold only the column the query returns.
+        let sql = "SELECT Name FROM #keyed ORDER BY Id;";
+        let csv = dir.path().join("keyed.csv");
+        let reply = export(&session, sql, &csv, ExportFormat::Csv, None)?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        assert_eq!(reply.sets[0].columns, ["Name"]);
+        assert!(reply.sets[0].rows.iter().all(|r| r.len() == 1));
+        assert_eq!(
+            std::fs::read_to_string(&csv)?,
+            "\"Name\"\r\n\"Ana\"\r\n\"'=Luis\"\r\n"
+        );
+        let json = dir.path().join("keyed.json");
+        assert!(
+            export(&session, sql, &json, ExportFormat::Json, None)?
+                .error
+                .is_none()
+        );
+        let rows: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json)?)?;
+        let keys: Vec<Vec<&String>> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row.as_object().unwrap().keys().collect())
+            .collect();
+        assert_eq!(keys, [vec!["Name"], vec!["Name"]]);
+        let book = dir.path().join("keyed.xlsx");
+        let reply = export(&session, sql, &book, ExportFormat::Xlsx, None)?;
+        assert!(reply.exported.is_some_and(|e| e.done && e.rows == 2));
+        // With the key in the query the result stays editable after an export:
+        // the export run read it with browse metadata like any editor run.
+        let both = dir.path().join("both.csv");
+        let reply = export(
+            &session,
+            "SELECT Id, Name FROM #keyed ORDER BY Id;",
+            &both,
+            ExportFormat::Csv,
+            None,
+        )?;
+        assert!(
+            reply.editable.first().is_some_and(Option::is_some),
+            "{:?}",
+            reply.editable
+        );
+        assert_eq!(
+            std::fs::read_to_string(&both)?,
+            "\"Id\",\"Name\"\r\n\"1\",\"Ana\"\r\n\"2\",\"'=Luis\"\r\n"
+        );
+        script(&session, "DROP TABLE #keyed;")?;
+        Ok(())
+    }
+
+    /// The grid an export run loads is the grid a plain run of the same SQL
+    /// loads, so the Chart tab, which reads only the grid, draws the same.
+    fn same_grid_and_chart(plain: &Reply, exported: &Reply) {
+        assert!(plain.error.is_none(), "{:?}", plain.error);
+        assert!(exported.error.is_none(), "{:?}", exported.error);
+        assert!(exported.exported.as_ref().is_some_and(|e| e.done));
+        assert_eq!(plain.sets.len(), exported.sets.len());
+        for (a, b) in plain.sets.iter().zip(&exported.sets) {
+            assert_eq!(a.columns, b.columns);
+            assert_eq!(a.rows, b.rows);
+            assert_eq!(a.kinds, b.kinds);
+            assert_eq!(a.truncated, b.truncated);
+            let chart = |g: &Grid| {
+                let spec = crate::chart::default_spec(g).expect("a numeric column to chart");
+                let rows: Vec<usize> = (0..g.rows.len()).collect();
+                crate::chart::extract(g, &rows, &spec, "Other")
+            };
+            assert_eq!(chart(a), chart(b));
+        }
+    }
+
+    #[test]
+    fn an_export_run_loads_the_grid_and_the_chart_a_plain_run_does() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let dir = tempfile::tempdir()?;
+        let sql = "SELECT Customer, City, OrderDate, Total FROM Sales ORDER BY OrderID;";
+        let plain = block_on(session.send(Request::Query {
+            batches: vec![sql.into()],
+        }))?;
+        let exported = export(
+            &session,
+            sql,
+            &dir.path().join("sales.csv"),
+            ExportFormat::Csv,
+            None,
+        )?;
+        same_grid_and_chart(&plain, &exported);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_export_runs_load_the_grid_and_the_chart_a_plain_run_does() -> Result<()> {
+        let session = local_server()?;
+        let setup = script(
+            &session,
+            "CREATE TABLE #charted (Id int NOT NULL PRIMARY KEY, Region nvarchar(20) NULL, Sold date NOT NULL, Amount decimal(12, 2) NULL, Ratio float NULL, Fee money NOT NULL, Active bit NOT NULL, Note nvarchar(max) NULL);\nINSERT INTO #charted (Id, Region, Sold, Amount, Ratio, Fee, Active, Note)\nSELECT g.value, CHOOSE(1 + g.value % 4, N'North', N'South', NULL, N'=East'), DATEADD(day, g.value % 90, '2026-01-01'), IIF(g.value % 7 = 0, NULL, g.value * 1.25), g.value / 3.0E0, g.value % 50, g.value % 2, IIF(g.value = 3, REPLICATE(CONVERT(nvarchar(max), N'x'), 70000), N'short')\nFROM GENERATE_SERIES(1, 1500) AS g;",
+        )?;
+        assert!(setup.error.is_none(), "{:?}", setup.error);
+        let dir = tempfile::tempdir()?;
+        // One table, so KeyInfo browse mode reads it; more rows than the grid keeps;
+        // a cell the grid shortens; NULLs and every numeric kind.
+        for (sql, format) in [
+            (
+                "SELECT Id, Region, Sold, Amount, Ratio, Fee, Active, Note FROM #charted ORDER BY Id;",
+                ExportFormat::Xlsx,
+            ),
+            (
+                "SELECT Region, SUM(Amount) AS Total, COUNT(*) AS Orders FROM #charted GROUP BY Region ORDER BY Region;",
+                ExportFormat::Json,
+            ),
+        ] {
+            let plain = script(&session, sql)?;
+            let path = dir.path().join(format!("charted.{}", format.extension()));
+            let exported = export(&session, sql, &path, format, None)?;
+            same_grid_and_chart(&plain, &exported);
+            assert_eq!(plain.editable.len(), exported.editable.len());
+        }
+        // The cases above happened: the grid kept 1,000 of 1,500 rows, shortened
+        // the long note and, through KeyInfo, can edit the table.
+        let rows = script(
+            &session,
+            "SELECT Id, Region, Sold, Amount, Ratio, Fee, Active, Note FROM #charted ORDER BY Id;",
+        )?;
+        let set = &rows.sets[0];
+        assert!(set.truncated && set.rows.len() == 1000);
+        assert_eq!(set.kinds[2].as_bytes()[7], b't', "{:?}", set.kinds[2]);
+        assert!(rows.editable.first().is_some_and(Option::is_some));
+        script(&session, "DROP TABLE #charted;")?;
         Ok(())
     }
 

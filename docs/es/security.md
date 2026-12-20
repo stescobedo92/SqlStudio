@@ -23,7 +23,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
 | Comparación de esquemas | Consultas fijas al catálogo con los nombres como parámetros; el script de sincronización solo se abre en una pestaña y nunca se ejecuta; eliminaciones y pérdida de datos comentadas hasta que las incluyas |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
-| Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar**, **CSV** y **Copiar datos del gráfico** |
+| Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar**, **CSV**, **Copiar datos del gráfico** y **Exportar todas las filas**; el texto de Excel nunca es una fórmula; archivos escritos en un archivo temporal oculto y movidos a su lugar solo si todo sale bien |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
 
 ## Almacenamiento local
@@ -195,7 +195,16 @@ Consulta [Trabajar con Git](/es/git).
 | `@SUM(A1:A2)` | `'@SUM(A1:A2)` | `"'@SUM(A1:A2)"` |
 | `-42` | `-42` (un número, sin cambios) | `"-42"` |
 
-Consulta [Resultados, JSON y mensajes](/es/run/results).
+### Exportar todas las filas {#export-all-rows}
+
+**Consulta → Exportar todas las filas…** es una ejecución normal: pasa por la comprobación previa y la protección de Producción, se registra en el historial de consultas y después lee `@@TRANCOUNT`, y los cambios de la cuadrícula sin enviar la rechazan. La exportación está ligada exactamente a los lotes para los que la elegiste, que son los que dejan pasar ambas comprobaciones, y cancelar cualquiera de las dos preguntas la descarta, así que ninguna otra ejecución escribe en su archivo. El archivo solo contiene las columnas que devuelve la consulta, nunca las columnas de clave ocultas que se leen para editar la cuadrícula.
+
+- **CSV** sigue las reglas de **Copiar** y **CSV** de arriba. Un vector de prueba compartido comprueba que el escritor del controlador y el de la aplicación producen exactamente los mismos bytes para las mismas celdas.
+- Los **libros de Excel** guardan cada valor de texto como una cadena en línea y no contienen fórmulas, así que nada de una celda se evalúa nunca. Los números que Excel no puede conservar exactos quedan como texto.
+- **JSON** escapa todas las cadenas.
+- El archivo se escribe en un archivo temporal oculto en la carpeta que elegiste y se mueve a su lugar solo cuando toda la ejecución termina bien. El diálogo de guardar pregunta antes de reemplazar un archivo existente. Los archivos adicionales, como `Pedidos-2.csv`, nunca reemplazan uno. Un error o una cancelación borra los archivos temporales.
+
+Consulta [Resultados, JSON y mensajes](/es/run/results) y [Exportar todas las filas](/es/run/export).
 
 ## Procedencia de las versiones {#release-provenance}
 

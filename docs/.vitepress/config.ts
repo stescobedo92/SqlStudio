@@ -54,6 +54,7 @@ const sections: Section[] = [
       ['run/results', ['Results, JSON and messages', 'Resultados, JSON y mensajes']],
       ['run/charts', ['Chart results', 'Graficar resultados']],
       ['run/edit-data', ['Edit data in the grid', 'Editar datos en la cuadrícula']],
+      ['run/export', ['Export all rows', 'Exportar todas las filas']],
       ['run/transactions', ['Transactions', 'Transacciones']],
       ['run/production', ['Production guard', 'Protección de Producción']],
       ['run/history', ['Query history', 'Historial de consultas']],

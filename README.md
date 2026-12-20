@@ -212,6 +212,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Space | Suggest names at the caret |
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
+| Ctrl+Shift+E | Export all rows of the selection or the whole script to CSV, Excel or JSON |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
 | F2 / Insert / Delete | While editing rows in the grid: edit a cell, add a row, mark a row for deletion |
 | Ctrl+Shift+Enter | Apply the pending grid changes in one transaction |
@@ -219,6 +220,8 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Shift + mouse wheel | Scroll horizontally |
 
 Use the arrows beside **Results** to navigate multiple result sets. **Copy** copies the current table and **CSV** exports only the loaded rows. Both represent nulls as `NULL` and prefix formula-like text with an apostrophe, so a spreadsheet shows the value and never evaluates it. The CSV writer also quotes fields. Copying a single cell keeps its exact value.
+
+**Query → Export all rows…** (**Ctrl+Shift+E**) asks for a format and a file first, then runs the selection or the whole script as an ordinary run, with the **Production** check, the query history and the `@@TRANCOUNT` check, and writes every row of every result set to disk, with no 1,000-row limit. The grid still shows the first rows, and the results bar counts the rows written. **CSV** follows the rules of **Copy** and **CSV** exactly. An **Excel workbook** has one sheet per result set, stores all text as inline strings and never a formula, and keeps numbers as numbers only when Excel can hold every digit. **JSON** writes an array of objects as **Copy JSON** does. Several result sets become `name-2.csv` and so on, which never replace an existing file. The file is written under a hidden temporary name in the chosen folder and moved into place only when the run succeeds; an error or **Esc** deletes it.
 
 ### Find, replace and go to a line
 
@@ -294,7 +297,7 @@ SQL numbers, booleans and nulls retain their types. Dates and binary values use 
 
 ### Limits
 
-The editor accepts files up to 4 MiB. On SQL Server, editor commands and each batch of an estimated plan have a 60-second timeout. The SQLite sample has no time limit: SQLite's command timeout only bounds waiting for a lock, which its single in-memory connection never does, so a statement runs until it finishes or you press Esc. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
+The editor accepts files up to 4 MiB. On SQL Server, editor commands and each batch of an estimated plan have a 60-second timeout. The SQLite sample has no time limit: SQLite's command timeout only bounds waiting for a lock, which its single in-memory connection never does, so a statement runs until it finishes or you press Esc. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. To write every row to a file, use **Query → Export all rows…**, or page through large datasets in SQL.
 
 ## Build from source
 
@@ -323,6 +326,7 @@ cargo test --locked --all-targets
 | T-SQL analysis | [Rules and messages](src/analysis.rs), [the analyzer](driver/Analysis.cs), [the debounced worker](src/studio/analysis.rs), [the run check](src/studio/gate.rs) and [markers and Problems](src/ui/analysis.rs) |
 | Grid editing | [Pending changes and statements](src/edit.rs), [the edit flow](src/studio/edit.rs), [the driver's metadata checks and transaction](driver/Edits.cs) and [the edit bar](src/ui/edit.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
+| Export all rows | [Export runs](src/studio/export.rs), [the dialog](src/ui/export.rs), [the driver's CSV, Excel and JSON writers](driver/Export.cs) and [its export of each result set](driver/ExportRun.cs) |
 | Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 
 ### Optional verification

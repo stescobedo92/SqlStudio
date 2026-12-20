@@ -59,8 +59,23 @@ Un comando que agota su tiempo falla con el mensaje del controlador en **Mensaje
 Cuando se acorta una celda, **Mensajes** dice **Se acortaron valores largos en el resultado N.** y el conjunto queda marcado como truncado. Ordenar, filtrar, los totales, **Copiar** y **CSV** trabajan solo con las filas cargadas.
 
 ::: tip ¿Necesitas más filas?
-Pagina los datos grandes en SQL, por ejemplo con `ORDER BY … OFFSET … ROWS FETCH NEXT … ROWS ONLY`, o agrégalos en el servidor. SQL Studio es un editor de consultas, no una herramienta para exportar millones de filas.
+**Consulta → Exportar todas las filas…** (**Ctrl+Shift+E**) escribe todas las filas de todos los conjuntos de resultados en un archivo CSV, Excel o JSON. Consulta [Exportar todas las filas](#export-all-rows). Para trabajar con las filas en el propio SQL Studio, pagínalas en SQL, por ejemplo con `ORDER BY … OFFSET … ROWS FETCH NEXT … ROWS ONLY`, o agrégalas en el servidor.
 :::
+
+## Exportar todas las filas {#export-all-rows}
+
+| Qué | Límite |
+| --- | --- |
+| Filas, conjuntos de resultados y columnas que se escriben | Ninguno: todas las filas de todos los conjuntos de resultados y todas las columnas |
+| Un valor escrito | Completo, sin el límite de 8192 caracteres de la cuadrícula |
+| Filas y conjuntos que muestra la cuadrícula durante una exportación | Los límites habituales de arriba |
+| Filas por hoja de Excel | 1 048 576 con los nombres de las columnas. Un conjunto mayor continúa en otra hoja. |
+| Texto en una celda de Excel | 32 767 caracteres; después se recorta. **Mensajes** cuenta los valores recortados. |
+| Dígitos de un número guardado como número de Excel | 15 dígitos significativos. Los valores más largos se guardan como texto. |
+| Nombre de una hoja de Excel | 31 caracteres |
+| Actualizaciones del progreso | Unas cuatro por segundo |
+
+Un archivo solo está completo cuando toda la ejecución termina bien. Consulta [Exportar todas las filas](/es/run/export).
 
 ## Historial de consultas
 

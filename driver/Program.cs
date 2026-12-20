@@ -19,6 +19,7 @@ if (args is ["--check-auth"])
     Formatter.Check();
     Analyzer.Check();
     Edits.Check();
+    ExportSink.Check();
     await Scripting.CheckColumns();
     ShowplanCheck.Check();
     PlanReader.Check();
@@ -66,7 +67,7 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
                string? Context = null, bool Write = false, bool Agent = false, bool Share = false,
-               bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null);
+               bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null, ExportTarget? Export = null);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -105,6 +106,8 @@ sealed class Reply
     public EditConflict? Conflict { get; set; }
     // The schema model of one database, or one schema of it, for schema compare.
     public SchemaModel.Model? Model { get; set; }
+    // Export all rows: progress while the run lasts, then the files written.
+    public Exported? Exported { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -322,6 +325,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     planBudget = MaxPlansChars;
                     // Browse metadata tells which result sets the grid may edit.
                     candidates = db is SqlConnection ? [] : null;
+                    // Export all rows: the folder and format are checked before anything runs.
+                    exporting = request.Export is { } target ? ExportSink.Open(target, T) : null;
+                    exportReported = 0;
                     try
                     {
                         foreach (var (on, _) in capture) await SetOption(db, on, token);
@@ -333,14 +339,18 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                             for (int i = 0; i < batch.Count; i++)
                             {
                                 token.ThrowIfCancellationRequested();
-                                await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token,
+                                // An export reads every row, so it never adds TOP to a simple SELECT *.
+                                await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }] && exporting == null, token,
                                     browse: batch.Count == 1 && Edits.Browsable(batch.Text));
                             }
                         }
+                        if (exporting != null) FinishExport(exporting);
                     }
                     finally
                     {
                         capturePlans = false;
+                        if (exporting != null) AbandonExport(exporting);
+                        exporting = null;
                         if (capture.Length > 0 && !await Restore(db!, capture.Reverse().Select(c => c.Off)))
                             EndSession(request.ActualPlan ? "STATISTICS XML" : "STATISTICS IO, TIME");
                     }
@@ -523,6 +533,11 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
             if (capturePlans && IsShowplan(reader))
             {
                 ReadPlans(reader, true, token);
+                continue;
+            }
+            if (exporting != null)
+            {
+                ExportSet(reader, conn, browse, token);
                 continue;
             }
             if (current.Sets.Count >= 32 || budget <= 0)

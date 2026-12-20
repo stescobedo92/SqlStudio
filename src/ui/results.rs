@@ -356,13 +356,16 @@ impl Canvas<'_> {
                 x + 20.,
                 y + 55.,
                 m.w - x - 40.,
-                if matches!(doc.status, crate::studio::Status::Executing) {
-                    t("Loading results…", "Cargando resultados…")
+                if let Some(progress) = &doc.exporting {
+                    progress.label(t)
+                } else if matches!(doc.status, crate::studio::Status::Executing) {
+                    t("Loading results…", "Cargando resultados…").into()
                 } else {
                     t(
                         "Run a query with F5 to see results.",
                         "Ejecuta una consulta con F5 para ver los resultados.",
                     )
+                    .into()
                 },
                 DIM,
             );
@@ -641,13 +644,18 @@ impl Canvas<'_> {
             .into(),
         };
         let start = left + count_width;
+        // An export of this run says how far it got, or what it wrote.
+        let (note, tone) = match &doc.exporting {
+            Some(progress) => (progress.label(t), BLUE),
+            None => (note, DIM),
+        };
         // A result the grid can edit offers Edit rows at the end of the bar.
         let end = self.edit_button_bar(s, y);
         if end - 12. - start > 60. {
             self.text(
                 r(start, y + 9., end - 12. - start, 19.),
                 note,
-                DIM,
+                tone,
                 13.,
                 false,
             );

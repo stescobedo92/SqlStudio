@@ -106,7 +106,7 @@ GROUP BY Status;
 | **Ctrl+C** on one cell | That cell's exact value |
 | **Ctrl+C** on a range | The range as tab-separated text, with its column names |
 
-The grid, **Copy**, **CSV** and **Ctrl+C** follow the current sort and filter: what you see is what you get. They contain the loaded rows only.
+The grid, **Copy**, **CSV** and **Ctrl+C** follow the current sort and filter: what you see is what you get. They contain the loaded rows only. To write every row a query returns, use [Export all rows](/run/export) (**Ctrl+Shift+E**).
 
 Details of the formats:
 
