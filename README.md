@@ -108,9 +108,9 @@ Right-click a connected server, **Databases** or a database to choose **New Quer
 
 Install Git and configure its identity and credential helper. Choose **Select Repository** in the status bar or open the **Git** menu. Open a trusted checkout, clone an HTTPS URL into a parent folder or initialize a folder and connect an HTTPS remote as `origin`. Keep credentials out of URLs.
 
-A repository can tell Git to run programs through its own settings and hooks. When SQL Studio finds any in a folder it did not create, it names them and asks before Git uses that repository. Choose **Trust** only for a source you know. The answer lasts until you quit, and repositories you clone or create here need no question.
+A repository can tell Git to run programs through its own settings and hooks. When SQL Studio finds any in a folder it did not create, it names them and asks before Git uses that repository. It also asks about a partial clone and about an `origin` that pushes to a folder on this computer, because the hooks of a repository in that folder would run on a push. Choose **Trust** only for a source you know. The answer lasts until you quit, and repositories you clone or create here need no question. SQL Studio never enters submodules and never downloads missing objects while it reads a repository.
 
-The right panel lists SQL files and Git status. Open a file to review it, save the tab in the repository, then use **Commit tab** to commit that file alone. **Pull** uses fast-forward only. Reopen scripts after pulling to see changes on disk. **Push** sends the current branch and its commits to `origin` after confirmation.
+The right panel lists SQL files and Git status. Open a file to review it, save the tab in the repository, then use **Commit tab** to commit that file alone. **Pull** uses fast-forward only. Reopen scripts after pulling to see changes on disk. **Push** sends the current branch and its commits to `origin` after confirmation and needs a remote with that name. Each confirmation names the remote without credentials, and **Push** lists every destination when `origin` has more than one.
 
 ## Ask an AI assistant
 
@@ -154,7 +154,7 @@ The archive excludes separate SQL attachments, result grids, approvals, account 
 
 SQL Studio looks up names in the connected database. The assistant can search for tables, views and columns, inspect key relationships and submit a single read-only query per step. SQL Server checks object and column references before execution. A rejected query returns a diagnostic so the assistant can adjust its SQL.
 
-An agent read can name only inspected tables and views, plus common table expressions declared earlier in the same query. It can call aggregate, string, date, math, conversion and JSON functions. Functions that return metadata, security or session details are refused. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
+An agent read can name only inspected tables and views, plus common table expressions declared earlier in the same query. It can call aggregate, string, date, math, conversion and JSON functions. Functions that return metadata, security or session details, or that call external models and services, are refused. If you ran a suggested `SELECT` manually and it failed, choose **Fix with Agent** to start a new review.
 
 Each task allows up to 12 model calls and eight read attempts in ten minutes. One call is reserved for the final answer when the task reaches its limit. Each call, including retries, can count against your plan or API quota. If a provider cuts off a response, SQL Studio discards the incomplete instruction and can request a shorter, complete step up to twice. Completed reads and their grids remain available, and Activity identifies the interrupted step.
 
@@ -168,7 +168,7 @@ The selected provider receives the prompt, recent conversation, SQL dialect and 
 
 Result values stay local by default. Without sharing, the model learns only whether each result is empty, has one row, has several rows or reached the display limit. A query that fails while reading rows reports a generic error. A model that set out to do so could still infer a little about your data from those signals, so choose **Ask** or a restricted database account when that matters. To let the model analyze values, select the sharing option when approving the task. It includes the exact row count and up to five rows and six columns from each result with long values shortened. A count query returns one row. The actual count appears in SQL Studio even when the model cannot see that value.
 
-**Run** on a completed SQL block opens a separate review for that block. Check the target and SQL before choosing **Allow once**. Agent mode requires **Allow changes for this block only** to run a statement outside the supported read-only subset. Task approval never permits writes. Use **Send preview** after a manual run to share a limited result for a follow-up. Switching providers starts a fresh conversation. Use a database account with the minimum permissions needed for your work.
+**Run** on a completed SQL block opens a separate review for that block. The review shows right-to-left text in the order SQL Server reads it. Check the target and SQL before choosing **Allow once**, which becomes available once the end of the SQL has been on screen. A block with invisible or ambiguous characters can be inserted in the editor but cannot run from the chat. Agent mode requires **Allow changes for this block only** to run a statement outside the supported read-only subset. Task approval never permits writes. Use **Send preview** after a manual run to share a limited result for a follow-up. Switching providers starts a fresh conversation. Use a database account with the minimum permissions needed for your work.
 
 ## Execute scripts
 
