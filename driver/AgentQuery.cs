@@ -92,6 +92,22 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
         "NEWID", "CHECKSUM", "BINARY_CHECKSUM", "HASHBYTES"
     };
 
+    // Expression nodes an agent read may contain. Any other kind is refused,
+    // including calls that ScriptDom gives a node of their own, such as the AI
+    // functions, variables, sequences and ODBC calls.
+    static readonly HashSet<Type> Expressions =
+    [
+        typeof(ColumnReferenceExpression), typeof(ScalarSubquery), typeof(ParenthesisExpression),
+        typeof(BinaryExpression), typeof(UnaryExpression), typeof(SearchedCaseExpression),
+        typeof(SimpleCaseExpression), typeof(CoalesceExpression), typeof(NullIfExpression), typeof(IIfCall),
+        typeof(CastCall), typeof(TryCastCall), typeof(ConvertCall), typeof(TryConvertCall),
+        typeof(ParseCall), typeof(TryParseCall), typeof(LeftFunctionCall), typeof(RightFunctionCall),
+        typeof(AtTimeZoneCall), typeof(FunctionCall), typeof(ParameterlessCall), typeof(JsonKeyValue),
+        typeof(IntegerLiteral), typeof(NumericLiteral), typeof(RealLiteral), typeof(MoneyLiteral),
+        typeof(StringLiteral), typeof(BinaryLiteral), typeof(NullLiteral), typeof(MaxLiteral),
+        typeof(IdentifierLiteral), typeof(OdbcLiteral)
+    ];
+
     public static bool Accepts(string sql, HashSet<(string Schema, string Name)>? sources = null) =>
         Accepts(sql, sources, out _);
 
@@ -158,7 +174,9 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
             }
             if (node is TableReference and not (NamedTableReference or QualifiedJoin or UnqualifiedJoin
                 or JoinParenthesisTableReference or QueryDerivedTable or InlineDerivedTable)
-                or TableHint or OptimizerHint or VariableReference or GlobalVariableExpression)
+                or TableHint or OptimizerHint)
+                allowed = false;
+            if (node is ScalarExpression && !Expressions.Contains(node.GetType()))
                 allowed = false;
             if (node is FunctionCall { CallTarget: null } call && !Functions.Contains(call.FunctionName.Value))
             {
@@ -168,8 +186,7 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
                 if (refused == null && called.Length <= 64 && called.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
                     refused = called.ToUpperInvariant();
             }
-            if (node is ParameterlessCall { ParameterlessCallType: not ParameterlessCallType.CurrentTimestamp }
-                or OdbcFunctionCall or PartitionFunctionCall or IdentityFunctionCall)
+            if (node is ParameterlessCall { ParameterlessCallType: not ParameterlessCallType.CurrentTimestamp })
                 allowed = false;
         }
         if (node is DataModificationTableReference or SelectSetVariable or NextValueForExpression
@@ -220,5 +237,11 @@ sealed class ReadQuery(HashSet<(string Schema, string Name)>? sources) : TSqlFra
                 "DATEADD(day, 1, CURRENT_TIMESTAMP) AS d FROM dbo.t GROUP BY City",[]) ||
             !Accepts("SELECT DB_NAME() AS n;"))
             throw new InvalidDataException("Function scope check failed.");
+        // A call with a node of its own never reaches the function list. This
+        // one sends each value to an external model and returns its answer.
+        if (Accepts("SELECT AI_GENERATE_EMBEDDINGS(Name USE MODEL m) AS e FROM dbo.t",[]) ||
+            !Accepts("SELECT JSON_OBJECT('a':1) AS j",[]) ||
+            !Accepts("SELECT CAST(Name AS nvarchar(max)) AS c, {d '2020-01-01'} AS d FROM dbo.t",[]))
+            throw new InvalidDataException("Expression scope check failed.");
     }
 }
