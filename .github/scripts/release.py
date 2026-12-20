@@ -106,14 +106,45 @@ def detach_dmg(mount):
     result.check_returncode()
 
 
+def resource_busy(returncode, output):
+    """Whether a failed hdiutil create only found a resource busy, so a retry may pass.
+
+    >>> resource_busy(1, "hdiutil: create failed - Resource busy\\n")
+    True
+    >>> resource_busy(1, "hdiutil: create failed - No space left on device\\n")
+    False
+    >>> resource_busy(0, "Resource busy")
+    False
+    """
+    return returncode != 0 and "Resource busy" in output
+
+
+def create_dmg(source, archive):
+    # A runner once failed with "hdiutil: create failed - Resource busy", and the
+    # same step passed when re-run. Retry only that failure; -ov lets a retry
+    # overwrite a partial image.
+    command = [
+        "hdiutil", "create", "-ov", "-volname", "SQL Studio", "-fs", "HFS+",
+        "-srcfolder", source, "-format", "UDZO", archive,
+    ]
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            print(f"hdiutil create found a resource busy. Retrying in {delay} s.", flush=True)
+            time.sleep(delay)
+        result = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        )
+        print(result.stdout, end="", flush=True)
+        if not resource_busy(result.returncode, result.stdout):
+            break
+    result.check_returncode()
+
+
 def macos_dmg(root, binary, arch, value, archive):
     app = build_mac_app(root, binary, arch, value)
     source = app.parent
     (source / "Applications").symlink_to("/Applications", target_is_directory=True)
-    subprocess.run([
-        "hdiutil", "create", "-ov", "-volname", "SQL Studio", "-fs", "HFS+",
-        "-srcfolder", source, "-format", "UDZO", archive,
-    ], check=True)
+    create_dmg(source, archive)
     subprocess.run(["hdiutil", "verify", archive], check=True)
 
     # Reproduce dragging the app to a separate folder and ejecting the disk.
