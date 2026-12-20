@@ -867,12 +867,12 @@ impl Studio {
         if batches.is_empty() {
             return;
         }
-        if self.conn().production() && !self.conn().busy && self.conn().driver.is_some() {
+        if self.conn().driver.is_some() && self.conn().guards_run() {
             let origin = self.doc().editor.script_line();
-            return self.guard(origin, batches, ctx);
+            return self.guard(origin, batches, entry, ctx);
         }
         self.show_output = true;
-        if !self.conn().busy {
+        if self.conn().accepts() {
             let origin = self.doc().editor.script_line();
             self.doc_mut().origin = origin;
         }

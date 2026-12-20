@@ -14,9 +14,34 @@ pub struct Guarded {
     origin: usize,
     batches: Vec<Batch>,
     ticket: u64,
+    /// The query history entry, recorded once the confirmed script runs.
+    run: Option<sql_studio::history::queries::Entry>,
 }
 
 impl Connection {
+    /// A user request can start now: the session is idle, or it only runs an
+    /// autocompletion lookup that makes way for it (see `Studio::request_at`).
+    pub fn accepts(&self) -> bool {
+        !self.busy || self.lookup.is_some() && self.deferred.is_none()
+    }
+
+    /// An editor run on Production waits for the guard whenever it would start,
+    /// including right after a column lookup it interrupts.
+    pub fn guards_run(&self) -> bool {
+        self.production() && self.accepts()
+    }
+
+    /// Hands a confirmed script to its tab: error lines count from its origin
+    /// and the query history records it like any other editor run.
+    fn release(&mut self, g: Guarded) -> Option<(usize, Request)> {
+        if !self.accepts() || g.tab >= self.tabs.len() {
+            return None;
+        }
+        self.tabs[g.tab].origin = g.origin;
+        self.run = g.run;
+        Some((g.tab, Request::Query { batches: g.batches }))
+    }
+
     pub fn environment(&self) -> Environment {
         if self.demo() || self.scratch() {
             Environment::None
@@ -87,7 +112,13 @@ impl Studio {
 
     /// On a Production connection, checks the script before it runs. Unless
     /// every statement is read-only, the user confirms the run first.
-    pub(super) fn guard(&mut self, origin: usize, batches: Vec<Batch>, ctx: &mut Ctx<'_>) {
+    pub(super) fn guard(
+        &mut self,
+        origin: usize,
+        batches: Vec<Batch>,
+        run: Option<sql_studio::history::queries::Entry>,
+        ctx: &mut Ctx<'_>,
+    ) {
         static TICKET: AtomicU64 = AtomicU64::new(1);
         let ticket = TICKET.fetch_add(1, Ordering::Relaxed);
         let language = self.preferences.language;
@@ -105,6 +136,7 @@ impl Studio {
             origin,
             batches,
             ticket,
+            run,
         });
         let task = if self.parsing {
             None
@@ -161,14 +193,16 @@ impl Studio {
             return;
         };
         let c = &mut self.connections[i];
-        if c.busy || c.driver.is_none() || g.tab >= c.tabs.len() {
+        if c.driver.is_none() {
             return;
         }
-        c.tabs[g.tab].origin = g.origin;
+        let Some((tab, request)) = c.release(g) else {
+            return;
+        };
         if self.current == i {
             self.show_output = true;
         }
-        self.request_at(i, g.tab, Request::Query { batches: g.batches }, None, ctx);
+        self.request_at(i, tab, request, None, ctx);
     }
 
     /// Commits or rolls back with fixed SQL, then continues with `then`.
@@ -331,5 +365,63 @@ mod tests {
         assert_eq!(transaction_count(c.transactions, t), "Transacción abierta");
         c.disconnect();
         assert_eq!((c.transactions, open_sessions(&[c])), (0, 0));
+    }
+
+    /// An autocompletion lookup keeps the session busy but makes way for a run.
+    fn looking_up_columns(c: &mut Connection) {
+        c.busy = true;
+        c.lookup = Some((1, crate::suggest::column_key("Sales", "dbo", "Orders")));
+    }
+
+    fn confirmed(c: &Connection, sql: &str) -> Guarded {
+        Guarded {
+            id: c.id,
+            tab: 0,
+            origin: 7,
+            batches: vec![sql.into()],
+            ticket: 1,
+            run: Some(sql_studio::history::queries::Entry::new(
+                1, "prod-sql", "Sales", sql,
+            )),
+        }
+    }
+
+    #[test]
+    fn a_production_run_during_a_column_lookup_still_waits_for_the_guard() {
+        let mut c = production();
+        assert!(c.accepts() && c.guards_run());
+        // The lookup makes way for the run, so the run would start: guard it.
+        looking_up_columns(&mut c);
+        assert!(c.accepts(), "a lookup makes way for a run");
+        assert!(c.guards_run(), "a run that starts on Production is guarded");
+        // A queued request already holds the slot, so nothing else starts.
+        c.deferred = Some(Deferred {
+            tab: 0,
+            request: Request::Query { batches: vec![] },
+            new_query: None,
+            run: None,
+        });
+        assert!(!c.accepts());
+        // A user's own operation runs: a new run is ignored, not guarded.
+        c.deferred = None;
+        c.lookup = None;
+        assert!(!c.accepts() && !c.guards_run());
+    }
+
+    #[test]
+    fn a_confirmed_production_run_is_recorded_in_query_history() {
+        let mut c = production();
+        looking_up_columns(&mut c);
+        let (tab, request) = c
+            .release(confirmed(&c, "DELETE FROM Orders WHERE Id = 1;"))
+            .expect("a column lookup makes way for the confirmed run");
+        assert_eq!((tab, c.tabs[0].origin), (0, 7));
+        let recorded = c.take_run(&request).expect("recorded like any editor run");
+        assert_eq!(recorded.sql, "DELETE FROM Orders WHERE Id = 1;");
+        // While the user's own operation runs, nothing is released or recorded.
+        let mut busy = production();
+        busy.busy = true;
+        assert!(busy.release(confirmed(&busy, "SELECT 1;")).is_none());
+        assert!(busy.run.is_none());
     }
 }
