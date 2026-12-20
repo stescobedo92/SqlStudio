@@ -11,9 +11,12 @@ fn table(grid: &Grid, csv: bool) -> String {
         if index > 0 {
             output.push(if csv { ',' } else { '\t' });
         }
-        // A spreadsheet evaluates a pasted cell the same way as an imported one.
-        let formula =
-            text.trim_start().starts_with(['=', '+', '-', '@']) && text.parse::<f64>().is_err();
+        // A spreadsheet evaluates a pasted cell the same way as an imported one,
+        // after it strips the quotes that may enclose the field.
+        let formula = text
+            .trim_start_matches(|c: char| c.is_whitespace() || c == '"')
+            .starts_with(['=', '+', '-', '@'])
+            && text.parse::<f64>().is_err();
         if csv {
             output.push('"');
             if formula {
@@ -224,6 +227,29 @@ mod tests {
         assert_eq!(
             table(&g, false),
             "A\tB\r\na b\t'=HYPERLINK(\"https://example.com\")\r\n' @SUM(A1)\t-32\r\n"
+        );
+    }
+
+    #[test]
+    fn a_quoted_formula_is_still_neutralized() {
+        let g = Grid {
+            columns: vec!["A".into()],
+            kinds: Vec::new(),
+            rows: vec![
+                vec![Some("\"=1+1\"".into())],
+                vec![Some(" \"@SUM(A1)".into())],
+                vec![Some("\"plain\"".into())],
+            ],
+            truncated: false,
+        };
+        // A spreadsheet strips the quotes around a pasted field, then evaluates it.
+        assert_eq!(
+            table(&g, false),
+            "A\r\n'\"=1+1\"\r\n' \"@SUM(A1)\r\n\"plain\"\r\n"
+        );
+        assert_eq!(
+            table(&g, true),
+            "\"A\"\r\n\"'\"\"=1+1\"\"\"\r\n\"' \"\"@SUM(A1)\"\r\n\"\"\"plain\"\"\"\r\n"
         );
     }
 
