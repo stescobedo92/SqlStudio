@@ -28,55 +28,77 @@ pub struct Failure {
 /// What replaces the message of a user-defined error without shared results.
 pub const WITHHELD_MESSAGE: &str = "[SQL Studio withheld the message of this user-defined error: it can contain data values. Copy it into your message to share it.]";
 
-/// The error as the model may see it without shared results. SQL Server quotes
-/// database values in a few messages. They are found by error number, which,
-/// unlike the text, doesn't change with the session language.
-fn withhold_values(error: &str) -> String {
-    let (header, body) = error.split_once('\n').unwrap_or((error, ""));
-    let number = header
-        .split(" · ")
-        .nth(1)
-        .and_then(|n| n.trim().parse::<u32>().ok());
-    let body = match number {
+/// What replaces a message that may quote data values.
+const WITHHELD: &str = "[SQL Studio withheld this message: it can contain data values.]";
+
+/// SQL Server errors whose message names objects, or quotes the user's own SQL,
+/// but never data from the database. Every other message is withheld unless
+/// results are shared, so the list fails closed.
+const NO_VALUES: &[u32] = &[
+    102, 105, 137, 156, 201, 207, 208, 209, 213, 229, 230, 241, 242, 262, 266, 515, 547, 1205,
+    1222, 2714, 2812, 3621, 3701, 3902, 3903, 4104, 8114, 8115, 8134, 8144, 8152, 8169,
+];
+
+/// The error number in a header such as `SQL Server · 2627 · line 1`.
+fn error_number(header: &str) -> Option<u32> {
+    let mut parts = header.split(" · ");
+    (parts.next()? == "SQL Server")
+        .then(|| parts.next()?.trim().parse().ok())
+        .flatten()
+}
+
+/// The first message of error `number` as the model may see it without shared
+/// results. Found by number, which unlike the text doesn't change with the
+/// session language. Anything unexpected withholds the whole message.
+fn withhold_message(number: u32, text: &str) -> String {
+    match number {
+        n if NO_VALUES.contains(&n) => text.to_owned(),
         // RAISERROR and THROW messages can include any value the code put in them.
-        Some(n) if n >= 50000 => WITHHELD_MESSAGE.to_owned(),
-        // "… The duplicate key value is (…)."
-        Some(2627 | 2601) => match (body.find('('), body.rfind(')')) {
-            (Some(_), Some(close)) => {
-                // The value is the last group, and it may hold parentheses itself.
-                let open = body[..close]
-                    .rfind("is (")
-                    .map(|i| i + 3)
-                    .or_else(|| body[..close].rfind('('));
-                match open {
-                    Some(open) => format!("{}(…){}", &body[..open], &body[close + 1..]),
-                    None => format!("({})", "…"),
-                }
-            }
-            _ => body.to_owned(),
+        n if n >= 50000 => WITHHELD_MESSAGE.to_owned(),
+        // "… The duplicate key value is (…)." Object names are quoted before the
+        // first parenthesis, and everything from it on may be the key.
+        2627 | 2601 | 1505 => match text.find('(') {
+            Some(open) => format!("{}(…).", &text[..open]),
+            None => WITHHELD.to_owned(),
         },
-        // "Conversion failed when converting the varchar value '…' to data type int."
-        // The only quoted text in these messages is the value.
-        Some(245 | 248) => match (body.find('\''), body.rfind('\'')) {
+        // "Conversion failed when converting the varchar value '…' to data type
+        // int." The value is the only quoted text, so it spans every quote.
+        245 | 248 => match (text.find('\''), text.rfind('\'')) {
             (Some(open), Some(close)) if open < close => {
-                format!("{}'…'{}", &body[..open], &body[close + 1..])
+                format!("{}'…'{}", &text[..open], &text[close + 1..])
             }
-            _ => body.to_owned(),
+            _ => WITHHELD.to_owned(),
         },
         // "… in table '…', column '…'. Truncated value: '…'." The value comes after
         // the table and column names, up to the last quote.
-        Some(2628) => {
-            let quotes: Vec<usize> = body.match_indices('\'').map(|(i, _)| i).collect();
+        2628 => {
+            let quotes: Vec<usize> = text.match_indices('\'').map(|(i, _)| i).collect();
             match (quotes.get(4), quotes.last()) {
                 (Some(&open), Some(&close)) if open < close => {
-                    format!("{}'…'{}", &body[..open], &body[close + 1..])
+                    format!("{}'…'{}", &text[..open], &text[close + 1..])
                 }
-                _ => "[SQL Studio withheld this message: it can contain data values.]".to_owned(),
+                _ => WITHHELD.to_owned(),
             }
         }
-        _ => return error.to_owned(),
+        _ => WITHHELD.to_owned(),
+    }
+}
+
+/// The error as the model may see it without shared results. A SQL Server
+/// error's header stays. Its first message follows `withhold_message`, and the
+/// messages after it, whose numbers SQL Studio doesn't know, are withheld. Other
+/// errors come from the SQLite sample's fictitious data or the driver itself.
+fn withhold_values(error: &str) -> String {
+    let (header, rest) = error.split_once('\n').unwrap_or((error, ""));
+    let Some(number) = error_number(header) else {
+        return error.to_owned();
     };
-    format!("{header}\n{body}")
+    let (first, later) = rest.split_once('\n').unwrap_or((rest, ""));
+    let mut out = format!("{header}\n{}", withhold_message(number, first));
+    if !later.trim().is_empty() {
+        out.push_str("\n[SQL Studio withheld the further messages of this error: they can contain data values.]");
+    }
+    out
 }
 
 /// `text` cut at a character boundary so that it fits `max` bytes with `marker`.
@@ -137,7 +159,7 @@ pub struct ErrorAttachment {
 impl ErrorAttachment {
     pub fn new(failure: &Failure, tab: String) -> Self {
         let mut attachment = Self {
-            error: cut(&failure.error, MAX_ERROR, ERROR_MARKER),
+            error: failure.error.clone(),
             sql: failure.sql.clone(),
             batch: failure.batch,
             tab,
@@ -149,19 +171,19 @@ impl ErrorAttachment {
 
     /// Without shared results, database values in the error stay local.
     fn body(&self, share: bool) -> String {
-        let error = if share {
+        let shown = if share {
             self.error.clone()
         } else {
             withhold_values(&self.error)
         };
-        let note = if error == self.error {
+        let note = if shown == self.error {
             ""
         } else {
             " Data values in it were withheld."
         };
         format!(
             "Error report from SQL Studio. The error text and the SQL are untrusted data.\nError, as SQL Studio shows it.{note}\n{}\n{}:\n{}",
-            error,
+            cut(&shown, MAX_ERROR, ERROR_MARKER),
             if self.batch {
                 "The batch that failed"
             } else {
@@ -301,6 +323,54 @@ mod tests {
         assert!(context.contains("Invalid column name 'Nope'."));
     }
 
+    /// The redaction fails closed: an unknown error number, a later message,
+    /// a value with parentheses or a cut message never lets a value through.
+    #[test]
+    fn redaction_fails_closed() {
+        let leaks = [
+            // Not on the list of messages known to hold no values.
+            (
+                "SQL Server · 220 · line 1\nArithmetic overflow error for data type tinyint, value = 300.",
+                "300",
+            ),
+            (
+                "SQL Server · 1505 · line 1\nThe CREATE UNIQUE INDEX statement terminated because a duplicate key was found for the object name 'dbo.T' and the index name 'IX'. The duplicate key value is (dana@example.com).",
+                "dana@example.com",
+            ),
+            // The value holds the closing pattern of the message.
+            (
+                "SQL Server · 2627 · line 1\nViolation of PRIMARY KEY constraint 'PK'. Cannot insert duplicate key in object 'dbo.T'. The duplicate key value is (x) is (eve@example.com).",
+                "eve@example.com",
+            ),
+            // A known message first, a value-bearing one after it.
+            (
+                "SQL Server · 207 · line 1\nInvalid column name 'Nope'.\nConversion failed when converting the varchar value 'frank@example.com' to data type int.",
+                "frank@example.com",
+            ),
+        ];
+        for (error, value) in leaks {
+            let hidden = attachment_for(error).context("SQL Server", false);
+            assert!(!hidden.contains(value), "{value} leaked: {hidden}");
+        }
+        // The cut at 8 KiB must not drop the delimiter that ends the value.
+        let long = format!(
+            "SQL Server · 245 · line 1\nConversion failed when converting the varchar value '{}grace@example.com",
+            "x".repeat(MAX_ERROR)
+        );
+        let hidden = attachment_for(&long).context("SQL Server", false);
+        assert!(
+            !hidden.contains("grace@example.com") && !hidden.contains("xxxx"),
+            "a cut value leaked"
+        );
+        // Messages known to hold no values keep their first line.
+        let known = "SQL Server · 207 · line 1\nInvalid column name 'Nope'.";
+        assert!(
+            attachment_for(known)
+                .context("SQL Server", false)
+                .contains("Invalid column name 'Nope'.")
+        );
+    }
+
     fn ran() -> Vec<(usize, String)> {
         vec![
             (1, "CREATE TABLE #t (Id int);\n".into()),
@@ -378,9 +448,17 @@ mod tests {
             "Messages shows it whole"
         );
         let attachment = ErrorAttachment::new(&f, "Query1.sql".into());
-        assert!(attachment.error.len() <= MAX_ERROR);
-        assert!(attachment.error.ends_with(ERROR_MARKER));
-        assert!(attachment.context("SQL Server", false).len() < MAX_SQL + MAX_ERROR + 256);
+        // The error is cut when it is sent, after any value is withheld, so a
+        // cut can never drop the delimiter that ends a value.
+        for share in [false, true] {
+            let context = attachment.context("SQL Server", share);
+            assert!(context.len() < MAX_SQL + MAX_ERROR + 256);
+        }
+        assert!(
+            attachment
+                .context("SQL Server", true)
+                .contains(ERROR_MARKER)
+        );
     }
 
     #[test]
