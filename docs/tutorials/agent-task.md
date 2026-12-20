@@ -26,7 +26,7 @@ Click **AI Chat** in the toolbar (or **View → AI chat**). The panel opens on t
 | Provider | How it connects | Setup |
 | --- | --- | --- |
 | **ChatGPT** | Your own ChatGPT account, through the official [Codex CLI](https://developers.openai.com/codex/cli/) | Install the Codex CLI. Click **Sign in with ChatGPT**, or run `codex login` in a terminal and choose ChatGPT. |
-| **Claude** | Your own Claude account, through the official [Claude Code](https://code.claude.com/docs/en/setup) | Install Claude Code. Click **Sign in with Claude Code**, or sign in from a terminal with `claude auth login`. |
+| **Claude** | Your own Claude account, through the official [Claude Code](https://code.claude.com/docs/en/setup) | Install Claude Code. Click **Sign in with Claude Code**, or sign in from a terminal with `claude auth login --claudeai`. |
 | **Ollama · local** | A model running on this computer | Run Ollama on `127.0.0.1:11434` and enter the name of an installed model. |
 | **OpenAI · API** | OpenAI's Chat Completions API | In **Settings**, enter an API key, or set `OPENAI_API_KEY` before you start SQL Studio. |
 | **Claude · API** | Anthropic's Messages API | In **Settings**, enter an API key, or set `ANTHROPIC_API_KEY` before you start SQL Studio. |

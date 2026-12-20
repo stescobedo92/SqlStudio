@@ -79,7 +79,7 @@ Tu plan debe incluir acceso al cliente y al modelo. Se aplican los límites de u
 | **Se necesita el cliente oficial** | SQL Studio no encuentra el cliente. | Instálalo y pulsa **Revisar** ("Regresa y pulsa Revisar."). **Guía de instalación** abre la página del proveedor. |
 | **Verificando tu sesión…** | SQL Studio está consultando al cliente. | Espera. |
 | **Continúa en tu navegador** | Hay un inicio de sesión en curso. | Termínalo en el navegador o pulsa **Cancelar**. |
-| **Revisa el cliente oficial** | El cliente devolvió un error. | Ejecuta en una terminal el comando que aparece (`codex login` o `claude auth login`). |
+| **Revisa el cliente oficial** | El cliente devolvió un error. | Ejecuta en una terminal el comando que aparece (`codex login` o `claude auth login --claudeai`). |
 
 El panel también te recuerda que **El cliente oficial gestiona tu sesión.** y que **Se aplican los límites de tu plan.**
 

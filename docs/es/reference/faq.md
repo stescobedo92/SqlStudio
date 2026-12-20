@@ -160,7 +160,7 @@ SQL Studio comprueba la sesión del cliente oficial antes de cada envío. El pan
 | **Se necesita el cliente oficial** | Instala la [Codex CLI](https://developers.openai.com/codex/cli/) para ChatGPT o [Claude Code](https://code.claude.com/docs/en/setup) para Claude y haz clic en **Revisar**. |
 | **Usa tu suscripción** | Haz clic en **Iniciar sesión con ChatGPT** o **Iniciar sesión con Claude Code** y termina en tu navegador. |
 | **Continúa en tu navegador** | Termina el inicio de sesión en el navegador y vuelve. |
-| **Revisa el cliente oficial** | Ejecuta en una terminal el comando que aparece, `codex login` o `claude auth login`, y haz clic en **Revisar**. |
+| **Revisa el cliente oficial** | Ejecuta en una terminal el comando que aparece, `codex login` o `claude auth login --claudeai`, y haz clic en **Revisar**. |
 
 Tu plan tiene que incluir acceso al cliente y al modelo que elijas. SQL Studio nunca cambia por su cuenta a una clave API.
 

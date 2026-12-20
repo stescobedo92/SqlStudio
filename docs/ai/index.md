@@ -79,7 +79,7 @@ Your plan must include access to the client and the model. Your plan's usage lim
 | **Official client required** | SQL Studio cannot find the client. | Install it, then click **Refresh**. **Installation guide** opens the vendor's page. |
 | **Checking your session…** | SQL Studio is asking the client. | Wait. |
 | **Finish in your browser** | A sign-in is in progress. | Complete it in the browser, or click **Cancel**. |
-| **Check the official client** | The client returned an error. | Run the command shown (`codex login` or `claude auth login`) in a terminal. |
+| **Check the official client** | The client returned an error. | Run the command shown (`codex login` or `claude auth login --claudeai`) in a terminal. |
 
 SQL Studio looks for the client on your `PATH` and in common install folders such as `~/.local/bin` and, on macOS and Linux, `/usr/local/bin` and `/opt/homebrew/bin`.
 

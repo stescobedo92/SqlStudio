@@ -2,6 +2,16 @@ use super::*;
 use crate::workbench::{AccountState, PROVIDERS, create_title};
 use sql_studio::editor::Editor;
 
+/// The sign-in command the panel suggests for a terminal: the one the driver
+/// runs for Sign in. SQL Studio requires Claude's subscription login.
+fn login_command(codex: bool) -> &'static str {
+    if codex {
+        "codex login"
+    } else {
+        "claude auth login --claudeai"
+    }
+}
+
 impl Canvas<'_> {
     pub(super) fn input_box(
         &mut self,
@@ -477,11 +487,7 @@ impl Canvas<'_> {
         let w = m.w - x - 12.;
         let codex = s.doc().chat.agent == 0;
         let client = if codex { "Codex CLI" } else { "Claude Code" };
-        let cli = if codex {
-            "codex login"
-        } else {
-            "claude auth login"
-        };
+        let cli = login_command(codex);
         let y = (TOP + 118. + ((m.end - TOP - 340.) * 0.45).max(0.))
             .min((m.end - 247.).max(TOP + 102.));
         self.button(
@@ -1003,5 +1009,19 @@ impl Canvas<'_> {
             12.,
             false,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::login_command;
+
+    #[test]
+    fn the_terminal_hint_is_the_sign_in_the_driver_runs() {
+        // Claude needs the subscription login, which --claudeai selects.
+        assert_eq!(login_command(false), "claude auth login --claudeai");
+        assert_eq!(login_command(true), "codex login");
+        let driver = include_str!("../../driver/Subscriptions.cs");
+        assert!(driver.contains(r#"codex ? ["login"] : ["auth", "login", "--claudeai"]"#));
     }
 }
