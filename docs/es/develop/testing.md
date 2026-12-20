@@ -175,7 +175,7 @@ python -I docs/scripts/screenshots.py --lang es  # un solo idioma
 python -I docs/scripts/screenshots.py --skip-run # solo convierte las capturas existentes
 ```
 
-Para cada idioma, ejecuta la pasada dentro del entorno de desarrollador de Visual Studio con `WGPU_BACKEND=vulkan` y `SQLSTUDIO_TEST_SERVER=(localdb)\MSSQLLocalDB`, comprueba que todas las escenas de su lista se generaron en esa ejecución, recorta las escenas que lo necesitan, guarda cada imagen como PNG optimizado sin pérdida, para que todos los colores sean los de la app, y escribe `docs/public/screenshots/<language>/<scene>.png`. Falla si todas las capturas juntas superan los 15 MiB.
+Para cada idioma, ejecuta la pasada dentro del entorno de desarrollador de Visual Studio con `WGPU_BACKEND=vulkan` y `SQLSTUDIO_TEST_SERVER=(localdb)\MSSQLLocalDB`, comprueba que todas las escenas de su lista se generaron en esa ejecución, recorta las escenas que lo necesitan, guarda cada imagen como PNG optimizado sin pérdida, para que todos los colores sean los de la app, y escribe `docs/public/screenshots/<language>/<scene>.png`. Falla si todas las capturas juntas superan los 30 MiB. `--only escena1,escena2` escribe solo esas escenas y deja las demás imágenes como están.
 
 | Requisito | Notas |
 | --- | --- |

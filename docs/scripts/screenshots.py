@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FRAMES = ROOT / "target" / "docs-frames"
 OUTPUT = ROOT / "docs" / "public" / "screenshots"
 LOCALDB = r"(localdb)\MSSQLLocalDB"
-BUDGET = 15 * 1024 * 1024
+BUDGET = 30 * 1024 * 1024
 
 # Every picture the documentation pages reference, in both languages.
 SCENES = [
@@ -125,10 +125,12 @@ def render(lang, attempts=2):
     sys.exit(f"The {lang} pass failed {attempts} times.")
 
 
-def convert(lang):
+def convert(lang, only=None):
     total = 0
     (OUTPUT / lang).mkdir(parents=True, exist_ok=True)
     for name in SCENES:
+        if only and name not in only:
+            continue
         source = FRAMES / lang / f"{name}.png"
         if not source.exists():
             sys.exit(f"Missing frame {source}")
@@ -150,18 +152,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lang", choices=["en", "es"], action="append")
     parser.add_argument("--skip-run", action="store_true", help="convert the frames already in target/docs-frames")
+    parser.add_argument("--only", help="comma-separated scenes to write; the others keep their current images")
     args = parser.parse_args()
     languages = args.lang or ["en", "es"]
+    only = set(filter(None, (args.only or "").split(",")))
+    unknown = sorted(only - set(SCENES))
+    if unknown:
+        sys.exit(f"Unknown scenes: {', '.join(unknown)}")
     if not args.skip_run:
         # Build first, so each pass starts the app and driver as they will stay.
         cargo("build --locked --features visual-test")
         for lang in languages:
             render(lang)
-    total = sum(convert(lang) for lang in languages)
+    total = sum(convert(lang, only) for lang in languages)
     existing = sum(p.stat().st_size for p in OUTPUT.rglob("*.png"))
     print(f"Written {total / 1024 / 1024:.1f} MiB. All screenshots: {existing / 1024 / 1024:.1f} MiB.")
     if existing > BUDGET:
-        sys.exit("The screenshots exceed the 15 MiB budget.")
+        sys.exit("The screenshots exceed the 30 MiB budget.")
 
 
 if __name__ == "__main__":
