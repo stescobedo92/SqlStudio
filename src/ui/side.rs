@@ -243,11 +243,23 @@ impl Canvas<'_> {
                 .as_ref()
                 .map(|f| f.display().to_string())
                 .unwrap_or_default(),
+            // Name the machine or folder the commits come from or go to.
             Dialog::Push | Dialog::Pull => s
                 .desk
                 .repo
                 .as_ref()
-                .map(|repo| format!("{} · {}", repo.branch, repo.root.display()))
+                .map(|repo| {
+                    let remote = if matches!(p.kind, Dialog::Push) {
+                        &repo.push_to
+                    } else {
+                        &repo.pull_from
+                    };
+                    if remote.is_empty() {
+                        format!("{} · {}", repo.branch, repo.root.display())
+                    } else {
+                        format!("{} → {remote}", repo.branch)
+                    }
+                })
                 .unwrap_or_default(),
             Dialog::Settings if agent == 0 => "ChatGPT · Codex CLI".into(),
             Dialog::Settings if agent == 1 => "Claude · Claude Code".into(),

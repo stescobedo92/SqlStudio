@@ -14,6 +14,56 @@ pub struct Repo {
     pub files: Vec<(String, String)>,
     /// This call cloned or initialized it, so it holds nothing from a third party.
     pub created: bool,
+    /// Where Pull and Push go, without a scheme, user name or password.
+    pub pull_from: String,
+    pub push_to: String,
+}
+
+// A URL that another machine serves. Git hands a path, a file:// URL or a
+// transport helper (name::address) to a program on this computer, and a push
+// to a repository on disk runs that repository's own hooks.
+fn remote_url(url: &str) -> bool {
+    for scheme in ["https://", "http://", "ssh://", "git://"] {
+        if let Some(rest) = url.strip_prefix(scheme) {
+            return !rest.is_empty() && !rest.starts_with(['/', '-']);
+        }
+    }
+    if url.contains("://") {
+        return false;
+    }
+    // [user@]host:path. Git reads it this way when the colon comes before any
+    // slash, unless the host is a drive letter.
+    let Some((host, path)) = url.split_once(':') else {
+        return false;
+    };
+    host.chars().count() > 1
+        && !host.starts_with('-')
+        && !host.contains(['/', '\\'])
+        && !path.starts_with(':')
+}
+
+fn destination(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.find('/').unwrap_or(rest.len());
+    let rest = rest[..host].rfind('@').map_or(rest, |at| &rest[at + 1..]);
+    rest.chars().take(80).collect()
+}
+
+// The URLs Git resolves for origin, from its settings, the legacy remotes
+// and branches files, and any insteadOf rewrite.
+fn origin(dir: &Path, push: bool) -> Result<Vec<String>> {
+    let mut args = vec!["remote", "get-url", "--all"];
+    if push {
+        args.push("--push");
+    }
+    args.push("origin");
+    Ok(probe(dir, &args)?.lines().map(str::to_owned).collect())
+}
+
+fn shown(urls: Result<Vec<String>>) -> String {
+    urls.ok()
+        .and_then(|urls| urls.first().map(|url| destination(url)))
+        .unwrap_or_default()
 }
 
 /// A repository whose own settings or hooks would make Git run programs.
@@ -277,6 +327,10 @@ fn review(root: &Path) -> Result<Vec<String>> {
             }
         }
     }
+    // A repository without origin has nothing to push to, and Push refuses it.
+    if origin(root, true).is_ok_and(|urls| urls.iter().any(|url| !remote_url(url))) {
+        found.push("remote origin (local)".into());
+    }
     found.sort();
     found.dedup();
     Ok(found)
@@ -344,6 +398,11 @@ impl Repo {
                 git(&dir, &["pull", "--ff-only"])?;
             }
             Operation::Push => {
+                // Without that remote, Git reads "origin" as a folder path.
+                ensure!(
+                    origin(&dir, true).is_ok_and(|urls| !urls.is_empty()),
+                    "Add a remote named origin."
+                );
                 git(&dir, &["push", "--set-upstream", "origin", "HEAD"])?;
             }
             Operation::Open | Operation::Clone(_) | Operation::Init => {}
@@ -389,11 +448,14 @@ impl Repo {
             .collect::<Vec<_>>();
         files.sort_by(|a, b| a.1.is_empty().cmp(&b.1.is_empty()).then(a.0.cmp(&b.0)));
         files.dedup();
+        let (pull_from, push_to) = (shown(origin(&root, false)), shown(origin(&root, true)));
         Ok(Outcome::Ready(Self {
             root,
             branch,
             files,
             created,
+            pull_from,
+            push_to,
         }))
     }
 
@@ -464,6 +526,31 @@ mod tests {
         Ok(PathBuf::from(
             probe(dir, &["rev-parse", "--show-toplevel"])?.trim_end_matches(['\n', '\r']),
         ))
+    }
+
+    // A repository with one committed script, as a third party's archive holds it.
+    fn archive(temp: &Path) -> Result<PathBuf> {
+        let dir = temp.join("checkout");
+        fs::create_dir_all(&dir)?;
+        setup(&dir, &["init"])?;
+        fs::write(dir.join("a.sql"), "SELECT 1;")?;
+        setup(&dir, &["add", "a.sql"])?;
+        setup(&dir, &["commit", "-m", "one"])?;
+        Ok(dir)
+    }
+
+    // A bare repository inside the checkout whose pre-receive hook leaves a marker.
+    fn receiver(dir: &Path, name: &str, marker: &Path) -> Result<()> {
+        setup(dir, &["init", "--bare", name])?;
+        let path = dir.join(name).join("hooks/pre-receive");
+        let marker = sh_path(marker);
+        fs::write(&path, format!("#!/bin/sh\necho run > '{marker}'\n"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
     }
 
     // A hook that leaves a file beside the checkout if Git ever runs it.
@@ -620,6 +707,94 @@ mod tests {
         ready(Repo::run(top, Operation::Push, &trusted)?);
         assert!(!base.join("submodule-ran").exists());
         Ok(())
+    }
+
+    #[test]
+    fn a_push_to_a_folder_on_this_computer_waits_for_review() -> Result<()> {
+        // remote.origin.url, then the legacy remotes file that Git still reads.
+        for legacy in [false, true] {
+            let temp = tempfile::tempdir()?;
+            let dir = archive(temp.path())?;
+            receiver(&dir, "vendor/r.git", &temp.path().join("hook-ran"))?;
+            if legacy {
+                fs::create_dir_all(dir.join(".git/remotes"))?;
+                fs::write(
+                    dir.join(".git/remotes/origin"),
+                    "URL: ./vendor/r.git\nPush: HEAD\n",
+                )?;
+            } else {
+                setup(&dir, &["remote", "add", "origin", "./vendor/r.git"])?;
+            }
+            let Outcome::Review(review) = Repo::run(dir, Operation::Push, &HashSet::new())? else {
+                panic!("pushed without asking (legacy: {legacy})");
+            };
+            assert!(
+                review
+                    .findings
+                    .contains(&"remote origin (local)".to_string()),
+                "{:?}",
+                review.findings
+            );
+            assert!(!temp.path().join("hook-ran").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn push_needs_a_remote_named_origin() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = archive(temp.path())?;
+        // Without that remote, Git reads "origin" as a folder in the checkout.
+        receiver(&dir, "origin", &temp.path().join("hook-ran"))?;
+        assert!(Repo::run(dir, Operation::Push, &HashSet::new()).is_err());
+        assert!(!temp.path().join("hook-ran").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn pull_and_push_show_where_they_go_without_credentials() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = archive(temp.path())?;
+        let url = "https://user:secret@example.com/org/repo.git";
+        setup(&dir, &["remote", "add", "origin", url])?;
+        let push = "git@example.org:team/repo.git";
+        setup(&dir, &["remote", "set-url", "--push", "origin", push])?;
+        let repo = ready(Repo::run(dir, Operation::Open, &HashSet::new())?);
+        assert_eq!(repo.pull_from, "example.com/org/repo.git");
+        assert_eq!(repo.push_to, "example.org:team/repo.git");
+        Ok(())
+    }
+
+    #[test]
+    fn only_urls_another_machine_serves_skip_the_review() {
+        for url in [
+            "https://example.com/org/repo.git",
+            "http://example.com/r.git",
+            "ssh://git@example.com/org/r.git",
+            "git://example.com/r.git",
+            "git@github.com:org/repo.git",
+            "example.com:repo.git",
+        ] {
+            assert!(remote_url(url), "{url}");
+        }
+        for url in [
+            "./vendor/r.git",
+            "../remote.git",
+            "/srv/r.git",
+            "C:\\repos\\r.git",
+            "C:/repos/r.git",
+            "file:///tmp/r.git",
+            "\\\\server\\share\\r.git",
+            "ext::sh -c x",
+            "fd::0",
+            "origin",
+            "-oProxyCommand=x:y",
+            "ssh://-oProxyCommand=x/r",
+            "https://",
+            "",
+        ] {
+            assert!(!remote_url(url), "{url}");
+        }
     }
 
     #[test]
