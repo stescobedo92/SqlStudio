@@ -18,6 +18,9 @@ if (args is ["--check-auth"])
     ProductionGuard.Check();
     Formatter.Check();
     await Scripting.CheckColumns();
+    ShowplanCheck.Check();
+    PlanReader.Check();
+    Session.CheckPlanLimits();
     return;
 }
 
@@ -60,7 +63,8 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                string? Password, bool Trust, Batch[]? Batches, string? Language = null, int OwnerPid = 0,
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
-               string? Context = null, bool Write = false, bool Agent = false, bool Share = false);
+               string? Context = null, bool Write = false, bool Agent = false, bool Share = false,
+               bool ActualPlan = false, bool Statistics = false);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -89,6 +93,8 @@ sealed class Reply
     public int? Transactions { get; set; }
     public bool ReadOnly { get; set; }
     public List<Formatted> Formatted { get; } = [];
+    // Execution plans: the estimated plan, or the actual plans of an editor run.
+    public List<Plan> Plans { get; } = [];
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -286,16 +292,36 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                         await end.ExecuteNonQueryAsync(token);
                     }
                     break;
+                case "plan" when db is SqlConnection server:
+                    await EstimatedPlan(server, request.Batches ?? [], batch => (firstLine, running) = (batch.Line, batch.Text), token);
+                    break;
+                case "plan" when db is SqliteConnection:
+                    throw new InvalidOperationException(T("Execution plans need SQL Server. The SQLite sample has no SHOWPLAN.",
+                        "Los planes de ejecución requieren SQL Server. El ejemplo SQLite no tiene SHOWPLAN."));
                 case "query" when db != null:
-                    foreach (var batch in request.Batches ?? [])
+                    // An actual plan or I/O statistics wrap the run in fixed SET statements.
+                    var capture = Capture(db, request);
+                    planBudget = MaxPlansChars;
+                    try
                     {
-                        firstLine = batch.Line;
-                        running = batch.Text;
-                        for (int i = 0; i < batch.Count; i++)
+                        foreach (var (on, _) in capture) await SetOption(db, on, token);
+                        capturePlans = request.ActualPlan && db is SqlConnection;
+                        foreach (var batch in request.Batches ?? [])
                         {
-                            token.ThrowIfCancellationRequested();
-                            await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token);
+                            firstLine = batch.Line;
+                            running = batch.Text;
+                            for (int i = 0; i < batch.Count; i++)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }], token);
+                            }
                         }
+                    }
+                    finally
+                    {
+                        capturePlans = false;
+                        if (capture.Length > 0 && !await Restore(db!, capture.Reverse().Select(c => c.Off)))
+                            EndSession(request.ActualPlan ? "STATISTICS XML" : "STATISTICS IO, TIME");
                     }
                     break;
                 default:
@@ -312,7 +338,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         {
             var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
             // A line inside a procedure or dynamic SQL counts from that text, not the editor's.
-            if (request.Op == "query" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) && !DynamicSql().IsMatch(running))
+            if (request.Op is "query" or "plan" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) && !DynamicSql().IsMatch(running))
                 current.ErrorLine = line;
             var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
             current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
@@ -441,6 +467,11 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         do
         {
             if (reader.FieldCount == 0) continue;
+            if (capturePlans && IsShowplan(reader))
+            {
+                ReadPlans(reader, true, token);
+                continue;
+            }
             if (current.Sets.Count >= 32 || budget <= 0)
             {
                 Message(T("Result limit reached.", "Se alcanzó el límite de resultados visibles."));

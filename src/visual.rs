@@ -13,6 +13,22 @@ use warpui::{
     platform::TerminationMode,
 };
 
+/// A plan as the driver reports it, with each warning the Plan view highlights.
+const SAMPLE_PLAN: &str = r#"[{"actual":true,"xml":"<ShowPlanXML/>","statements":[{
+  "text":"SELECT o.Id, c.Name FROM dbo.Orders AS o JOIN dbo.Customers AS c ON c.Code = o.CustomerCode WHERE o.CustomerId = @id",
+  "type":"SELECT","cost":2.41,"rows":120,
+  "parameters":[{"name":"@id","compiled":"(7)","runtime":"(7)"}],
+  "conversions":["Seek Plan: CONVERT_IMPLICIT(nvarchar(20),[o].[CustomerCode],0)=[c].[Code]"],
+  "missing":[{"impact":87.4,"database":"[Sales]","schema":"[dbo]","table":"[Orders]",
+    "equality":["[CustomerId]"],"inequality":[],"include":["[CustomerCode]"]}],
+  "operators":[
+    {"depth":0,"physical":"Hash Match","logical":"Inner Join","rows":120,"executions":1,"actualRows":118,"actualExecutions":1,"cost":2.41,"spill":true},
+    {"depth":1,"physical":"Clustered Index Scan","logical":"Clustered Index Scan","object":"[dbo].[Orders]","index":"[PK_Orders]","alias":"[o]","rows":12,"executions":1,"actualRows":4800,"actualExecutions":1,"cost":1.9,"conversion":true},
+    {"depth":1,"physical":"Nested Loops","logical":"Inner Join","rows":900,"executions":1,"actualRows":900,"actualExecutions":1,"cost":0.4,"noJoinPredicate":true},
+    {"depth":2,"physical":"Index Seek","logical":"Index Seek","object":"[dbo].[Customers]","index":"[IX_Code]","alias":"[c]","rows":30,"executions":1,"actualRows":30,"actualExecutions":1,"cost":0.1},
+    {"depth":2,"physical":"Constant Scan","logical":"Constant Scan","rows":30,"executions":1,"actualRows":30,"actualExecutions":1,"cost":0.05}
+  ]}]}]"#;
+
 fn capture(view: &Studio, ctx: &mut Ctx<'_>, name: &'static str) -> oneshot::Receiver<Result<()>> {
     let (done, result) = oneshot::channel();
     if let Some(window) = ctx.windows().platform_window(view.window) {
@@ -565,6 +581,71 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             let rows: serde_json::Value = serde_json::from_str(&s.doc().json().unwrap().text)?;
             ensure!(rows[0]["Ciudad"] == "México" && rows[0]["Valor"] == 42);
         }
+        "plan-sample" => {
+            // The sample has no SHOWPLAN: Ctrl+L explains why and sends nothing.
+            let tabs = s.conn().tabs.len();
+            s.handle_action(
+                &Input::Key(Keystroke {
+                    key: "l".into(),
+                    ctrl: true,
+                    ..Default::default()
+                }),
+                ctx,
+            );
+            ensure!(s.doc().plan_view().is_some_and(|v| v.rows.is_empty()));
+            ensure!(!s.conn().busy && s.conn().tabs.len() == tabs);
+            ensure!(s.doc().result.sets.len() == 2, "the results stay");
+            ensure!(
+                s.notice
+                    .as_ref()
+                    .is_some_and(|(n, error)| !*error && n.contains("SQL Server"))
+            );
+        }
+        "plan-view" | "plan-view-es" => {
+            if stage == "plan-view-es" {
+                press(s, ctx, Cmd::SetLanguage(Language::Es));
+                press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            } else {
+                s.doc_mut().result.plans = serde_json::from_str(SAMPLE_PLAN)?;
+                press(s, ctx, Cmd::Plan);
+            }
+            let view = s.doc().plan_view().unwrap();
+            ensure!(view.rows.len() == 9, "{} rows", view.rows.len());
+            ensure!(view.rows.iter().filter(|r| !r.warnings.is_empty()).count() == 5);
+            press(s, ctx, Cmd::PlanRow(5));
+            ensure!(s.doc().plan_view().unwrap().selected == 5 && s.grid_focus);
+            ensure!(
+                s.doc()
+                    .plan_xml()
+                    .is_some_and(|x| x.starts_with("<ShowPlanXML"))
+            );
+        }
+        "plan-index" => {
+            let tabs = s.conn().tabs.len();
+            let row = s
+                .doc()
+                .plan_view()
+                .and_then(|v| v.rows.iter().position(|r| r.index.is_some()))
+                .ok_or_else(|| anyhow::anyhow!("No missing index row"))?;
+            press(s, ctx, Cmd::PlanIndex(row));
+            ensure!(s.conn().tabs.len() == tabs + 1 && !s.conn().busy);
+            ensure!(
+                s.doc()
+                    .editor
+                    .text
+                    .contains("CREATE NONCLUSTERED INDEX [IX_Orders_CustomerId]")
+            );
+            ensure!(s.doc().result.sets.is_empty() && s.conn().run.is_none());
+            press(s, ctx, Cmd::Close(s.conn().active));
+            press(s, ctx, Cmd::Tab(tabs - 1));
+            ensure!(s.doc().plan_view().is_some());
+        }
+        "plan-closed" => {
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+            press(s, ctx, Cmd::Results);
+            ensure!(s.desk.panel.is_none() && s.doc().grid().is_some());
+        }
         "query-history" => {
             use crate::queries::Act;
             // Only the two editor runs are recorded: not the sample's automatic
@@ -799,6 +880,11 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "editor",
                 "result",
                 "json-set",
+                "plan-sample",
+                "plan-view",
+                "plan-view-es",
+                "plan-index",
+                "plan-closed",
                 "query-history",
                 "query-history-es",
                 "query-history-open",

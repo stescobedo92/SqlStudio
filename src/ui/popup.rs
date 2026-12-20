@@ -74,6 +74,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Results", "Resultados"), "", Results),
             ("JSON", "", Json),
             (t("Messages", "Mensajes"), "", Messages),
+            ("Plan", "", Plan),
             (
                 t("Light theme", "Tema claro"),
                 mark(s.preferences.theme == Theme::Light),
@@ -98,6 +99,25 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         Menu::Query => vec![
             (t("Execute", "Ejecutar"), "F5", Run),
             (t("Cancel execution", "Detener"), "Esc", Stop),
+            (
+                t("Display estimated plan", "Mostrar plan estimado"),
+                "Ctrl+L",
+                EstimatePlan,
+            ),
+            (
+                t("Include actual plan", "Incluir plan real"),
+                if s.doc().actual_plan {
+                    "✓  Ctrl+M"
+                } else {
+                    "Ctrl+M"
+                },
+                ActualPlan,
+            ),
+            (
+                t("I/O and time statistics", "Estadísticas de E/S y tiempo"),
+                mark(s.doc().statistics),
+                Statistics,
+            ),
             (
                 t("Limit simple SELECT *", "Limitar SELECT * simple"),
                 mark(s.preferences.limit_simple),

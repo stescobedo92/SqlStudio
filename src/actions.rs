@@ -354,7 +354,9 @@ impl Studio {
             let t = self.t();
             let step = self.fonts.advance;
             let d = self.doc_mut();
-            if let Some(json) = d.json() {
+            if let Some(view) = d.plan_view() {
+                d.row = shifted(d.row, dy, view.rows.len().saturating_sub(m.plan_rows()));
+            } else if let Some(json) = d.json() {
                 if shift || dx.abs() > dy.abs() {
                     let cols = ((m.right - m.x - 40.) / step).max(1.) as usize;
                     d.col = shifted(
@@ -518,6 +520,12 @@ impl Studio {
             }
             return;
         }
+        if self.grid_focus && self.form.is_none() && self.doc().plan_view().is_some() {
+            if cmd == Cmd::Copy {
+                self.copy_plan(ctx);
+            }
+            return;
+        }
         if cmd == Cmd::Paste {
             let text = ctx.clipboard().read().plain_text;
             if !text.is_empty() {
@@ -674,6 +682,26 @@ impl Studio {
             }
             return;
         }
+        // The Plan view scrolls with the keys. F5, F8 and F3 keep their meaning.
+        if self.grid_focus
+            && !ctrl
+            && !matches!(key, "f5" | "f8" | "f3")
+            && let Some(view) = self.doc().plan_view()
+        {
+            let page = m.plan_rows();
+            let max = view.rows.len().saturating_sub(page);
+            let doc = self.doc_mut();
+            match key {
+                "up" => doc.row = doc.row.saturating_sub(1),
+                "down" => doc.row = (doc.row + 1).min(max),
+                "pageup" => doc.row = doc.row.saturating_sub(page),
+                "pagedown" => doc.row = (doc.row + page).min(max),
+                "home" => doc.row = 0,
+                "end" => doc.row = max,
+                _ => {}
+            }
+            return;
+        }
         let cmd = match (ctrl, key) {
             (true, "n") => Cmd::New,
             (true, "o") => Cmd::Open,
@@ -689,6 +717,8 @@ impl Studio {
             (true, "f") => Cmd::Find(false),
             (true, "h") if !k.shift => Cmd::Find(true),
             (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
+            (true, "l") => Cmd::EstimatePlan,
+            (true, "m") => Cmd::ActualPlan,
             (_, "f3") => Cmd::FindNext(!k.shift),
             _ => Cmd::Nothing,
         };
@@ -952,6 +982,9 @@ impl Studio {
                     SaveHistory => self.preferences.save_history = !self.preferences.save_history,
                     _ => unreachable!(),
                 }
+                if matches!(cmd, SetLanguage(_)) {
+                    self.refresh_plan_views();
+                }
                 if !self.checking_ui
                     && let Err(err) = self.preferences.save()
                 {
@@ -1056,6 +1089,20 @@ impl Studio {
             ReplaceAll => self.replace_all(),
             CloseFind => self.close_find(),
             GoToError => self.go_to_error(),
+            EstimatePlan => self.estimate_plan(ctx),
+            ActualPlan => self.toggle_capture(true),
+            Statistics => self.toggle_capture(false),
+            Plan => {
+                let t = self.t();
+                self.show_output = true;
+                self.doc_mut().show_plan(t);
+                self.grid_focus = true;
+            }
+            PlanBody => self.grid_focus = true,
+            PlanRow(row) => self.select_plan_row(row),
+            PlanIndex(row) => self.insert_plan_index(row),
+            CopyPlan => self.copy_plan(ctx),
+            SavePlan => self.save_plan(ctx),
             FormatSql => self.format_sql(ctx),
             ToggleComment => {
                 let m = self.metrics();

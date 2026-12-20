@@ -202,6 +202,8 @@ Result values stay local by default. Without sharing, the model learns only whet
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+Shift+H | Open the query history |
 | Ctrl+Space | Suggest names at the caret |
+| Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
+| Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
 | Shift+click / Shift+arrows | Select a range of result cells |
 | Shift + mouse wheel | Scroll horizontally |
@@ -242,6 +244,14 @@ Tables, views and procedures come from the active connection's loaded catalog. A
 
 Columns come from a read-only metadata query with fixed SQL and parameters: `sys.all_columns` on SQL Server, which also covers system views, and `pragma_table_info` on the sample. SQL Studio runs it only while the connection is idle and keeps the result per connection, database and object until **Refresh catalog** or a database change. A script you run during a lookup stops it and starts right after. While the connection is busy, only columns already loaded appear. Column lists stay on this computer.
 
+### Execution plans
+
+Choose **Query → Display estimated plan** or press **Ctrl+L** to see how SQL Server would run the selection, or the whole script, without running it. SQL Studio splits the script at `GO` and parses every batch with the T-SQL parser before it touches the session. A script is refused, with the line in **Messages** and **Go to line**, when a batch does not parse or when any statement changes `SHOWPLAN_ALL`, `SHOWPLAN_TEXT`, `SHOWPLAN_XML`, `STATISTICS XML`, `STATISTICS PROFILE`, `NOEXEC`, `PARSEONLY` or `FMTONLY`, even inside a block or a procedure body. Such a statement could turn the plan mode off, and the batches after it would run. Otherwise SQL Studio turns on `SET SHOWPLAN_XML` in its own command, sends each batch once, ignoring `GO 3` counts, and turns the option off again, also after an error or **Esc**. If it cannot turn it off, it closes the session instead of leaving it in plan mode, and you reconnect. In plan mode SQL Server compiles each statement and returns its plan without executing it, so an estimated plan needs no **Production** confirmation and stays out of the query history. A table that the script creates does not exist yet, so a later statement that uses it can report an error.
+
+Turn on **Query → Include actual plan** (**Ctrl+M**) to receive the plans of a tab's runs. The setting belongs to the tab and its menu item shows a check mark. Such a run is an ordinary run: it executes the script, waits for the **Production** confirmation when one applies, is recorded in the query history and reads `@@TRANCOUNT` afterwards. SQL Studio adds `SET STATISTICS XML ON` before it and `SET STATISTICS XML OFF` after it, and closes the session if that last statement fails. The plans move out of the result sets into the **Plan** tab, with the actual row counts. **Query → I/O and time statistics** adds `SET STATISTICS IO, TIME` around the tab's runs in the same way. Their reports appear in **Messages**.
+
+The **Plan** tab beside **Messages** shows each statement and its operators as indented rows, with the physical and logical operator, the object or index, the estimated rows for all executions, the actual rows of an actual plan, the operator's share of its statement's estimated cost and the estimated subtree cost. Highlighted rows mark implicit conversions, spills to tempdb, joins without a join predicate and estimates that differ from the actual rows by 10× or more. SQL Server's missing index suggestions appear as `CREATE INDEX` text with every name in brackets. **Insert in new tab** opens one for review and never runs it. Scroll with the wheel or the arrow keys. Click a row to select its plan, then use **Copy XML** or **Ctrl+C**, or **Save .sqlplan** to open it in SQL Server Management Studio. SQL Studio reads the XML with a parser that refuses DTDs and external entities. It keeps up to 256 plans per run, 8 MiB per plan and 32 MiB in all. A larger plan shows **plan too large to show**. The SQLite sample has no execution plans, and its **Plan** tab says so.
+
 ### Copy query results as JSON
 
 Select **JSON** beside **Results** to view the loaded rows as an array of objects. Choose **Copy JSON** or press **Ctrl+C** (**⌘C** on Mac) with the JSON pane focused. Scroll with the wheel or arrow keys. Use **Shift + wheel** for long lines. The result-set arrows also work in JSON view.
@@ -252,7 +262,7 @@ SQL numbers, booleans and nulls retain their types. Dates and binary values use 
 
 ### Limits
 
-The editor accepts files up to 4 MiB. Editor commands have a 60-second timeout. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
+The editor accepts files up to 4 MiB. Editor commands and each batch of an estimated plan have a 60-second timeout. Database creation allows 180 seconds. The viewer holds up to 32 result sets, 1,000 rows per set and 256 columns, with a shared budget of about four million characters. Large cells are shortened at 8,192 UTF-16 code units or 4,096 binary bytes. Check **Messages** and the **(limit)** indicator. Page through large datasets in SQL to retrieve more rows.
 
 ## Build from source
 
@@ -279,6 +289,7 @@ cargo test --locked --all-targets
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
+| Execution plans | [Plan rows and warnings](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 
 ### Optional verification
 

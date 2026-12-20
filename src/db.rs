@@ -105,6 +105,12 @@ pub enum Request {
     Classify {
         batches: Vec<crate::editor::Batch>,
     },
+    /// The estimated plan of the batches. The driver refuses any batch that
+    /// does not parse or changes a plan option, then compiles each batch once
+    /// under SHOWPLAN_XML, which executes nothing.
+    Plan {
+        batches: Vec<crate::editor::Batch>,
+    },
     /// Parses and lays out the batches. Never runs them.
     Format {
         batches: Vec<crate::editor::Batch>,
@@ -226,6 +232,30 @@ pub struct Reply {
     pub read_only: bool,
     #[serde(default)]
     pub formatted: Vec<Formatted>,
+    /// The estimated plan, or the actual plans of an editor run.
+    #[serde(default)]
+    pub plans: Vec<crate::plan::Plan>,
+}
+
+/// How an editor run executes. The flags travel with the Query request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunOptions {
+    /// Query → Limit simple SELECT *.
+    pub limit_simple: bool,
+    /// Query → Include actual plan: SET STATISTICS XML around the run.
+    pub actual_plan: bool,
+    /// Query → I/O and time statistics: SET STATISTICS IO, TIME around the run.
+    pub statistics: bool,
+}
+
+impl Default for RunOptions {
+    fn default() -> Self {
+        Self {
+            limit_simple: true,
+            actual_plan: false,
+            statistics: false,
+        }
+    }
 }
 
 /// One formatted batch, or the reason it stays as typed: `comments` or `tokens`.
@@ -371,7 +401,22 @@ impl Bridge {
         request: Request,
         language: Language,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(move || Ok(request), language, true, None, None)
+        self.send_with(
+            move || Ok(request),
+            language,
+            RunOptions::default(),
+            None,
+            None,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn send_run(
+        &self,
+        request: Request,
+        options: RunOptions,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        self.send_with(move || Ok(request), Language::En, options, None, None)
     }
 
     pub fn send_chat(
@@ -380,7 +425,13 @@ impl Bridge {
         language: Language,
         events: std::sync::mpsc::Sender<Activity>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(move || Ok(request), language, true, None, Some(events))
+        self.send_with(
+            move || Ok(request),
+            language,
+            RunOptions::default(),
+            None,
+            Some(events),
+        )
     }
 
     pub fn send_progressive(
@@ -390,13 +441,22 @@ impl Bridge {
         limit_simple: bool,
         first: oneshot::Sender<Reply>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        self.send_with(
-            move || Ok(request),
-            language,
+        let options = RunOptions {
             limit_simple,
-            Some(first),
-            None,
-        )
+            ..RunOptions::default()
+        };
+        self.send_options(request, language, options, first)
+    }
+
+    /// Like `send_progressive`, with every option of an editor run.
+    pub fn send_options(
+        &self,
+        request: Request,
+        language: Language,
+        options: RunOptions,
+        first: oneshot::Sender<Reply>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        self.send_with(move || Ok(request), language, options, Some(first), None)
     }
 
     pub fn reconnect(
@@ -413,7 +473,7 @@ impl Bridge {
         )))
             },
             language,
-            true,
+            RunOptions::default(),
             None,
             None,
         )
@@ -423,7 +483,7 @@ impl Bridge {
         &self,
         prepare: F,
         language: Language,
-        limit_simple: bool,
+        options: RunOptions,
         mut first: Option<oneshot::Sender<Reply>>,
         events: Option<std::sync::mpsc::Sender<Activity>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
@@ -433,6 +493,9 @@ impl Bridge {
             progress: bool,
             #[serde(rename = "limitSimple")]
             limit_simple: bool,
+            #[serde(rename = "actualPlan")]
+            actual_plan: bool,
+            statistics: bool,
             #[serde(rename = "ownerPid")]
             owner_pid: u32,
             #[serde(flatten)]
@@ -448,7 +511,10 @@ impl Bridge {
                 let mut line = serde_json::to_vec(&Envelope {
                     language,
                     progress: first.is_some() || events.is_some(),
-                    limit_simple,
+                    limit_simple: options.limit_simple,
+                    // Only an editor run carries these. The driver ignores them elsewhere.
+                    actual_plan: options.actual_plan && matches!(request, Request::Query { .. }),
+                    statistics: options.statistics && matches!(request, Request::Query { .. }),
                     owner_pid: std::process::id(),
                     request: &request,
                 })?;
@@ -943,6 +1009,31 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_has_no_plans_and_keeps_working() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let plan = block_on(session.send(Request::Plan {
+            batches: texts(&["DELETE FROM Orders;"]),
+        }))?;
+        assert!(plan.connected && plan.plans.is_empty(), "{plan:?}");
+        assert!(plan.error.unwrap().contains("need SQL Server"));
+        let options = RunOptions {
+            actual_plan: true,
+            statistics: true,
+            ..RunOptions::default()
+        };
+        let count = block_on(session.send_run(
+            Request::Query {
+                batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
+            },
+            options,
+        ))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        assert!(count.plans.is_empty() && count.error.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn sample_sessions_always_report_no_open_transaction() -> Result<()> {
         let session = Bridge::open(Language::En.translator())?;
         assert_eq!(block_on(session.send(Request::demo()))?.transactions, None);
@@ -1077,6 +1168,181 @@ mod tests {
         );
         let exists = script(&session, "SELECT OBJECT_ID('tempdb..#fmt');")?;
         assert_eq!(exists.sets[0].rows[0][0], None);
+        Ok(())
+    }
+
+    fn estimate(session: &Bridge, sql: &str) -> Result<Reply> {
+        block_on(session.send(Request::Plan {
+            batches:
+                crate::editor::batches(sql).map_err(|line| anyhow::anyhow!("GO on line {line}"))?,
+        }))
+    }
+
+    fn exists(session: &Bridge, table: &str) -> Result<bool> {
+        let sql = format!("SELECT OBJECT_ID('tempdb..{table}');");
+        Ok(script(session, &sql)?.sets[0].rows[0][0].is_some())
+    }
+
+    fn showplan_is_off(session: &Bridge) -> Result<()> {
+        let one = script(session, "SELECT 1 AS one;")?;
+        ensure!(one.error.is_none() && one.plans.is_empty(), "{one:?}");
+        ensure!(one.sets[0].rows[0][0].as_deref() == Some("1"), "{one:?}");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_estimated_plan_executes_nothing() -> Result<()> {
+        let session = local_server()?;
+        let reply = estimate(&session, "CREATE TABLE #p (i int); INSERT #p VALUES (1);")?;
+        assert!(reply.connected && reply.sets.is_empty(), "{reply:?}");
+        assert!(!exists(&session, "#p")?, "the estimated plan created #p");
+        // Dynamic SQL and USE do not run under SHOWPLAN either.
+        let reply = estimate(
+            &session,
+            "EXEC('CREATE TABLE #d (i int)');\nGO\nUSE master;\nGO\nSELECT 1;",
+        )?;
+        assert!(reply.error.is_none() && reply.plans.len() == 3, "{reply:?}");
+        assert_eq!(reply.database, "tempdb");
+        assert!(!exists(&session, "#d")?);
+        // An estimated plan is never in the reply's results and reads @@TRANCOUNT after OFF.
+        assert_eq!(reply.transactions, Some(0));
+        showplan_is_off(&session)
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_estimated_plan_refuses_scripts_that_turn_showplan_off() -> Result<()> {
+        let session = local_server()?;
+        let refused = estimate(
+            &session,
+            "SELECT 1;\nGO\nSET SHOWPLAN_XML OFF\nGO\nCREATE TABLE #q (i int);",
+        )?;
+        assert!(refused.connected && refused.plans.is_empty(), "{refused:?}");
+        assert_eq!(refused.error_line, Some(3));
+        let error = refused.error.unwrap();
+        assert!(
+            error.starts_with("Estimated plan refused · line 3\n"),
+            "{error}"
+        );
+        assert!(error.contains("SHOWPLAN_XML"));
+        assert!(!exists(&session, "#q")?, "a refused plan ran its script");
+        for sql in [
+            "SET NOEXEC ON;\nSELECT 1;",
+            "SET STATISTICS XML ON;",
+            "IF 1 = 1\n    SET FMTONLY OFF;",
+        ] {
+            assert!(estimate(&session, sql)?.error.is_some(), "{sql}");
+        }
+        let syntax = estimate(&session, "SELECT 1;\nGO\nSELECT 2 +")?;
+        assert_eq!(syntax.error_line, Some(3));
+        assert!(syntax.error.unwrap().starts_with("Syntax error · line 3\n"));
+        showplan_is_off(&session)
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_showplan_is_off_after_good_and_failed_plans() -> Result<()> {
+        let session = local_server()?;
+        let good = estimate(&session, "SELECT name FROM sys.objects;")?;
+        assert!(good.error.is_none() && good.plans.len() == 1, "{good:?}");
+        showplan_is_off(&session)?;
+        let failed = estimate(
+            &session,
+            "SELECT 1;\nGO\nSELECT * FROM dbo.no_such_table_for_plans;",
+        )?;
+        assert!(failed.error.is_some() && failed.connected, "{failed:?}");
+        assert_eq!(failed.error_line, Some(3));
+        showplan_is_off(&session)?;
+        // A cancelled plan turns SHOWPLAN off as well.
+        let wait = session.send(Request::Plan {
+            batches: (0..400)
+                .map(|i| crate::editor::Batch {
+                    text: format!("SELECT COUNT(*) FROM sys.all_columns a CROSS JOIN sys.all_columns b WHERE a.column_id = {i};"),
+                    count: 1,
+                    line: i + 1,
+                })
+                .collect(),
+        });
+        thread::sleep(std::time::Duration::from_millis(150));
+        session.cancel(Language::En.translator())?;
+        let cancelled = block_on(wait)?;
+        assert!(cancelled.connected, "{cancelled:?}");
+        showplan_is_off(&session)
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_estimated_join_has_a_tree_with_costs() -> Result<()> {
+        let session = local_server()?;
+        let reply = estimate(
+            &session,
+            "SELECT o.name, c.name\nFROM sys.objects AS o\nJOIN sys.columns AS c ON c.object_id = o.object_id;",
+        )?;
+        assert!(reply.error.is_none(), "{reply:?}");
+        let plan = &reply.plans[0];
+        assert!(!plan.actual && plan.error.is_none() && !plan.too_large);
+        assert!(plan.xml.as_deref().unwrap().starts_with("<ShowPlanXML"));
+        let statement = &plan.statements[0];
+        assert_eq!(statement.kind, "SELECT");
+        assert!(statement.cost.unwrap() > 0.);
+        let root = &statement.operators[0];
+        assert!(
+            root.depth == 0 && root.cost > 0. && !root.physical.is_empty(),
+            "{root:?}"
+        );
+        assert!(
+            statement
+                .operators
+                .iter()
+                .any(|o| o.depth > 0 && o.object.is_some())
+        );
+        assert!(statement.operators.iter().all(|o| o.actual_rows.is_none()));
+        let rows = crate::plan::rows(&reply.plans, Language::En.translator());
+        assert!(rows.iter().any(|r| r.cost.is_some_and(|c| c > 0.)));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_actual_plan_returns_rows_and_counts() -> Result<()> {
+        let session = local_server()?;
+        let run = |sql: &str, options: RunOptions| {
+            block_on(session.send_run(
+                Request::Query {
+                    batches: texts(&[sql]),
+                },
+                options,
+            ))
+        };
+        let traced = RunOptions {
+            actual_plan: true,
+            statistics: true,
+            ..RunOptions::default()
+        };
+        let reply = run(
+            "SELECT TOP (3) name FROM sys.objects ORDER BY object_id;\nSELECT 42 AS answer FROM sys.databases WHERE name = 'master';",
+            traced,
+        )?;
+        assert!(reply.error.is_none(), "{reply:?}");
+        assert_eq!(reply.sets.len(), 2, "plans stay out of the results");
+        assert_eq!(reply.sets[0].rows.len(), 3);
+        assert_eq!(reply.sets[1].rows[0][0].as_deref(), Some("42"));
+        assert!(reply.plans.len() == 2 && reply.plans.iter().all(|p| p.actual));
+        let top = &reply.plans[0].statements[0].operators[0];
+        assert_eq!(top.actual_rows, Some(3.), "{top:?}");
+        assert!(
+            reply.messages.iter().any(|m| m.contains("CPU time")),
+            "{:?}",
+            reply.messages
+        );
+        assert_eq!(reply.transactions, Some(0));
+        let plain = run("SELECT 1 AS one;", RunOptions::default())?;
+        assert!(
+            plain.plans.is_empty() && plain.messages.is_empty(),
+            "{plain:?}"
+        );
+        assert_eq!(plain.sets[0].rows[0][0].as_deref(), Some("1"));
         Ok(())
     }
 

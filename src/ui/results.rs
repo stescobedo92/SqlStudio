@@ -1,6 +1,7 @@
 use super::*;
-use crate::studio::Output;
+use crate::studio::{Output, PlanView};
 use sql_studio::db::Grid;
+use sql_studio::plan::{Kind, Warning, number};
 
 fn column_widths(grid: &Grid, first: usize, available: f32) -> Vec<f32> {
     let mut widths = vec![];
@@ -30,6 +31,21 @@ fn column_widths(grid: &Grid, first: usize, available: f32) -> Vec<f32> {
         }
     }
     widths
+}
+
+/// Splits a note into lines of at most `chars` characters, between words.
+fn wrap(text: &str, chars: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= chars => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.into()),
+        }
+    }
+    lines
 }
 
 impl Canvas<'_> {
@@ -62,11 +78,12 @@ impl Canvas<'_> {
                 Cmd::Messages,
                 matches!(doc.output, Output::Messages),
             ),
+            ("Plan", "activity.svg", Cmd::Plan, doc.plan_view().is_some()),
         ] {
             if cmd == Cmd::Json && doc.grid().is_none() {
                 continue;
             }
-            let w = if cmd == Cmd::Json {
+            let w = if matches!(cmd, Cmd::Json | Cmd::Plan) {
                 if tiny { 66. } else { 83. }
             } else if tiny {
                 80.
@@ -95,6 +112,9 @@ impl Canvas<'_> {
                 active,
             );
             tx += w;
+        }
+        if let Some(view) = doc.plan_view() {
+            return self.plan(s, view, tx);
         }
         if doc.result.sets.len() > 1 {
             let n = doc.result.sets.len();
@@ -283,6 +303,214 @@ impl Canvas<'_> {
                 DIM,
             );
         }
+    }
+
+    /// The Plan tab: each statement's operator tree as indented rows, with its
+    /// estimates, costs and highlighted warnings. Nothing here runs SQL.
+    fn plan(&mut self, s: &Studio, view: &PlanView, tabs_end: f32) {
+        let m = self.m;
+        let t = s.t();
+        let doc = s.doc();
+        let (x, y) = (m.x, m.split);
+        let plans = &doc.result.plans;
+        if !plans.is_empty() {
+            let labels = m.w - tabs_end > 420.;
+            let mut right = m.w - 6.;
+            for (icon, label, cmd, width) in [
+                (
+                    "download.svg",
+                    t("Save .sqlplan", "Guardar .sqlplan"),
+                    Cmd::SavePlan,
+                    136.,
+                ),
+                ("copy.svg", t("Copy XML", "Copiar XML"), Cmd::CopyPlan, 106.),
+            ] {
+                let w = if labels { width } else { 32. };
+                right -= w;
+                if right < tabs_end {
+                    break;
+                }
+                self.tool(
+                    r(right, y + 4., w, 28.),
+                    icon,
+                    if labels { label } else { "" },
+                    cmd,
+                    DIM,
+                );
+                right -= 4.;
+            }
+        }
+        if view.rows.is_empty() {
+            let note = if s.conn().demo() {
+                crate::studio::sample_has_no_plans(t)
+            } else if matches!(doc.status, crate::studio::Status::Executing) {
+                t("Loading the plan…", "Cargando el plan…")
+            } else {
+                t(
+                    "Press Ctrl+L for the estimated plan, which runs nothing, or turn on Query → Include actual plan (Ctrl+M) and run the query.",
+                    "Pulsa Ctrl+L para ver el plan estimado, que no ejecuta nada, o activa Consulta → Incluir plan real (Ctrl+M) y ejecuta la consulta.",
+                )
+            };
+            let chars = ((m.w - x - 40.) / 7.2).max(20.) as usize;
+            for (i, line) in wrap(note, chars).iter().enumerate() {
+                self.label(x + 20., y + 55. + i as f32 * 22., m.w - x - 40., line, DIM);
+            }
+            return;
+        }
+        let actual = plans.iter().any(|p| p.actual);
+        let width = m.w - x - 24.;
+        // A narrow pane drops the subtree, then the warnings text: rows with
+        // warnings stay tinted and marked, and the status bar names them on hover.
+        let narrow = width < 640.;
+        let numbers = [
+            (t("Est. rows", "Filas est."), 86.),
+            (
+                t("Actual rows", "Filas reales"),
+                if actual { 86. } else { 0. },
+            ),
+            (t("Cost", "Costo"), 54.),
+            (t("Subtree", "Subárbol"), if narrow { 0. } else { 76. }),
+        ];
+        let fixed: f32 = numbers.iter().map(|(_, w)| w).sum();
+        let rest = (width - fixed).max(120.);
+        let (name_w, object_w, warn_w) = if rest < 380. {
+            (rest * 0.6, rest * 0.4, 0.)
+        } else {
+            (rest * 0.36, rest * 0.28, rest * 0.36)
+        };
+        let warn_x = x + 12. + name_w + object_w + fixed;
+        let head = y + 36.;
+        self.rect(r(x, head, m.w - x, LINE + 4.), GRID_HEADER);
+        self.rect(r(x, head + LINE + 3., m.w - x, 1.), EDGE);
+        self.hit(r(x, y + 36., m.w - x, m.end - y - 36.), Cmd::PlanBody);
+        let mut px = x + 12.;
+        for (title, w) in [
+            (t("Operator", "Operador"), name_w),
+            (t("Object or index", "Objeto o índice"), object_w),
+        ]
+        .into_iter()
+        .chain(numbers)
+        .chain([(t("Warnings", "Advertencias"), warn_w)])
+        {
+            if w > 0. {
+                self.text(r(px, head + 4., w - 8., 19.), title, DIM, 12.5, true);
+            }
+            px += w;
+        }
+        let page = m.plan_rows();
+        let top = doc.row.min(view.rows.len().saturating_sub(page));
+        let start = head + LINE + 4.;
+        for (i, row) in view.rows.iter().enumerate().skip(top).take(page) {
+            let py = start + (i - top) as f32 * LINE;
+            let area = r(x, py, m.w - x - 12., LINE);
+            if i == view.selected && s.grid_focus {
+                self.rect(area, SELECTED);
+            } else if !row.warnings.is_empty() {
+                self.rect(area, NULL_CELL);
+            } else if row.kind == Kind::Statement || row.kind == Kind::Plan {
+                self.rect(area, FAINT);
+            }
+            self.hit(area, Cmd::PlanRow(i));
+            let indent = (row.depth.min(24) as f32) * 14.;
+            let bold = matches!(row.kind, Kind::Statement | Kind::Plan);
+            let color = match row.kind {
+                Kind::Plan => DIM,
+                Kind::Note if !row.warnings.is_empty() => GOLD,
+                Kind::Note => DIM,
+                _ => INK,
+            };
+            let span = match row.kind {
+                Kind::Operator => name_w,
+                Kind::Statement => name_w + object_w,
+                _ => m.w - x - 40.,
+            };
+            let mut label_w = (span - indent - 8.).max(10.);
+            if row.index.is_some() {
+                // A suggested index is text: this only opens it in a new tab.
+                let button = if m.w - x > 640. { 150. } else { 32. };
+                let bx = x + 12. + span - button - 16.;
+                label_w = (bx - x - 12. - indent - 8.).max(10.);
+                self.tool(
+                    r(bx, py, button, LINE),
+                    "file-plus.svg",
+                    if button > 40. {
+                        t("Insert in new tab", "Insertar en pestaña")
+                    } else {
+                        ""
+                    },
+                    Cmd::PlanIndex(i),
+                    BLUE,
+                );
+            }
+            if !row.warnings.is_empty() && row.kind == Kind::Operator {
+                self.text(
+                    r(x + 12. + indent - 12., py + 3., 12., 18.),
+                    "!",
+                    RED,
+                    13.,
+                    true,
+                );
+            }
+            self.text(
+                r(x + 12. + indent, py + 3., label_w, 18.),
+                &row.label,
+                color,
+                13.,
+                bold,
+            );
+            if row.kind == Kind::Operator {
+                self.text(
+                    r(x + 12. + name_w, py + 3., object_w - 8., 18.),
+                    &row.object,
+                    DIM,
+                    13.,
+                    false,
+                );
+            }
+            if matches!(row.kind, Kind::Operator | Kind::Statement) {
+                let mut nx = x + 12. + name_w + object_w;
+                let values = [
+                    row.estimated.map(number),
+                    row.actual.map(number),
+                    row.cost.map(|c| format!("{c:.0}%")),
+                    row.subtree.map(number),
+                ];
+                for ((_, w), value) in numbers.iter().zip(values) {
+                    if *w > 0.
+                        && let Some(value) = value
+                    {
+                        self.text(r(nx, py + 3., w - 10., 18.), value, INK, 13., false);
+                    }
+                    nx += w;
+                }
+                if row.kind == Kind::Operator && warn_w > 20. && !row.warnings.is_empty() {
+                    let text = row
+                        .warnings
+                        .iter()
+                        .map(|w| w.label(t))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let tone = if row
+                        .warnings
+                        .iter()
+                        .all(|w| matches!(w, Warning::Misestimate { .. }))
+                    {
+                        GOLD
+                    } else {
+                        RED
+                    };
+                    self.text(r(warn_x, py + 3., warn_w, 18.), text, tone, 13., false);
+                }
+            }
+        }
+        self.scroller(
+            m.w - 10.,
+            start,
+            m.end - start - 6.,
+            top,
+            page,
+            view.rows.len(),
+        );
     }
 
     // Filter box, visible row count and the totals of the selected cells.

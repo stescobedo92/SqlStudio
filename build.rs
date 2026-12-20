@@ -34,6 +34,7 @@ fn main() {
         "Sample.cs",
         "Guard.cs",
         "Format.cs",
+        "Plans.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

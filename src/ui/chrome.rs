@@ -228,7 +228,20 @@ impl Canvas<'_> {
 
         let bottom = m.end;
         let ready = d.status.label(t, d.result.affected);
+        // A Plan row names its warnings, also when the pane is too narrow for them.
+        let row_hint = match s.hover {
+            Cmd::PlanRow(i) => d
+                .plan_view()
+                .and_then(|v| v.rows.get(i))
+                .filter(|row| !row.warnings.is_empty())
+                .map(|row| {
+                    let warnings: Vec<_> = row.warnings.iter().map(|w| w.label(t)).collect();
+                    format!("{} · {}", row.label, warnings.join(" · "))
+                }),
+            _ => None,
+        };
         let hint = match s.hover {
+            Cmd::PlanRow(_) => row_hint.as_deref(),
             Cmd::Tool(Tool::Prompt(Dialog::Filter)) => Some(t("Filter objects", "Filtrar objetos")),
             Cmd::Tool(Tool::Prompt(Dialog::Database)) => {
                 Some(crate::workbench::create_title(conn.azure, t))
@@ -248,6 +261,18 @@ impl Canvas<'_> {
             Cmd::Tool(Tool::ExplainResult) => Some(t(
                 "Send the SQL and result preview to the selected assistant",
                 "Enviar el SQL y la vista previa al asistente seleccionado",
+            )),
+            Cmd::CopyPlan => Some(t(
+                "Copy the selected plan's XML",
+                "Copiar el XML del plan seleccionado",
+            )),
+            Cmd::SavePlan => Some(t(
+                "Save the selected plan as a .sqlplan file",
+                "Guardar el plan seleccionado como archivo .sqlplan",
+            )),
+            Cmd::PlanIndex(_) => Some(t(
+                "Insert this index in a new tab. SQL Studio never runs it",
+                "Insertar este índice en una pestaña nueva. SQL Studio nunca lo ejecuta",
             )),
             Cmd::Report(report) => Some(report.label(t)),
             Cmd::Disconnect => Some(t("Disconnect", "Desconectar")),

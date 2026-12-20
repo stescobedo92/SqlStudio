@@ -13,9 +13,11 @@ use std::{
 mod connections;
 mod find;
 mod format;
+mod plan;
 mod safety;
 mod view;
 pub use find::Find;
+pub use plan::{PlanView, sample_has_no_plans};
 pub use safety::{Guarded, transaction_count};
 pub use view::GridView;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
@@ -145,6 +147,20 @@ pub enum Cmd {
     /// Ctrl+Space in the editor.
     Suggest,
     Complete(usize),
+    /// Query → Display estimated plan (Ctrl+L). Executes nothing.
+    EstimatePlan,
+    /// Query → Include actual plan (Ctrl+M), for the current tab.
+    ActualPlan,
+    /// Query → I/O and time statistics, for the current tab.
+    Statistics,
+    /// The Plan output tab.
+    Plan,
+    PlanBody,
+    PlanRow(usize),
+    /// Inserts the suggested index on this Plan row into a new tab. Never runs it.
+    PlanIndex(usize),
+    CopyPlan,
+    SavePlan,
 }
 
 #[derive(Default)]
@@ -292,6 +308,8 @@ pub enum Status {
     Saved,
     Copied,
     Affected,
+    /// An estimated plan arrived. Nothing ran.
+    Estimated,
 }
 
 impl Status {
@@ -311,6 +329,10 @@ impl Status {
             Self::Cancelling => t("Cancelling…", "Cancelando…"),
             Self::Saved => t("File saved", "Archivo guardado"),
             Self::Copied => t("Copied to clipboard", "Copiado al portapapeles"),
+            Self::Estimated => t(
+                "Estimated plan ready · nothing was executed",
+                "Plan estimado listo · no se ejecutó nada",
+            ),
             Self::Affected => {
                 return format!(
                     "{} · {} {}",
@@ -332,6 +354,7 @@ pub enum Output {
     Table,
     Messages,
     Json(JsonView),
+    Plan(PlanView),
 }
 
 pub struct Document {
@@ -357,6 +380,10 @@ pub struct Document {
     pub status: Status,
     /// Editor line where the last run's SQL started, for its error line.
     pub origin: usize,
+    /// Query → Include actual plan, for this tab's runs (Ctrl+M).
+    pub actual_plan: bool,
+    /// Query → I/O and time statistics, for this tab's runs.
+    pub statistics: bool,
 }
 
 impl Document {
@@ -379,6 +406,8 @@ impl Document {
             filtering: false,
             status: Status::Ready,
             origin: 0,
+            actual_plan: false,
+            statistics: false,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -894,6 +923,7 @@ impl Studio {
     ) {
         let recorded = self.connections[i].take_run(&request);
         let creating = matches!(request, Request::Create { .. });
+        let estimate = matches!(request, Request::Plan { .. });
         let catalog = matches!(request, Request::Catalog { .. });
         let members = if let Request::Members {
             ref schema,
@@ -928,6 +958,7 @@ impl Studio {
         let query =
             creating || matches!(request, Request::Query { .. } | Request::AgentQuery { .. });
         let t = self.t();
+        let options = self.connections[i].run_options(tab, self.preferences.limit_simple);
         let session = &mut self.connections[i];
         if session.busy {
             // An autocompletion lookup only reads metadata. Stop it and start
@@ -955,17 +986,14 @@ impl Studio {
         session.generation += 1;
         let generation = session.generation;
         let (first, preview) = futures::channel::oneshot::channel();
-        let task = driver.send_progressive(
-            request,
-            self.preferences.language,
-            self.preferences.limit_simple,
-            first,
-        );
+        let task = driver.send_options(request, self.preferences.language, options, first);
         session.busy = true;
-        if query {
+        if query || estimate {
             session.tabs[tab].status = Status::Executing;
             session.tabs[tab].result = Reply::default();
             session.tabs[tab].output = Output::Table;
+        }
+        if query {
             ctx.spawn(preview, move |s, reply, ctx| {
                 if let Ok(reply) = reply
                     && let Some(i) = s.index_of(id)
@@ -1061,16 +1089,20 @@ impl Studio {
                     && session.active == tab
                     && s.desk.panel == Some(crate::workbench::Panel::Chat);
             }
-            if query || reply.error.is_some() {
+            if query || estimate || reply.error.is_some() {
                 d.status = if reply.cancelled {
                     Status::Cancelled
                 } else if reply.error.is_some() {
                     Status::Failed
+                } else if estimate {
+                    Status::Estimated
                 } else if reply.sets.is_empty() {
                     Status::Affected
                 } else {
                     Status::Done
                 };
+                let plans =
+                    reply.error.is_none() && reply.sets.is_empty() && !reply.plans.is_empty();
                 d.output = if reply.error.is_some() || reply.sets.is_empty() {
                     Output::Messages
                 } else {
@@ -1079,6 +1111,9 @@ impl Studio {
                 d.result = reply;
                 d.set = 0;
                 d.reset_grid();
+                if plans {
+                    d.show_plan(s.preferences.language.translator());
+                }
                 if s.current == i && session.active == tab {
                     s.show_output = true;
                 }

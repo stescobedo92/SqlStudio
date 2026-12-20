@@ -79,6 +79,10 @@ impl Metrics {
     pub fn json_rows(&self) -> usize {
         ((self.end - self.split - 48.) / LINE).max(1.) as usize
     }
+    /// Rows of the Plan view below its column titles.
+    pub fn plan_rows(&self) -> usize {
+        ((self.end - self.split - 48. - LINE) / LINE).max(1.) as usize
+    }
 
     pub fn new(s: &Studio) -> Self {
         let (w, h) = s.size.get();
