@@ -96,7 +96,7 @@ Incluso en un resultado editable, estas celdas no se pueden editar. Selecciona u
 
 6. Haz clic en **Aplicar** o pulsa **Ctrl+Shift+Enter**. La barra de estado informa, por ejemplo, **4 cambios aplicados en una transacción.**
 
-7. La cuadrícula sigue mostrando las filas como se cargaron, con los valores aplicados encima, y la barra de edición ofrece **Actualizar**. **Actualizar** vuelve a ejecutar la consulta que cargó la cuadrícula, con las mismas comprobaciones que cualquier ejecución. SQL Studio nunca la vuelve a ejecutar por su cuenta.
+7. La cuadrícula sigue mostrando las filas como se cargaron, con los valores aplicados encima, y la barra de edición ofrece **Actualizar**. **Actualizar** vuelve a ejecutar la consulta que cargó la cuadrícula, con las mismas comprobaciones que cualquier ejecución. SQL Studio nunca la vuelve a ejecutar por su cuenta. Una consulta con [parámetros](/es/run/parameters) vuelve a pedir sus valores.
 
 8. Haz clic en **Listo** para dejar de editar. Mientras haya cambios esperando a aplicarse, **Listo** te pide que antes los apliques o los reviertas.
 

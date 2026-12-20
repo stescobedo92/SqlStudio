@@ -99,6 +99,7 @@ Export all rows executes your SQL exactly like **Execute**:
 
 - On SQL Server, the [T-SQL analysis](/editor/analysis) reads the script first. An `UPDATE` or `DELETE` without `WHERE` asks **Run without WHERE?**, and a script it can't read asks **Run without a check?**. Cancel and nothing is exported. See [UPDATE or DELETE without WHERE](/run/production#update-or-delete-without-where).
 - On a **Production** connection, SQL Studio checks the script first. Unless every statement only reads, it asks **Run on Production?**, and the export starts only after **Run on Production**. Cancel that question and nothing is exported. See [Production guard](/run/production).
+- A script that uses `@variables` it never declares asks for their values first, and the file holds only the rows they select. The values go to the server as parameters, never as SQL. Cancel and nothing is exported. See [Query parameters](/run/parameters#export-all-rows-and-refresh).
 - The run is recorded in the [query history](/run/history).
 - Afterwards SQL Studio reads `@@TRANCOUNT`, so an open transaction shows its badge as usual. See [Transactions](/run/transactions).
 - **Include actual plan** and **I/O and time statistics** keep working.

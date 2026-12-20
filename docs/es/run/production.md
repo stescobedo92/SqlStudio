@@ -29,6 +29,8 @@ Cuando pulsas **F5** o **Ctrl+Enter**, o eliges **Ejecutar**, en una conexión d
 
 La comprobación es estricta a propósito: solo dice "solo lectura" cuando puede demostrarlo. Ante la duda, pregunta.
 
+Cuando el script usa `@variables` que nunca declara, primero va el [diálogo de parámetros](/es/run/parameters) y después la comprobación. La comprobación solo lee el texto SQL, así que un parámetro nunca hace que un script sea de solo lectura, y la ejecución confirmada recibe exactamente los valores que diste.
+
 ## Qué cuenta como solo lectura
 
 Un script se ejecuta sin preguntar solo cuando **todas** sus instrucciones son de estos tipos:

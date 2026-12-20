@@ -93,6 +93,20 @@ Un archivo solo está completo cuando toda la ejecución termina bien. Consulta 
 
 Las entradas más antiguas caducan primero. Consulta [Historial de consultas](/es/run/history).
 
+## Parámetros de consulta
+
+| Qué | Límite |
+| --- | --- |
+| Parámetros por ejecución | 100 |
+| Un valor | Una línea, 64 KiB |
+| `nvarchar(n)` | `n` de 1 a 4000 unidades de código UTF-16, o `max` |
+| `varchar(n)` | `n` de 1 a 8000 caracteres, o `max` |
+| `decimal(p,s)` | Precisión de 1 a 38, escala de 0 a la precisión |
+| Campo del tipo | 40 bytes |
+| Filas visibles a la vez | Hasta 8. Desplázate para ver más. |
+
+Consulta [Parámetros de consulta](/es/run/parameters).
+
 ## Historial de chats
 
 | Qué | Límite |

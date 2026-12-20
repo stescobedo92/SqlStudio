@@ -177,7 +177,9 @@ impl TypedActionView for Studio {
                 self.after_key(ctx);
             }
             Input::Text(text) => {
-                if self.confirm.is_none()
+                // The parameters dialog takes typed text while it is open.
+                if !self.parameters_text(text)
+                    && self.confirm.is_none()
                     && !self.about
                     && self.menu.is_none()
                     && (!self.grid_focus || self.doc().filtering || self.typing_in_grid())
@@ -308,6 +310,9 @@ impl Studio {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32, shift: bool) {
+        if self.parameters_scroll(dy) {
+            return;
+        }
         let m = self.metrics();
         if let Some(f) = &mut self.form
             && f.details
@@ -634,6 +639,10 @@ impl Studio {
         if self.completion.is_some() && self.completion_key(key, ctrl, k.shift) {
             return;
         }
+        // The parameters dialog takes every key while it is open.
+        if self.parameters_key(k, ctx) {
+            return;
+        }
         // Compare schemas keeps the keyboard while it is open.
         if self.compare.is_some() && self.compare_key(k, ctx) {
             return;
@@ -951,10 +960,12 @@ impl Studio {
                 let closed = self.confirm.take();
                 if closed == Some(Cmd::RunProduction) {
                     self.drop_pending_exports();
+                    self.forget_values(self.guarded().map(|c| c.id));
                     self.drop_guarded();
                 }
                 if closed == Some(Cmd::RunUnfiltered) {
                     self.drop_pending_exports();
+                    self.forget_values(self.gated().map(|(_, c)| c.id));
                     self.drop_gate();
                 }
                 if closed == Some(Cmd::ApplyProduction) {
@@ -1274,6 +1285,7 @@ impl Studio {
             SaveSnippet => self.save_selection(),
             EditSnippet(i) => self.edit_snippet(i),
             DeleteSnippet(i) if i < self.snippets.user.len() => self.confirm = Some(cmd),
+            Parameters(act) => self.parameters_act(act, ctx),
             FormatSql => self.format_sql(ctx),
             Problems => self.toggle_problems(ctx),
             Problem(i) => self.go_to_problem(i),

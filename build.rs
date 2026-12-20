@@ -41,6 +41,8 @@ fn main() {
         "Export.cs",
         "ExportRun.cs",
         "Activity.cs",
+        "Variables.cs",
+        "Parameters.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

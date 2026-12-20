@@ -93,6 +93,20 @@ A file is complete only when the whole run succeeds. See [Export all rows](/run/
 
 The oldest entries expire first. See [Query history](/run/history).
 
+## Query parameters
+
+| What | Limit |
+| --- | --- |
+| Parameters per run | 100 |
+| One value | One line, 64 KiB |
+| `nvarchar(n)` | `n` from 1 to 4,000 UTF-16 code units, or `max` |
+| `varchar(n)` | `n` from 1 to 8,000 characters, or `max` |
+| `decimal(p,s)` | Precision from 1 to 38, scale from 0 to the precision |
+| Type field | 40 bytes |
+| Rows shown at once | Up to 8. Scroll for more. |
+
+See [Query parameters](/run/parameters).
+
 ## Chat history
 
 | What | Limit |

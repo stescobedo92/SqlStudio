@@ -38,9 +38,10 @@ When you connect to a server, the new tab holds `SELECT @@SERVERNAME AS ServerNa
 Depending on the connection and your settings, SQL Studio does a few things first:
 
 1. It checks every `GO` line. An invalid one stops the run with **Invalid GO on line N**.
-2. On a connection tagged **Production**, it checks whether the script only reads. If it can't prove that, it asks before running. See [The Production guard](/run/production).
-3. With **Query → Save query history** on, it records the script in the [query history](/run/history).
-4. With **Query → Include actual plan** or **I/O and time statistics** on for the tab, it wraps the run in the matching `SET` statements. See [Execution plans](/performance/plans) and [I/O and time statistics](/performance/statistics).
+2. When the script uses `@variables` that it never declares, it asks for a type and a value for each and sends them as parameters. See [Query parameters](/run/parameters).
+3. On a connection tagged **Production**, it checks whether the script only reads. If it can't prove that, it asks before running. See [The Production guard](/run/production).
+4. With **Query → Save query history** on, it records the script in the [query history](/run/history).
+5. With **Query → Include actual plan** or **I/O and time statistics** on for the tab, it wraps the run in the matching `SET` statements. See [Execution plans](/performance/plans) and [I/O and time statistics](/performance/statistics).
 
 ## Watch the results arrive
 
@@ -187,6 +188,7 @@ FETCH NEXT @PageSize ROWS ONLY;
 ## Next steps
 
 - [Work with results](/run/results)
+- [Query parameters](/run/parameters)
 - [Transactions](/run/transactions)
 - [The Production guard](/run/production)
 - [Query history](/run/history)

@@ -29,6 +29,8 @@ When you press **F5** or **Ctrl+Enter**, or choose **Execute**, on a Production 
 
 The check is deliberately strict: it says read-only only when it can prove it. When in doubt, it asks.
 
+When the script uses `@variables` that it never declares, the [parameters dialog](/run/parameters) comes first and the check second. The check reads only the SQL text, so a parameter never makes a script read-only, and the confirmed run gets exactly the values you gave.
+
 ## What counts as read-only
 
 A script runs without asking only when **every** statement is one of these:

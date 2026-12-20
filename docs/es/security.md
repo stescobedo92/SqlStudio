@@ -49,7 +49,7 @@ Si desmarcas **Guardar contraseña**, o el almacén de credenciales no está dis
 | --- | --- | --- |
 | Archivo | `chat-history-v1.bin` | `query-history-v1.bin` |
 | Contenido | Preguntas y respuestas completadas | Scripts que ejecutaste desde el editor, con hora, servidor, base de datos, duración y resultado |
-| Nunca se guarda | Adjuntos de SQL y de planes, cuadrículas, **Actividad**, autorizaciones, credenciales, ajustes de API | Contraseñas, tokens, cadenas de conexión |
+| Nunca se guarda | Adjuntos de SQL y de planes, cuadrículas, **Actividad**, autorizaciones, credenciales, ajustes de API | Contraseñas, tokens, cadenas de conexión, valores de parámetros |
 | Límites | 50 chats, 8 MiB | 500 entradas, 4 MiB |
 | Detalles | [Privacidad](/es/ai/privacy#the-encrypted-chat-history) | [Historial de consultas](/es/run/history) |
 
@@ -143,6 +143,14 @@ Las ediciones de la cuadrícula se quedan en SQL Studio hasta que eliges **Aplic
 - Cada vez que aplicas, se registra en el historial de consultas cifrado como un script legible, con los valores de sus parámetros.
 
 Qué resultados se pueden editar, y por qué, se explica en [Editar datos en la cuadrícula](/es/run/edit-data#which-results-you-can-edit).
+
+### Parámetros de consulta {#query-parameters}
+
+Cuando un script usa `@variables` que nunca declara, SQL Studio pide sus tipos y valores antes de ejecutar nada. En SQL Server, el worker de análisis las enumera sin conexión a ninguna base de datos. **Ejecutar** comprueba cada valor con su tipo y el controlador los vuelve a comprobar antes del primer lote, así que un valor que no encaja detiene toda la ejecución antes de que se ejecute nada.
+
+Los valores viajan al controlador junto al SQL, nunca dentro de él. El controlador añade cada uno como parámetro con tipo al comando de cada lote que lo usa: un `SqlParameter`, que SqlClient envía mediante `sp_executesql`, o un `SqliteParameter` en el ejemplo. Un valor como `'; DROP TABLE x; --` es un dato, nunca SQL. Solo la ejecución que confirmó el diálogo recibe los valores: exactamente los mismos lotes en la misma pestaña, que la protección de Producción entrega sin cambios. Cualquier otra consulta los descarta.
+
+La barrera de ejecución y la protección de Producción leen solo el texto SQL, así que los parámetros nunca cambian lo que pregunta antes ni lo que cuenta como solo lectura. Solo la ejecución que pasa las dos recibe los valores: la misma pestaña y los mismos lotes, byte a byte. Si cancelas cualquiera de las dos preguntas, se descartan los valores de esa ejecución. **Actualizar** en la cuadrícula los vuelve a pedir. Los valores se quedan en memoria en la pestaña hasta que cierras SQL Studio. Nunca se escriben en disco, nunca se guardan en el historial de consultas y nunca se envían a un proveedor de IA. Consulta [Parámetros de consulta](/es/run/parameters).
 
 ### Transacciones
 

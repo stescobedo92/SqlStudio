@@ -25,6 +25,8 @@ if (args is ["--check-auth"])
     ShowplanCheck.Check();
     PlanReader.Check();
     Session.CheckPlanLimits();
+    VariableFinder.Check();
+    QueryParameters.Check();
     return;
 }
 
@@ -69,7 +71,8 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
                string? Context = null, bool Write = false, bool Agent = false, bool Share = false,
                bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null, ExportTarget? Export = null,
-               string? View = null, string? Sort = null, JsonElement? Session = null, string? Login = null, string? Since = null);
+               string? View = null, string? Sort = null, JsonElement? Session = null, string? Login = null, string? Since = null,
+               QueryParameter[]? Parameters = null);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -112,6 +115,8 @@ sealed class Reply
     public Exported? Exported { get; set; }
     // The live Activity Monitor's sessions or top queries.
     public MonitorSnapshot? Monitor { get; set; }
+    // Variables a script uses but never declares, for the parameters dialog.
+    public List<ScriptVariable> Variables { get; } = [];
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -294,6 +299,16 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                 case "classify":
                     current.ReadOnly = await OnLargeStack(() => ProductionGuard.ReadOnly(request.Batches ?? []));
                     break;
+                case "variables":
+                    (var variables, var unreadable) = await OnLargeStack(() => (VariableFinder.Find(request.Batches ?? [], out var problem), problem));
+                    current.Variables.AddRange(variables);
+                    if (unreadable is { Line: var at, Message: var why })
+                    {
+                        current.ErrorLine = at;
+                        current.Error = $"{T("Syntax error", "Error de sintaxis")} · {T("line", "línea")} {at}\n" +
+                            (why ?? T("Invalid SQL.", "SQL no válido."));
+                    }
+                    break;
                 case "format":
                     (var layout, var invalid) = await OnLargeStack(() => (Formatter.Format(request.Batches ?? [], out var error), error));
                     current.Formatted.AddRange(layout);
@@ -334,6 +349,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     throw new InvalidOperationException(T("Execution plans need SQL Server. The SQLite sample has no SHOWPLAN.",
                         "Los planes de ejecución requieren SQL Server. El ejemplo SQLite no tiene SHOWPLAN."));
                 case "query" when db != null:
+                    // Values are checked before anything runs, then bound to each batch that uses them.
+                    var bound = QueryParameters.Prepare(request.Parameters, db is SqliteConnection, T);
                     // An actual plan or I/O statistics wrap the run in fixed SET statements.
                     var capture = Capture(db, request);
                     planBudget = MaxPlansChars;
@@ -346,6 +363,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     {
                         foreach (var (on, _) in capture) await SetOption(db, on, token);
                         capturePlans = request.ActualPlan && db is SqlConnection;
+                        int position = 0;
                         foreach (var batch in request.Batches ?? [])
                         {
                             firstLine = batch.Line;
@@ -355,8 +373,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                                 token.ThrowIfCancellationRequested();
                                 // An export reads every row, so it never adds TOP to a simple SELECT *.
                                 await Execute(db, batch.Text, request.LimitSimple && request.Batches is [{ Count: 1 }] && exporting == null, token,
-                                    browse: batch.Count == 1 && Edits.Browsable(batch.Text));
+                                    browse: batch.Count == 1 && Edits.Browsable(batch.Text), bound: bound, position: position);
                             }
+                            position++;
                         }
                         if (exporting != null) FinishExport(exporting);
                     }
@@ -523,7 +542,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex DynamicSql();
 
-    async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token, bool browse = false)
+    async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token, bool browse = false,
+        IReadOnlyList<QueryParameters.Prepared>? bound = null, int position = 0)
     {
         using var interrupt = conn is SqliteConnection { Handle: { } handle }
             ? token.Register(() => SQLitePCL.raw.sqlite3_interrupt(handle))
@@ -533,6 +553,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         command.CommandTimeout = 60;
         bool limited = singleStatement && conn is SqlConnection && batch.Length <= 1024 && PlainSelect().IsMatch(batch);
         command.CommandText = limited ? batch.Insert(batch.IndexOf('*'), "TOP (1001) ") : batch;
+        // Parameters of the run, only those this batch uses. Never SQL text.
+        if (bound is { Count: > 0 }) QueryParameters.Bind(command, bound, position);
         // KeyInfo adds base table names and hidden key columns after the
         // visible ones. The grid reads only the visible columns.
         browse = browse && candidates != null && conn is SqlConnection;

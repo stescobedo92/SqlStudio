@@ -610,6 +610,7 @@ impl Canvas<'_> {
             && !s.about
             && !s.queries.open
             && s.palette.is_none()
+            && s.params.dialog.is_none()
         {
             return;
         }
@@ -704,6 +705,10 @@ impl Canvas<'_> {
                 .finish(),
         );
         self.hit(r(0., 0., m.w, m.h), Cmd::Nothing);
+        if s.params.dialog.is_some() {
+            self.parameters(s);
+            return;
+        }
         if s.desk.prompt.is_some() {
             self.prompt(s);
             return;

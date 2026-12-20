@@ -115,6 +115,11 @@ pub enum Request {
     Format {
         batches: Vec<crate::editor::Batch>,
     },
+    /// Parses the batches and lists the `@variables` they use but never
+    /// declare, with what the script tells about their types. Never runs them.
+    Variables {
+        batches: Vec<crate::editor::Batch>,
+    },
     /// Ends the session's open transaction with fixed SQL: `commit` or `rollback`.
     Transaction {
         action: &'static str,
@@ -286,6 +291,9 @@ pub struct Reply {
     /// The Activity Monitor's sessions or top queries.
     #[serde(default)]
     pub monitor: Option<crate::activity::Snapshot>,
+    /// The undeclared variables of a script, for the parameters dialog.
+    #[serde(default)]
+    pub variables: Vec<crate::params::Variable>,
 }
 
 /// The file formats of Query → Export all rows.
@@ -334,6 +342,18 @@ pub struct Exported {
     pub sets: u32,
     pub done: bool,
     pub files: Vec<ExportedFile>,
+}
+
+/// What an editor run carries beside its SQL. Each part travels in the
+/// request envelope only with a `Query`.
+#[derive(Default)]
+pub struct Carry {
+    /// The values the parameters dialog confirmed for exactly this run.
+    pub parameters: Vec<crate::params::Parameter>,
+    /// Export all rows to this file.
+    pub export: Option<ExportTarget>,
+    /// Where the export's progress goes, never to the grid preview.
+    pub exported: Option<std::sync::mpsc::Sender<Exported>>,
 }
 
 /// The hidden name of a file an export is still writing, next to its target.
@@ -541,15 +561,53 @@ impl Bridge {
         first: oneshot::Sender<Reply>,
         progress: Option<std::sync::mpsc::Sender<Exported>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
-        let export = export.filter(|_| matches!(request, Request::Query { .. }));
+        let carry = Carry {
+            parameters: Vec::new(),
+            export,
+            exported: progress,
+        };
+        self.send_editor_run(request, language, options, carry, first)
+    }
+
+    /// An editor run with everything it carries beside its SQL: the values
+    /// the parameters dialog confirmed, which the driver binds to the batches
+    /// that use them and never puts in the SQL text, and an export of every
+    /// row. Only a `Query` carries either.
+    pub fn send_editor_run(
+        &self,
+        request: Request,
+        language: Language,
+        options: RunOptions,
+        carry: Carry,
+        first: oneshot::Sender<Reply>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
         self.send_envelope(
             move || Ok(request),
             language,
             options,
             Some(first),
             None,
-            export,
-            progress,
+            carry,
+        )
+    }
+
+    #[cfg(test)]
+    pub fn send_parameters_for_test(
+        &self,
+        request: Request,
+        parameters: Vec<crate::params::Parameter>,
+    ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<> {
+        let carry = Carry {
+            parameters,
+            ..Carry::default()
+        };
+        self.send_envelope(
+            move || Ok(request),
+            Language::En,
+            RunOptions::default(),
+            None,
+            None,
+            carry,
         )
     }
 
@@ -621,10 +679,9 @@ impl Bridge {
         first: Option<oneshot::Sender<Reply>>,
         events: Option<std::sync::mpsc::Sender<Activity>>,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
-        self.send_envelope(prepare, language, options, first, events, None, None)
+        self.send_envelope(prepare, language, options, first, events, Carry::default())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn send_envelope<F: FnOnce() -> Result<Request> + Send + 'static>(
         &self,
         prepare: F,
@@ -632,9 +689,13 @@ impl Bridge {
         options: RunOptions,
         mut first: Option<oneshot::Sender<Reply>>,
         events: Option<std::sync::mpsc::Sender<Activity>>,
-        export: Option<ExportTarget>,
-        exported: Option<std::sync::mpsc::Sender<Exported>>,
+        carry: Carry,
     ) -> impl Future<Output = Result<Reply>> + Send + 'static + use<F> {
+        let Carry {
+            parameters,
+            export,
+            exported,
+        } = carry;
         #[derive(Serialize)]
         struct Envelope<'a> {
             language: Language,
@@ -649,6 +710,9 @@ impl Bridge {
             /// Export all rows. Absent for every other request.
             #[serde(skip_serializing_if = "Option::is_none")]
             export: Option<&'a ExportTarget>,
+            /// Values bound as parameters. Absent for every other request.
+            #[serde(skip_serializing_if = "<[_]>::is_empty")]
+            parameters: &'a [crate::params::Parameter],
             #[serde(flatten)]
             request: &'a Request,
         }
@@ -670,10 +734,17 @@ impl Bridge {
                     export: export
                         .as_ref()
                         .filter(|_| matches!(request, Request::Query { .. })),
+                    // Only an editor run binds parameters.
+                    parameters: if matches!(request, Request::Query { .. }) {
+                        &parameters
+                    } else {
+                        &[]
+                    },
                     request: &request,
                 })?;
                 line.push(b'\n');
                 drop(request);
+                drop(parameters);
                 input
                     .lock()
                     .map_err(|_| {
@@ -1900,6 +1971,333 @@ mod tests {
         Ok(())
     }
 
+    fn parameter(
+        name: &str,
+        kind: &str,
+        value: Option<&str>,
+        batches: &[usize],
+    ) -> crate::params::Parameter {
+        let kind = crate::params::Kind::parse(kind).expect("a known type");
+        crate::params::Parameter::new(name, kind, value, batches.to_vec()).expect("a valid value")
+    }
+
+    /// An editor run that carries both bound values and an export, as
+    /// Export all rows sends a parameterized script.
+    fn export_bound(
+        session: &Bridge,
+        sql: &str,
+        path: &std::path::Path,
+        parameters: Vec<crate::params::Parameter>,
+    ) -> Result<Reply> {
+        let (first, _preview) = oneshot::channel();
+        let (exported, _progress) = std::sync::mpsc::channel();
+        block_on(
+            session.send_editor_run(
+                Request::Query {
+                    batches: crate::editor::batches(sql)
+                        .map_err(|line| anyhow::anyhow!("GO on line {line}"))?,
+                },
+                Language::En,
+                RunOptions::default(),
+                Carry {
+                    parameters,
+                    export: Some(ExportTarget {
+                        path: path.to_string_lossy().into_owned(),
+                        format: ExportFormat::Csv,
+                    }),
+                    exported: Some(exported),
+                },
+                first,
+            ),
+        )
+    }
+
+    #[test]
+    fn sample_export_writes_only_the_rows_its_bound_values_select() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let dir = tempfile::tempdir()?;
+        let sql =
+            "SELECT OrderID, Customer FROM Sales WHERE Customer = @customer ORDER BY OrderID;";
+        let path = dir.path().join("ana.csv");
+        let reply = export_bound(
+            &session,
+            sql,
+            &path,
+            vec![parameter(
+                "@customer",
+                "nvarchar(40)",
+                Some("Ana Torres"),
+                &[0],
+            )],
+        )?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        let report = reply.exported.expect("an export report");
+        assert!(report.done && report.rows == 6, "{report:?}");
+        let text = std::fs::read_to_string(&path)?;
+        assert_eq!(text.matches("\r\n").count(), 7, "{text}");
+        assert_eq!(text.matches("\"Ana Torres\"").count(), 6, "{text}");
+        // Concatenated, this value would select every order. Bound, it is
+        // one customer's name that no order has.
+        let path = dir.path().join("none.csv");
+        let reply = export_bound(
+            &session,
+            sql,
+            &path,
+            vec![parameter(
+                "@customer",
+                "nvarchar(40)",
+                Some("Ana Torres' OR '1'='1"),
+                &[0],
+            )],
+        )?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        assert_eq!(reply.exported.map(|r| r.rows), Some(0));
+        assert!(reply.sets[0].rows.is_empty());
+        Ok(())
+    }
+
+    type Found = (String, Option<String>, Option<String>, Vec<usize>);
+
+    fn found(reply: &Reply) -> Vec<Found> {
+        reply
+            .variables
+            .iter()
+            .map(|v| {
+                (
+                    v.name.clone(),
+                    v.kind.clone(),
+                    v.hint.clone(),
+                    v.batches.clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn variables(parser: &Bridge, sql: &str) -> Result<Reply> {
+        block_on(parser.send(Request::Variables {
+            batches:
+                crate::editor::batches(sql).map_err(|line| anyhow::anyhow!("GO on line {line}"))?,
+        }))
+    }
+
+    fn v(name: &str, kind: Option<&str>, hint: Option<&str>, batches: &[usize]) -> Found {
+        (
+            name.into(),
+            kind.map(Into::into),
+            hint.map(Into::into),
+            batches.to_vec(),
+        )
+    }
+
+    #[test]
+    fn parser_lists_only_variables_the_script_never_declares() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let reply = variables(
+            &parser,
+            "DECLARE @local int = 1;
+SELECT @local, @@ROWCOUNT, '@text', @since -- @comment
+FROM #Orders AS o WHERE o.Status = @status AND o.Total > 10.5 AND @min <= o.Total;
+GO
+SELECT @local /* @hidden */;
+GO
+CREATE PROCEDURE #p @inside int AS SELECT @inside, @body;
+GO
+DECLARE @t TABLE (Id int); INSERT INTO @t VALUES (@id); SELECT * FROM @t;
+EXEC sys.sp_executesql N'SELECT @x', N'@x int', @x = @value;
+SELECT TOP (@top) name FROM sys.objects;
+SELECT name FROM sys.objects ORDER BY name OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;",
+        )?;
+        assert_eq!(reply.error, None);
+        assert_eq!(
+            found(&reply),
+            [
+                v("@since", None, None, &[0]),
+                v("@status", None, Some("o.Status"), &[0]),
+                v("@min", None, Some("o.Total"), &[0]),
+                v("@local", None, None, &[1]),
+                v("@id", None, None, &[3]),
+                v("@value", None, None, &[3]),
+                v("@top", Some("int"), Some("TOP"), &[3]),
+                v("@skip", Some("int"), Some("OFFSET"), &[3]),
+                v("@take", Some("int"), Some("FETCH"), &[3]),
+            ]
+        );
+        // The column comes back for the app to look up in its catalog.
+        let status = &reply.variables[1];
+        assert_eq!(
+            (status.table.as_deref(), status.column.as_deref()),
+            (Some("#Orders"), Some("Status"))
+        );
+        // Names compare without case, as SQL Server does, and keep their first spelling.
+        let same = variables(&parser, "SELECT @Day; SELECT @DAY;")?;
+        assert_eq!(found(&same), [v("@Day", None, None, &[0])]);
+        // A script without variables, and one that does not parse.
+        assert!(variables(&parser, "SELECT 1;")?.variables.is_empty());
+        let broken = variables(&parser, "SELECT 1;\nGO\nSELECT @a +")?;
+        assert!(broken.variables.is_empty() && broken.error.is_some());
+        assert_eq!(broken.error_line, Some(3));
+        Ok(())
+    }
+
+    #[test]
+    fn parser_infers_types_from_columns_the_script_creates_and_from_literals() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let reply = variables(
+            &parser,
+            "CREATE TABLE #People (Id int, Name nvarchar(40), Born date NULL,
+    Code varchar(12), Paid decimal(10,2), Guid uniqueidentifier);
+GO
+SELECT p.Name FROM #People AS p
+WHERE p.Born >= @born AND Id = @person AND p.Code LIKE @code
+  AND p.Paid BETWEEN @low AND @high AND Guid = @guid
+  AND @when < '2026-12-01T08:00' AND @flag = N'x' AND @big = 3000000000;
+UPDATE #People SET Name = @name WHERE Id IN (@a, @b);
+INSERT INTO #People (Id, Code) VALUES (@newId, @newCode);",
+        )?;
+        assert_eq!(reply.error, None);
+        assert_eq!(
+            found(&reply),
+            [
+                v("@born", Some("date"), Some("p.Born"), &[1]),
+                v("@person", Some("int"), Some("Id"), &[1]),
+                v("@code", Some("varchar(8000)"), Some("p.Code"), &[1]),
+                v("@low", Some("decimal(10,2)"), Some("p.Paid"), &[1]),
+                v("@high", Some("decimal(10,2)"), Some("p.Paid"), &[1]),
+                v("@guid", Some("uniqueidentifier"), Some("Guid"), &[1]),
+                v("@when", Some("datetime2"), Some("'2026-12-01T08:00'"), &[1]),
+                v("@flag", Some("nvarchar(4000)"), Some("N'x'"), &[1]),
+                v("@big", Some("bigint"), Some("3000000000"), &[1]),
+                v("@name", Some("nvarchar(40)"), Some("Name"), &[1]),
+                v("@a", Some("int"), Some("Id"), &[1]),
+                v("@b", Some("int"), Some("Id"), &[1]),
+                v("@newId", Some("int"), Some("Id"), &[1]),
+                v("@newCode", Some("varchar(12)"), Some("Code"), &[1]),
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn sample_binds_parameters_as_data_never_as_sql() -> Result<()> {
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let hostile = "'; DROP TABLE Orders; --";
+        let reply = block_on(session.send_parameters_for_test(
+            Request::Query {
+                batches: texts(&[
+                    "SELECT @v AS v, @n + 1 AS n, @none IS NULL AS none, typeof(@d) AS d, @g AS g, @b AS b, @day AS day\nFROM Orders WHERE Id = @id;",
+                ]),
+            },
+            vec![
+                parameter("@v", "nvarchar(100)", Some(hostile), &[0]),
+                parameter("@n", "int", Some("41"), &[0]),
+                parameter("@none", "date", None, &[0]),
+                parameter("@d", "decimal(10,2)", Some("1.5"), &[0]),
+                parameter(
+                    "@g",
+                    "uniqueidentifier",
+                    Some("{6F9619FF-8B86-D011-B42D-00C04FC964FF}"),
+                    &[0],
+                ),
+                parameter("@b", "bit", Some("true"), &[0]),
+                parameter("@day", "datetime2", Some("2026-12-01T08:30"), &[0]),
+                parameter("@id", "bigint", Some("1084"), &[0]),
+            ],
+        ))?;
+        assert_eq!(reply.error, None);
+        assert_eq!(
+            reply.sets[0].rows,
+            [[
+                Some(hostile.into()),
+                Some("42".into()),
+                Some("1".into()),
+                Some("real".into()),
+                Some("6f9619ff-8b86-d011-b42d-00c04fc964ff".into()),
+                Some("1".into()),
+                Some("2026-12-01 08:30:00".into()),
+            ]]
+        );
+        let count = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
+        // SQLite binds names exactly: @City and @city are two parameters.
+        let cased = block_on(session.send_parameters_for_test(
+            Request::Query {
+                batches: texts(&["SELECT @City AS a, @city AS b;"]),
+            },
+            vec![
+                parameter("@City", "int", Some("1"), &[0]),
+                parameter("@city", "int", Some("2"), &[0]),
+            ],
+        ))?;
+        assert_eq!(cased.sets[0].rows[0], [Some("1".into()), Some("2".into())]);
+        Ok(())
+    }
+
+    #[test]
+    fn driver_refuses_parameters_that_do_not_fit_before_anything_runs() -> Result<()> {
+        use crate::params::Parameter;
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let raw = |name: &str, kind: &str, value: &str| Parameter {
+            name: name.into(),
+            kind: kind.into(),
+            value: Some(value.into()),
+            batches: vec![0],
+        };
+        for (bad, problem) in [
+            (raw("@n", "int", "12abc"), "@n"),
+            (raw("@n", "int", "2147483648"), "@n"),
+            (raw("@d", "date", "2026-02-30"), "@d"),
+            (raw("@g", "uniqueidentifier", "not-a-guid"), "@g"),
+            (raw("@m", "decimal(5,2)", "1234.5"), "@m"),
+            (raw("@s", "nvarchar(3)", "four"), "@s"),
+            (raw("@n", "float", "1"), "float"),
+            (
+                raw("@n; DROP TABLE Orders", "int", "1"),
+                "@n; DROP TABLE Orders",
+            ),
+        ] {
+            let reply = block_on(session.send_parameters_for_test(
+                Request::Query {
+                    batches: texts(&["CREATE TABLE ran (x);", "SELECT @n, @d, @g, @m, @s;"]),
+                },
+                vec![bad],
+            ))?;
+            let error = reply.error.unwrap_or_default();
+            assert!(error.contains(problem), "{error}");
+            assert!(reply.sets.is_empty());
+        }
+        // Nothing ran, not even the batch without parameters.
+        let check = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT COUNT(*) FROM sqlite_schema WHERE name = 'ran';"]),
+        }))?;
+        assert_eq!(check.sets[0].rows[0][0].as_deref(), Some("0"));
+        Ok(())
+    }
+
+    #[test]
+    fn production_guard_reads_only_the_sql_text_of_a_parameterized_run() -> Result<()> {
+        let parser = Bridge::open(Language::En.translator())?;
+        let classify = |sql: &[&str]| {
+            block_on(parser.send(Request::Classify {
+                batches: texts(sql),
+            }))
+        };
+        // Parameters never travel with Classify, and they never make SQL read-only.
+        assert!(classify(&["SELECT Name FROM dbo.People WHERE Id = @id;"])?.read_only);
+        for write in [
+            "UPDATE dbo.People SET Name = @name WHERE Id = @id;",
+            "EXEC sys.sp_executesql @sql;",
+            "DELETE FROM dbo.People WHERE Id = @id;",
+        ] {
+            assert!(!classify(&["SELECT 1;", write])?.read_only, "{write}");
+        }
+        Ok(())
+    }
+
     fn local_server() -> Result<Bridge> {
         let session = Bridge::open(Language::En.translator())?;
         let server = env::var("SQLSTUDIO_TEST_SERVER")?;
@@ -2061,6 +2459,126 @@ mod tests {
         );
         let exists = script(&session, "SELECT OBJECT_ID('tempdb..#fmt');")?;
         assert_eq!(exists.sets[0].rows[0][0], None);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_export_writes_only_the_rows_its_bound_values_select() -> Result<()> {
+        let session = local_server()?;
+        let hostile = "x'; DROP TABLE #p; --";
+        let setup = script(
+            &session,
+            &format!(
+                "CREATE TABLE #p (Id int NOT NULL PRIMARY KEY, Name nvarchar(40) NOT NULL);\nINSERT INTO #p VALUES (1, N'one'), (2, N'two'), (3, N'{}');",
+                hostile.replace('\'', "''")
+            ),
+        )?;
+        assert!(setup.error.is_none(), "{:?}", setup.error);
+        let dir = tempfile::tempdir()?;
+        let sql = "SELECT Id, Name FROM #p WHERE Name = @name ORDER BY Id;";
+        let path = dir.path().join("p.csv");
+        let reply = export_bound(
+            &session,
+            sql,
+            &path,
+            vec![parameter("@name", "nvarchar(40)", Some(hostile), &[0])],
+        )?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        // Exactly the row whose name is the value: it went as data, never as SQL.
+        assert_eq!(reply.exported.map(|r| r.rows), Some(1));
+        assert_eq!(
+            std::fs::read_to_string(&path)?,
+            format!("\"Id\",\"Name\"\r\n\"3\",\"{hostile}\"\r\n")
+        );
+        let path = dir.path().join("all.csv");
+        let reply = export_bound(
+            &session,
+            sql,
+            &path,
+            vec![parameter(
+                "@name",
+                "nvarchar(40)",
+                Some("one' OR '1'='1"),
+                &[0],
+            )],
+        )?;
+        assert!(reply.error.is_none(), "{:?}", reply.error);
+        assert_eq!(reply.exported.map(|r| r.rows), Some(0));
+        let count = script(&session, "SELECT COUNT(*) FROM #p;")?;
+        assert_eq!(count.sets[0].rows, [[Some("3".into())]]);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_binds_parameters_to_the_batches_that_use_them() -> Result<()> {
+        let session = local_server()?;
+        let parser = Bridge::open(Language::En.translator())?;
+        let hostile = "'; DROP TABLE #people; --";
+        let sql = "CREATE TABLE #people (Id int, Name nvarchar(40), Born date NULL);
+INSERT INTO #people VALUES (1, N'Ana', '1990-05-01'), (2, N'Luis', NULL);
+GO
+SELECT COUNT(*) AS n FROM #people WHERE Id >= @min;
+GO
+SELECT Name FROM #people WHERE (@born IS NULL AND Born IS NULL) OR Born = @born;
+GO
+DECLARE @min int = 99; SELECT @min AS own;
+GO
+INSERT INTO #people (Id, Name) VALUES (3, @name);
+SELECT Name FROM #people WHERE Id = 3;
+SELECT t.text FROM sys.dm_exec_requests AS r
+CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS t
+WHERE r.session_id = @@SPID AND @name IS NOT NULL;";
+        let batches = crate::editor::batches(sql).map_err(|l| anyhow::anyhow!("GO {l}"))?;
+        // The parser decides which batch gets each parameter, and the types.
+        let found = variables(&parser, sql)?;
+        assert_eq!(
+            found
+                .variables
+                .iter()
+                .map(|v| (v.name.as_str(), v.kind.as_deref(), v.batches.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("@min", Some("int"), vec![1]),
+                ("@born", Some("date"), vec![2]),
+                ("@name", Some("nvarchar(40)"), vec![4]),
+            ]
+        );
+        let value = |name: &str| match name {
+            "@min" => Some("2"),
+            "@name" => Some(hostile),
+            _ => None,
+        };
+        let bound = found
+            .variables
+            .iter()
+            .map(|v| {
+                parameter(
+                    &v.name,
+                    v.kind.as_deref().unwrap(),
+                    value(&v.name),
+                    &v.batches,
+                )
+            })
+            .collect();
+        let reply = block_on(session.send_parameters_for_test(Request::Query { batches }, bound))?;
+        assert_eq!(reply.error, None, "{reply:?}");
+        let cell = |set: usize| reply.sets[set].rows[0][0].clone();
+        assert_eq!(cell(0).as_deref(), Some("1"), "Id >= 2");
+        assert_eq!(cell(1).as_deref(), Some("Luis"), "NULL matched NULL");
+        assert_eq!(cell(2).as_deref(), Some("99"), "a batch that declares @min");
+        assert_eq!(cell(3).as_deref(), Some(hostile), "the value is data");
+        // SqlClient sent the batch through sp_executesql: the text that ran
+        // declares the parameter and never holds its value.
+        let text = cell(4).unwrap_or_default();
+        assert!(text.starts_with("(@name nvarchar(40))"), "{text}");
+        assert!(!text.contains("DROP TABLE"), "{text}");
+        let count = script(
+            &session,
+            "SELECT COUNT(*) FROM #people;\nDROP TABLE #people;",
+        )?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("3"));
         Ok(())
     }
 

@@ -45,7 +45,7 @@ The client starts driver processes as children and exchanges one JSON object per
 | Process | Started | Used for |
 | --- | --- | --- |
 | One **session** driver per connection | When the connection opens. At startup, saved connections reopen in the background, at most three at a time and one Microsoft sign-in at a time. | `connect`, `query`, `catalog`, `members`, `columns`, `script`, `create`, `plan`, `transaction`, `agentquery` and AI database tasks (`task`), which need the session |
-| One **parser worker** | The first time it is needed, then kept | `classify` for the Production guard and `format` for **Format SQL**. It never connects to a database, so nothing it parses can run. |
+| One **parser worker** | The first time it is needed, then kept | `classify` for the Production guard, `format` for **Format SQL** and `variables` for the parameters dialog. It never connects to a database, so nothing it parses can run. |
 | **Assistant workers** | Per sign-in check or chat request without a database task | `account` checks of the official clients and `chat` with a provider when no database task is involved |
 | `git` | Per Git operation, with fixed arguments and no shell | The Git panel. See [Work with Git](/git). |
 
@@ -132,10 +132,11 @@ connection (profile) ──owns──► one SqlBridge process ──owns──�
 - After every `query`, `agentquery` and `transaction`, the driver reads `@@TRANCOUNT` with a separate fixed command. The client shows the **Open transaction** badge and asks before a disconnect, a deletion or exit.
 - An actual plan or statistics run wraps the batches in fixed `SET` statements. If the driver cannot turn an option off again, it closes the session rather than leave it in that mode, and the client sees `connected: false`.
 - On a Production connection, an editor run first goes to the parser worker as `classify`. Only a provably read-only script runs at once; any other script waits for **Run on Production**, and exactly the checked batches are sent.
+- An editor run whose SQL names an `@variable` first goes to the parser worker as `variables` (the SQLite sample is read in the client). When the dialog confirms values, they travel in the `query` request's `parameters` field, each with its type and the positions of the batches that use it, and the driver binds them to those commands. They are never part of a batch's text.
 
 ## ScriptDom in the driver
 
-The driver uses `Microsoft.SqlServer.TransactSql.ScriptDom` with the `TSql170Parser` for four jobs:
+The driver uses `Microsoft.SqlServer.TransactSql.ScriptDom` with the `TSql170Parser` for five jobs:
 
 | Job | File | How |
 | --- | --- | --- |
@@ -143,6 +144,7 @@ The driver uses `Microsoft.SqlServer.TransactSql.ScriptDom` with the `TSql170Par
 | Format SQL | [`driver/Format.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Format.cs) | Regenerates each batch with `Sql170ScriptGenerator` and keeps it only if its tokens are unchanged, apart from whitespace and keyword case. Batches with comments stay as typed. |
 | Estimated plan check | [`driver/Plans.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Plans.cs) | Refuses scripts that change `SHOWPLAN_*`, `STATISTICS XML`, `STATISTICS PROFILE`, `NOEXEC`, `PARSEONLY` or `FMTONLY`, even inside a block or procedure body. |
 | Agent reads | [`driver/AgentQuery.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/AgentQuery.cs) (`ReadQuery`) | Accepts a single read that names only inspected objects, earlier common table expressions and allowed functions. |
+| Query parameters | [`driver/Variables.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Variables.cs) | Lists the variables each batch uses without declaring them, skipping declarations, procedure bodies, table variables and `EXEC` parameter names, and suggests types from columns the script creates and from literals. [`driver/Parameters.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Parameters.cs) checks and binds the values. |
 
 Deeply nested SQL can need more stack than a thread pool thread has, so parsing runs on a dedicated thread with a large stack.
 

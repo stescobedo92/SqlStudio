@@ -45,7 +45,7 @@ El cliente arranca los procesos del controlador como hijos e intercambia con cad
 | Proceso | Cuándo arranca | Para qué se usa |
 | --- | --- | --- |
 | Un controlador de **sesión** por conexión | Al abrir la conexión. Al iniciar la app, las conexiones guardadas se reabren en segundo plano, como máximo tres a la vez y un solo inicio de sesión de Microsoft a la vez. | `connect`, `query`, `catalog`, `members`, `columns`, `script`, `create`, `plan`, `transaction`, `agentquery` y las tareas de base de datos de la IA (`task`), que necesitan la sesión |
-| Un **worker de análisis** | La primera vez que hace falta; después se conserva | `classify` para la protección de Producción y `format` para **Formatear SQL**. Nunca se conecta a una base de datos, así que nada de lo que analiza puede ejecutarse. |
+| Un **worker de análisis** | La primera vez que hace falta; después se conserva | `classify` para la protección de Producción, `format` para **Formatear SQL** y `variables` para el diálogo de parámetros. Nunca se conecta a una base de datos, así que nada de lo que analiza puede ejecutarse. |
 | **Workers del asistente** | Por cada comprobación de sesión o petición de chat que no sea una tarea de base de datos | Comprobaciones `account` de los clientes oficiales y `chat` con un proveedor cuando no hay una tarea de base de datos de por medio |
 | `git` | Por cada operación de Git, con argumentos fijos y sin shell | El panel de Git. Consulta [Trabajar con Git](/es/git). |
 
@@ -132,10 +132,11 @@ conexión (perfil) ──tiene──► un proceso SqlBridge ──tiene──�
 - Después de cada `query`, `agentquery` y `transaction`, el controlador lee `@@TRANCOUNT` con un comando fijo aparte. El cliente muestra la insignia **Transacción abierta** y pregunta antes de desconectar, eliminar la conexión o salir.
 - Una ejecución con plan real o con estadísticas envuelve los lotes en sentencias `SET` fijas. Si el controlador no puede volver a desactivar una opción, cierra la sesión en lugar de dejarla en ese modo, y el cliente recibe `connected: false`.
 - En una conexión de Producción, una ejecución del editor pasa primero por el worker de análisis como `classify`. Solo un script que demuestra ser de solo lectura se ejecuta de inmediato; cualquier otro espera a **Ejecutar en Producción**, y se envían exactamente los lotes comprobados.
+- Una ejecución del editor cuyo SQL nombra una `@variable` pasa primero por el worker de análisis como `variables` (el ejemplo SQLite se lee en el cliente). Cuando el diálogo confirma los valores, viajan en el campo `parameters` de la petición `query`, cada uno con su tipo y las posiciones de los lotes que lo usan, y el controlador los enlaza a esos comandos. Nunca forman parte del texto de un lote.
 
 ## ScriptDom en el controlador
 
-El controlador usa `Microsoft.SqlServer.TransactSql.ScriptDom` con `TSql170Parser` para cuatro trabajos:
+El controlador usa `Microsoft.SqlServer.TransactSql.ScriptDom` con `TSql170Parser` para cinco trabajos:
 
 | Trabajo | Archivo | Cómo |
 | --- | --- | --- |
@@ -143,6 +144,7 @@ El controlador usa `Microsoft.SqlServer.TransactSql.ScriptDom` con `TSql170Parse
 | Formatear SQL | [`driver/Format.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Format.cs) | Regenera cada lote con `Sql170ScriptGenerator` y solo lo conserva si sus tokens no cambian, salvo los espacios y las mayúsculas de las palabras clave. Los lotes con comentarios quedan como estaban. |
 | Comprobación del plan estimado | [`driver/Plans.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Plans.cs) | Rechaza los scripts que cambian `SHOWPLAN_*`, `STATISTICS XML`, `STATISTICS PROFILE`, `NOEXEC`, `PARSEONLY` o `FMTONLY`, incluso dentro de un bloque o del cuerpo de un procedimiento. |
 | Lecturas del agente | [`driver/AgentQuery.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/AgentQuery.cs) (`ReadQuery`) | Acepta una única lectura que solo nombre objetos inspeccionados, expresiones de tabla comunes declaradas antes y funciones permitidas. |
+| Parámetros de consulta | [`driver/Variables.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Variables.cs) | Enumera las variables que cada lote usa sin declararlas, sin contar declaraciones, cuerpos de procedimientos, variables de tabla ni nombres de parámetros de `EXEC`, y sugiere tipos a partir de las columnas que crea el script y de los literales. [`driver/Parameters.cs`](https://github.com/stescobedo92/SqlStudio/blob/master/driver/Parameters.cs) comprueba y enlaza los valores. |
 
 Un SQL muy anidado puede necesitar más pila de la que tiene un hilo del grupo de subprocesos, así que el análisis se ejecuta en un hilo dedicado con una pila grande.
 

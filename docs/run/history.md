@@ -59,6 +59,8 @@ These are not recorded:
 
 An entry holds the SQL exactly as it ran, which can include values you typed. It never holds a password, a token or a connection string beyond what the SQL text itself contains. It keeps the server and database names, never the login.
 
+A run with [parameters](/run/parameters) is recorded with its `@names`, as you wrote it. The values you gave in the parameters dialog are never recorded.
+
 ## Find an entry
 
 Type in the search box. The list keeps entries whose SQL, server, database or error contains the text, ignoring case. For example, `orders` finds every script that mentions the `Orders` table, and `208` finds runs that failed with SQL Server error 208.

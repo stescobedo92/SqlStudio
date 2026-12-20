@@ -49,7 +49,7 @@ If you clear **Remember password**, or the credential store is unavailable, SQL 
 | --- | --- | --- |
 | File | `chat-history-v1.bin` | `query-history-v1.bin` |
 | Content | Completed questions and answers | Scripts you ran from the editor, with time, server, database, duration and outcome |
-| Never stored | SQL and plan attachments, grids, Activity, approvals, credentials, API settings | Passwords, tokens, connection strings |
+| Never stored | SQL and plan attachments, grids, Activity, approvals, credentials, API settings | Passwords, tokens, connection strings, parameter values |
 | Limits | 50 chats, 8 MiB | 500 entries, 4 MiB |
 | Details | [Privacy](/ai/privacy#the-encrypted-chat-history) | [Query history](/run/history) |
 
@@ -143,6 +143,14 @@ Grid edits stay in SQL Studio until you choose **Apply**. Then:
 - The apply is recorded in the encrypted query history as a readable script with its parameter values.
 
 Which results are editable, and why, is described in [Edit data in the grid](/run/edit-data#which-results-you-can-edit).
+
+### Query parameters {#query-parameters}
+
+When a script uses `@variables` that it never declares, SQL Studio asks for their types and values before it runs anything. On SQL Server the parser worker lists them without a database connection. **Run** checks every value against its type, and the driver checks them again before the first batch, so a value that does not fit stops the whole run before anything executes.
+
+The values travel to the driver beside the SQL, never inside it. The driver adds each one as a typed parameter to the command of each batch that uses it: a `SqlParameter`, which SqlClient sends through `sp_executesql`, or a `SqliteParameter` on the sample. A value such as `'; DROP TABLE x; --` is data, never SQL. Only the run that the dialog confirmed gets the values: exactly the same batches on the same tab, which the Production guard hands over unchanged. Any other query drops them.
+
+The run gate and the Production guard read the SQL text alone, so parameters never change what asks first or what counts as read-only. Only the run that passes both gets the values: same tab, same batches, byte for byte. Cancel either question and the values of that run are dropped. A grid **Refresh** asks for them again. Values stay in memory for the tab until SQL Studio closes. They are never written to disk, never kept in the query history and never sent to an AI provider. See [Query parameters](/run/parameters).
 
 ### Transactions
 

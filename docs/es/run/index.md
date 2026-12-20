@@ -38,9 +38,10 @@ Al conectarte a un servidor, la pestaña nueva contiene `SELECT @@SERVERNAME AS 
 Según la conexión y tus ajustes, SQL Studio hace antes algunas cosas:
 
 1. Revisa cada línea `GO`. Una no válida detiene la ejecución con **GO incorrecto en la línea N**.
-2. En una conexión etiquetada como **Producción**, comprueba si el script solo lee. Si no puede demostrarlo, pregunta antes de ejecutar. Consulta [La protección de Producción](/es/run/production).
-3. Con **Consulta → Guardar historial de consultas** activado, registra el script en el [historial de consultas](/es/run/history).
-4. Con **Consulta → Incluir plan real** o **Estadísticas de E/S y tiempo** activados en la pestaña, rodea la ejecución con las instrucciones `SET` correspondientes. Consulta [Planes de ejecución](/es/performance/plans) y [Estadísticas de E/S y tiempo](/es/performance/statistics).
+2. Si el script usa `@variables` que nunca declara, pide un tipo y un valor para cada una y los envía como parámetros. Consulta [Parámetros de consulta](/es/run/parameters).
+3. En una conexión etiquetada como **Producción**, comprueba si el script solo lee. Si no puede demostrarlo, pregunta antes de ejecutar. Consulta [La protección de Producción](/es/run/production).
+4. Con **Consulta → Guardar historial de consultas** activado, registra el script en el [historial de consultas](/es/run/history).
+5. Con **Consulta → Incluir plan real** o **Estadísticas de E/S y tiempo** activados en la pestaña, rodea la ejecución con las instrucciones `SET` correspondientes. Consulta [Planes de ejecución](/es/performance/plans) y [Estadísticas de E/S y tiempo](/es/performance/statistics).
 
 ## Ver llegar los resultados
 
@@ -187,6 +188,7 @@ FETCH NEXT @PageSize ROWS ONLY;
 ## Siguientes pasos
 
 - [Trabajar con resultados](/es/run/results)
+- [Parámetros de consulta](/es/run/parameters)
 - [Transacciones](/es/run/transactions)
 - [La protección de Producción](/es/run/production)
 - [Historial de consultas](/es/run/history)

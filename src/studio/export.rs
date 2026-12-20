@@ -261,12 +261,14 @@ impl Studio {
             claimed: false,
         });
         self.run_script(true, ctx);
-        // The run waits for the run gate, the Production check or a column
-        // lookup, or it already left with the export. A run that never reached
+        // The run waits for the parameters dialog, the run gate, the
+        // Production check or a column lookup, or it already left with the export. A run that never reached
         // the checks, refused for unsent grid edits for example, did not start.
         let reached = self.doc().export.as_ref().is_some_and(|p| p.claimed);
-        let held =
-            self.lint.gate.is_some() || self.guarded.is_some() || self.conn().deferred.is_some();
+        let held = self.lint.gate.is_some()
+            || self.guarded.is_some()
+            || self.conn().deferred.is_some()
+            || self.params.holds_run();
         if !(reached && held) {
             self.doc_mut().export = None;
         }

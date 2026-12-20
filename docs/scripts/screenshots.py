@@ -48,6 +48,7 @@ SCENES = [
     "snippets-picker", "snippet-placeholders", "snippet-save",
     "explain-error-messages", "explain-error",
     "results-sets", "messages", "grid-sort-filter", "grid-summary", "json-view",
+    "parameters-dialog", "parameters-result",
     "open-transaction", "transaction-dialog", "query-history",
     "object-menu", "script-as", "reports",
     "plan-estimated", "plan-actual", "plan-explain", "plan-baseline", "plan-compare",

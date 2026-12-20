@@ -59,6 +59,8 @@ Esto no se registra:
 
 Una entrada contiene el SQL exactamente como se ejecutó, lo que puede incluir valores que escribiste. Nunca contiene una contraseña, un token ni una cadena de conexión más allá de lo que tenga el propio texto SQL. Guarda los nombres del servidor y de la base de datos, nunca el inicio de sesión.
 
+Una ejecución con [parámetros](/es/run/parameters) se registra con sus `@nombres`, tal como la escribiste. Los valores que diste en el diálogo de parámetros nunca se registran.
+
 ## Buscar una entrada
 
 Escribe en el cuadro de búsqueda. La lista conserva las entradas cuyo SQL, servidor, base de datos o error contiene el texto, sin distinguir mayúsculas. Por ejemplo, `orders` encuentra todos los scripts que mencionan la tabla `Orders`, y `208` encuentra las ejecuciones que fallaron con el error 208 de SQL Server.

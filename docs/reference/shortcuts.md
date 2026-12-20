@@ -193,6 +193,20 @@ See [Command palette](/editor/palette).
 
 Typing on the monitor's tab edits nothing. See [Live Activity Monitor](/explore/activity-monitor).
 
+## Query parameters
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **Tab** / **Shift+Tab** | **Tab** / **⇧Tab** | Next or previous field: the type, the value and **NULL** of each row |
+| **Up** / **Down** on a type | **↑** / **↓** | Step through the types of the list |
+| **Up** / **Down** elsewhere | **↑** / **↓** | Previous or next row |
+| **Space** on **NULL** | **Space** | Check or clear **NULL** |
+| **Enter** | **↩** | **Run**, or choose the highlighted type while the type list is open |
+| **Ctrl+A** / **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | **⌘A** / **⌘C** / **⌘X** / **⌘V** | Select, copy, cut and paste in the field |
+| **Esc** | **Esc** | Close the type list, or **Cancel**: nothing runs |
+
+See [Query parameters](/run/parameters).
+
 ## AI chat
 
 | Shortcut | macOS | Action |

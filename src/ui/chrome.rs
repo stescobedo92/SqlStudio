@@ -382,6 +382,8 @@ impl Canvas<'_> {
             t("Connecting…", "Conectando…")
         } else if let Some(exporting) = &exporting {
             exporting
+        } else if s.params.checking() {
+            t("Looking for parameters…", "Buscando parámetros…")
         } else if conn.busy && d.result.partial {
             t("Loading remaining rows…", "Cargando filas restantes…")
         } else if conn.busy {

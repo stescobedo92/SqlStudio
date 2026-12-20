@@ -99,6 +99,7 @@ Exportar todas las filas ejecuta tu SQL exactamente igual que **Ejecutar**:
 
 - En SQL Server, el [análisis de T-SQL](/es/editor/analysis) lee antes el script. Un `UPDATE` o un `DELETE` sin `WHERE` pregunta **¿Ejecutar sin WHERE?**, y un script que no puede leer pregunta **¿Ejecutar sin comprobar?**. Si cancelas, no se exporta nada. Consulta [UPDATE o DELETE sin WHERE](/es/run/production#update-or-delete-without-where).
 - En una conexión de **Producción**, SQL Studio revisa antes el script. Salvo que todas las instrucciones solo lean, pregunta **¿Ejecutar en Producción?**, y la exportación empieza solo después de **Ejecutar en Producción**. Si cancelas esa pregunta, no se exporta nada. Consulta [Protección de Producción](/es/run/production).
+- Un script que usa `@variables` que nunca declara pide antes sus valores, y el archivo contiene solo las filas que eligen. Los valores llegan al servidor como parámetros, nunca como SQL. Si cancelas, no se exporta nada. Consulta [Parámetros de consulta](/es/run/parameters#export-all-rows-and-refresh).
 - La ejecución se registra en el [historial de consultas](/es/run/history).
 - Después, SQL Studio lee `@@TRANCOUNT`, así que una transacción abierta muestra su distintivo como siempre. Consulta [Transacciones](/es/run/transactions).
 - **Incluir plan real** y **Estadísticas de E/S y tiempo** siguen funcionando.

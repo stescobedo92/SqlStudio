@@ -19,7 +19,9 @@ pub mod export;
 mod find;
 mod format;
 mod gate;
+mod lookup;
 pub mod monitor;
+pub mod parameters;
 mod plan;
 mod safety;
 pub mod snippets;
@@ -243,6 +245,9 @@ pub enum Cmd {
     ExportFormat(sql_studio::db::ExportFormat),
     /// Connection → Live Activity Monitor (Ctrl+Shift+A) and its controls.
     Monitor(monitor::Mon),
+    /// The query parameters dialog, before a run whose script uses
+    /// variables it never declares.
+    Parameters(parameters::Act),
 }
 
 #[derive(Default)]
@@ -486,11 +491,15 @@ pub struct Document {
     pub exporting: Option<export::Progress>,
     /// Set for the Activity Monitor's tab, which has no editor of its own.
     pub monitor: Option<Box<monitor::Monitor>>,
+    /// Parameter types and values given in this tab, until SQL Studio closes.
+    /// Never saved.
+    pub parameters: std::collections::HashMap<String, parameters::Remembered>,
 }
 
 impl Document {
     pub fn new(name: String, sql: &str) -> Self {
         Self {
+            parameters: Default::default(),
             name,
             chat: Chat::default(),
             path: None,
@@ -615,6 +624,8 @@ pub struct Connection {
     pub(crate) lookup: Option<(u64, crate::suggest::Key)>,
     /// A request that arrived during a lookup. It starts right after it.
     deferred: Option<Deferred>,
+    /// Values the parameters dialog confirmed, for exactly one editor run.
+    pub(crate) bound: Option<parameters::Bound>,
 }
 
 struct Deferred {
@@ -661,6 +672,7 @@ impl Connection {
             columns: Default::default(),
             lookup: None,
             deferred: None,
+            bound: None,
         }
     }
     pub fn demo(&self) -> bool {
@@ -857,6 +869,8 @@ pub struct Studio {
     pub export_format: sql_studio::db::ExportFormat,
     /// The plan pinned for Compare with baseline. Memory only, never saved.
     pub baseline: Option<sql_studio::plan::compare::Baseline>,
+    /// The query parameters dialog and the parser check before it.
+    pub params: parameters::Parameters,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -925,6 +939,7 @@ impl Studio {
             compare: None,
             export_format: Default::default(),
             baseline: None,
+            params: Default::default(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -1042,9 +1057,10 @@ impl Studio {
         self.start_run(origin, batches, entry, ctx);
     }
 
-    /// The checks every editor run passes on the current tab, in order: the
-    /// run gate on SQL Server connections, then the Production guard. Each
-    /// hands on exactly the batches it checked.
+    /// Every editor run of the current tab starts here, a grid Refresh
+    /// included. When its SQL names an `@variable`, the parameters dialog
+    /// comes first, and the values it confirms go with exactly these batches.
+    /// A Refresh asks again: values never carry over to a run by themselves.
     fn start_run(
         &mut self,
         origin: usize,
@@ -1052,8 +1068,37 @@ impl Studio {
         entry: Option<sql_studio::history::queries::Entry>,
         ctx: &mut Ctx<'_>,
     ) {
-        // A pending export rides only the run Export all rows starts.
+        // A pending export rides only the run Export all rows starts, through
+        // the parameters dialog too.
         self.doc_mut().claim_export();
+        if batches
+            .iter()
+            .any(|b| !sql_studio::params::uses(&b.text).is_empty())
+        {
+            return self.check_parameters(origin, batches, entry, ctx);
+        }
+        self.run_checked(origin, batches, entry, None, ctx);
+    }
+
+    /// The checks every editor run passes on the current tab, in order: the
+    /// run gate on SQL Server connections, then the Production guard. Each
+    /// hands on exactly the batches it checked. `bound` holds the values of
+    /// the parameters dialog for exactly these batches. Every run replaces
+    /// what an earlier run left, so values never outlive their run, even one
+    /// that the gate or the guard dropped without asking.
+    pub(crate) fn run_checked(
+        &mut self,
+        origin: usize,
+        batches: Vec<sql_studio::editor::Batch>,
+        entry: Option<sql_studio::history::queries::Entry>,
+        bound: Option<parameters::Bound>,
+        ctx: &mut Ctx<'_>,
+    ) {
+        // A run the session can't take now is dropped below. It leaves the
+        // values of a run that waits behind a column lookup alone.
+        if self.conn().accepts() {
+            self.conn_mut().bound = bound;
+        }
         if self.conn().driver.is_some() && self.conn().gates_run() {
             return self.gate(origin, batches, entry, ctx);
         }
@@ -1151,6 +1196,8 @@ impl Studio {
             }
             return;
         }
+        // Only the run that the parameters dialog confirmed gets its values.
+        let parameters = session.bound_for(tab, &request);
         let Some(driver) = &session.driver else {
             return self.error(self.t()(
                 "Connect to a server to continue.",
@@ -1162,14 +1209,13 @@ impl Studio {
         let generation = session.generation;
         let (first, preview) = futures::channel::oneshot::channel();
         let (exported, progress) = std::sync::mpsc::channel();
-        let task = driver.send_export(
-            request,
-            self.preferences.language,
-            options,
-            export_to.clone(),
-            first,
-            export_to.is_some().then_some(exported),
-        );
+        let carry = sql_studio::db::Carry {
+            parameters,
+            export: export_to.clone(),
+            exported: export_to.is_some().then_some(exported),
+        };
+        let task =
+            driver.send_editor_run(request, self.preferences.language, options, carry, first);
         session.busy = true;
         if editor_run && let Some(d) = session.tabs.get_mut(tab) {
             // The next editor run of this tab consumes a pending export, used or not.
@@ -1390,6 +1436,10 @@ impl Studio {
             && let Some(index) = c.objects.iter().position(|item| *item == object)
         {
             self.open_object(index, ctx);
+        }
+        // The slot is free again: column types an open dialog still wants.
+        if self.current == i {
+            self.fetch_columns(ctx);
         }
     }
 

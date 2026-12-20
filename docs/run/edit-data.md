@@ -96,7 +96,7 @@ Even in an editable result, these cells can't be edited. Select one and press **
 
 6. Click **Apply** or press **Ctrl+Shift+Enter**. The status bar reports, for example, **4 changes applied in one transaction.**
 
-7. The grid still shows the rows as they loaded, with the applied values on top, and the edit bar offers **Refresh**. **Refresh** runs the query that loaded the grid again, through the same checks as any run. SQL Studio never reruns it on its own.
+7. The grid still shows the rows as they loaded, with the applied values on top, and the edit bar offers **Refresh**. **Refresh** runs the query that loaded the grid again, through the same checks as any run. SQL Studio never reruns it on its own. A query with [parameters](/run/parameters) asks for their values again.
 
 8. Click **Done** to leave editing. While changes wait to be applied, **Done** asks you to apply or revert them first.
 

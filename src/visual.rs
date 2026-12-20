@@ -124,6 +124,15 @@ fn compare_fixture() -> (sql_studio::compare::Model, sql_studio::compare::Model)
 }
 
 /// Every sale with its quantity: ten customers, ten cities and sixty days.
+/// A parameterized script that the run gate stops: an UPDATE without WHERE.
+const PARAMS_GATED: &str =
+    "UPDATE #p SET Name = Name;\nSELECT Id, Name FROM #p WHERE Name = @name ORDER BY Id;";
+/// A value that would drop the table if it ever became SQL.
+const HOSTILE: &str = "x'; DROP TABLE #p; --";
+/// The sample's export of one customer's orders, with a bound name.
+const PARAMS_EXPORT: &str =
+    "SELECT OrderID, Customer FROM Sales WHERE Customer = @customer ORDER BY OrderID;";
+
 const CHART_CHECK: &str = "SELECT s.Customer, s.City, s.OrderDate, o.Quantity, s.Total\nFROM Sales AS s JOIN Orders AS o ON o.Id = s.OrderID;";
 
 /// Fictitious sessions for the Activity Monitor's pictures and checks. They
@@ -1665,6 +1674,134 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Close(monitor));
             ensure!(s.conn().monitor_tab().is_none());
         }
+        "parameters-dialog" => {
+            use crate::studio::parameters::Act;
+            press(s, ctx, Cmd::New);
+            s.handle_action(&Input::Text("SELECT Customer, City, Total FROM Sales WHERE City = @city AND Total >= @min ORDER BY Total DESC LIMIT @n;".into()), ctx);
+            execute(s, ctx);
+            let d = s
+                .params
+                .dialog
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No parameters dialog"))?;
+            let names: Vec<_> = d.rows.iter().map(|r| r.name.as_str()).collect();
+            ensure!(names == ["@city", "@min", "@n"], "{names:?}");
+            ensure!(d.rows[2].kind.text == "int" && d.rows[2].hint.as_deref() == Some("LIMIT"));
+            // Nothing runs before Run.
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty() && s.conn().run.is_none());
+            s.handle_action(&Input::Text("Monterrey".into()), ctx);
+            press(s, ctx, Cmd::Parameters(Act::Types(1)));
+            press(s, ctx, Cmd::Parameters(Act::Pick(2)));
+            press(s, ctx, Cmd::Parameters(Act::Field(1, 1)));
+            s.handle_action(&Input::Text("1000".into()), ctx);
+            press(s, ctx, Cmd::Parameters(Act::Field(2, 1)));
+            s.handle_action(&Input::Text("5".into()), ctx);
+            let d = s.params.dialog.as_ref().unwrap();
+            ensure!(d.rows[1].kind.text == "decimal(18,2)" && d.rows[0].value.text == "Monterrey");
+        }
+        "parameters-ran" => {
+            use crate::studio::parameters::Act;
+            press(s, ctx, Cmd::Parameters(Act::Run));
+            ensure!(s.params.dialog.is_none() && s.conn().busy);
+        }
+        "parameters-remembered" => {
+            let grid = s
+                .doc()
+                .grid()
+                .ok_or_else(|| anyhow::anyhow!("No result: {:?}", s.doc().result.error))?;
+            ensure!(!grid.rows.is_empty() && grid.rows.len() <= 5);
+            ensure!(
+                grid.rows
+                    .iter()
+                    .all(|r| r[1].as_deref() == Some("Monterrey"))
+            );
+            ensure!(grid.rows.iter().all(|r| {
+                r[2].as_deref()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .is_some_and(|v| v >= 1000.)
+            }));
+            // The history keeps the SQL as written, never the values.
+            let recorded = &s.queries.entries[0].sql;
+            ensure!(recorded.contains("@city") && !recorded.contains("Monterrey"));
+            let rows = grid.rows.len();
+            execute(s, ctx);
+            let d = s
+                .params
+                .dialog
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No parameters dialog"))?;
+            ensure!(d.rows[0].value.text == "Monterrey" && d.rows[1].kind.text == "decimal(18,2)");
+            // A value that does not fit stops Run with a reason.
+            s.handle_action(
+                &Input::Press(
+                    Cmd::Parameters(crate::studio::parameters::Act::Field(2, 1)),
+                    0.,
+                    0.,
+                    false,
+                    1,
+                ),
+                ctx,
+            );
+            s.handle_action(&Input::Key(ctrl("a")), ctx);
+            s.handle_action(&Input::Text("five".into()), ctx);
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            let d = s.params.dialog.as_ref().unwrap();
+            ensure!(
+                d.error
+                    .as_ref()
+                    .is_some_and(|(row, e)| *row == 2 && e.starts_with("@n:"))
+            );
+            ensure!(!s.conn().busy && s.doc().grid().is_some_and(|g| g.rows.len() == rows));
+        }
+        "parameters-cancelled" => {
+            let rows = s.doc().grid().map_or(0, |g| g.rows.len());
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.params.dialog.is_none() && !s.conn().busy);
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == rows));
+        }
+        "parameters-export" => {
+            use crate::studio::parameters::Act;
+            press(s, ctx, Cmd::New);
+            s.insert(PARAMS_EXPORT);
+            let folder = std::env::current_dir()?.join("target").join("check-params");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder)?;
+            let target = |name: &str| sql_studio::db::ExportTarget {
+                path: folder.join(name).to_string_lossy().into_owned(),
+                format: sql_studio::db::ExportFormat::Csv,
+            };
+            // The export waits with its run for the values. Cancel ends both.
+            s.start_export(target("cancelled.csv"), ctx);
+            ensure!(
+                s.params.dialog.is_some() && s.doc().export.is_some(),
+                "The export did not wait for the parameters"
+            );
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.params.dialog.is_none() && s.doc().export.is_none() && !s.conn().busy);
+            s.start_export(target("ana.csv"), ctx);
+            s.handle_action(&Input::Text("Ana Torres".into()), ctx);
+            press(s, ctx, Cmd::Parameters(Act::Run));
+            ensure!(s.conn().busy && s.doc().exporting.is_some() && s.doc().export.is_none());
+        }
+        "parameters-exported" => {
+            let progress = s
+                .doc()
+                .exporting
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("No export report"))?;
+            ensure!(
+                progress.done && progress.rows == 6 && progress.files == 1,
+                "{progress:?}"
+            );
+            let folder = std::env::current_dir()?.join("target").join("check-params");
+            ensure!(!folder.join("cancelled.csv").exists());
+            // Only the rows the bound name selects.
+            let text = std::fs::read_to_string(folder.join("ana.csv"))?;
+            ensure!(text.matches("\r\n").count() == 7, "{text}");
+            ensure!(text.matches("\"Ana Torres\"").count() == 6, "{text}");
+            ensure!(s.doc().grid().is_some_and(|g| g.rows.len() == 6));
+            let _ = std::fs::remove_dir_all(&folder);
+        }
         "connection-menu" => {
             ensure!(
                 !std::env::current_dir()?
@@ -1748,6 +1885,7 @@ pub fn start(ctx: &mut Ctx<'_>) {
                                 && !s.updating_vault
                                 && !s.gate_pending()
                                 && !s.analysis_busy()
+                                && !s.params.checking()
                                 && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
                         })
                         .await?
@@ -1882,6 +2020,12 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "activity-kill",
                 "activity-refused",
                 "activity-open-sql",
+                "parameters-dialog",
+                "parameters-ran",
+                "parameters-remembered",
+                "parameters-cancelled",
+                "parameters-export",
+                "parameters-exported",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -2103,6 +2247,122 @@ pub fn start(ctx: &mut Ctx<'_>) {
                         })
                         .await??;
                     }
+                    if method == Auth::Windows {
+                        // Parameters through the run gate and the Production
+                        // guard, on a table of this session only.
+                        ui.spawn(|s, ctx| {
+                            s.insert("CREATE TABLE #p (Id int NOT NULL PRIMARY KEY, Name nvarchar(40) NOT NULL);\nINSERT INTO #p VALUES (1, N'one'), (2, N'two'), (3, N'x''; DROP TABLE #p; --');");
+                            execute(s, ctx);
+                        })
+                        .await?;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(s.doc().result.error.is_none(), "{:?}", s.doc().result.error);
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert(PARAMS_GATED);
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            use crate::studio::parameters::Act;
+                            ensure!(s.params.dialog.is_some(), "No parameters dialog");
+                            s.handle_action(&Input::Text(HOSTILE.into()), ctx);
+                            press(s, ctx, Cmd::Parameters(Act::Run));
+                            ensure!(s.conn().bound.is_some() && s.gate_pending());
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.confirm == Some(Cmd::RunUnfiltered),
+                                "An UPDATE without WHERE ran without asking"
+                            );
+                            ensure!(s.conn().bound.is_some(), "The gated run lost its values");
+                            // Cancel at the gate: the run and its values end.
+                            press(s, ctx, Cmd::Dismiss);
+                            ensure!(s.gated().is_none() && s.conn().bound.is_none());
+                            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+                            // On Production the same run asks twice, gate first.
+                            s.conn_mut().profile.environment =
+                                sql_studio::profiles::Environment::Production;
+                            ensure!(s.conn().production());
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            use crate::studio::parameters::Act;
+                            let d = s.params.dialog.as_ref().ok_or_else(|| anyhow::anyhow!("No dialog"))?;
+                            ensure!(d.rows[0].value.text == HOSTILE, "The value was not remembered");
+                            press(s, ctx, Cmd::Parameters(Act::Run));
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(s.confirm == Some(Cmd::RunUnfiltered), "The gate did not ask first");
+                            press(s, ctx, Cmd::Confirm);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.confirm == Some(Cmd::RunProduction),
+                                "The guard did not ask after the gate"
+                            );
+                            ensure!(s.conn().bound.is_some(), "The guarded run lost its values");
+                            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+                            press(s, ctx, Cmd::Confirm);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(s.doc().result.error.is_none(), "{:?}", s.doc().result.error);
+                            // The value selected its own row: bound as data, never as SQL.
+                            ensure!(
+                                s.doc().grid().is_some_and(|g| g.rows
+                                    == [[Some("3".to_string()), Some(HOSTILE.to_string())]]),
+                                "{:?}",
+                                s.doc().grid().map(|g| &g.rows)
+                            );
+                            ensure!(s.conn().bound.is_none());
+                            // Refresh asks for the values again: none carry over.
+                            press(s, ctx, Cmd::RefreshGrid);
+                            ensure!(!s.conn().busy && s.conn().bound.is_none());
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(s.params.dialog.is_some(), "Refresh ran without asking");
+                            s.handle_action(&Input::Key(plain("escape")), ctx);
+                            ensure!(s.params.dialog.is_none() && !s.conn().busy);
+                            s.conn_mut().profile.environment = sql_studio::profiles::Environment::None;
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("SELECT COUNT(*) FROM #p;");
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.doc().grid().is_some_and(|g| g.rows[0][0].as_deref() == Some("3")),
+                                "{:?}",
+                                s.doc().result.error
+                            );
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("");
+                            Ok(())
+                        })
+                        .await??;
+                    }
                     ui.spawn(|s, ctx| -> Result<()> {
                         press(s, ctx, Cmd::Tab(0));
                         press(s, ctx, Cmd::Disconnect);
@@ -2288,6 +2548,10 @@ mod docs {
         "explain-error-messages",
         "explain-error",
         "~explain-error-close",
+        "~parameters-open",
+        "parameters-dialog",
+        "parameters-result",
+        "~parameters-checked",
         "plan-estimated",
         "~plan-run",
         "plan-actual",
@@ -2335,6 +2599,12 @@ mod docs {
         "~production-cancel",
         "~palette-guard",
         "~palette-guard-cancel",
+        "~parameters-production",
+        "~parameters-production-run",
+        "~parameters-production-confirm",
+        "~parameters-production-read",
+        "~parameters-production-read-run",
+        "~parameters-production-checked",
         "query-history",
         "~activity-open",
         "activity-monitor",
@@ -2539,6 +2809,21 @@ FROM #OrderLines AS l
 JOIN #Orders AS o ON o.Id = l.OrderId
 JOIN #Customers AS c ON c.Id = o.CustomerId
 ORDER BY l.OrderId, l.Line;";
+
+    const PARAMS: [&str; 2] = [
+        "-- Best customers for one order status since a date\n",
+        "-- Mejores clientes para un estado de pedido desde una fecha\n",
+    ];
+    /// Variables the script never declares, for the parameters dialog.
+    const PARAMS_SQL: &str =
+        "SELECT TOP (@top) c.Name, c.City, COUNT(*) AS Orders, SUM(o.Total) AS Revenue
+FROM #Orders AS o
+JOIN #Customers AS c ON c.Id = o.CustomerId
+WHERE o.Status = @status
+  AND o.OrderDate >= @since
+  AND (@city IS NULL OR c.City = @city)
+GROUP BY c.Name, c.City
+ORDER BY Revenue DESC;";
 
     const TRANSACTION: [&str; 2] = [
         "BEGIN TRANSACTION;\nUPDATE #Orders SET Status = 'Shipped'\nWHERE Status = 'Delivered' AND OrderDate >= '2026-12-15';\nPRINT CONCAT(@@ROWCOUNT, ' orders marked as shipped. Commit or roll back to finish.');",
@@ -3181,6 +3466,127 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                 s.doc_mut().chat.input = Editor::default();
                 press(s, ctx, Cmd::Tool(Tool::ClosePanel));
                 s.desk.width = 348.;
+            }
+            "~parameters-open" => {
+                new_script(s, ctx, &format!("{}{PARAMS_SQL}", pick(language, PARAMS)));
+                key(s, ctx, "home", true);
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| s.params.dialog.is_some()));
+            }
+            "parameters-dialog" => {
+                use crate::studio::parameters::Act;
+                let d = s
+                    .params
+                    .dialog
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("No parameters dialog"))?;
+                let names: Vec<_> = d.rows.iter().map(|r| r.name.as_str()).collect();
+                ensure!(names == ["@top", "@status", "@since", "@city"], "{names:?}");
+                ensure!(d.rows[0].kind.text == "int" && d.rows[0].hint.as_deref() == Some("TOP"));
+                // Nothing ran yet.
+                ensure!(!s.conn().busy && s.conn().run.is_none());
+                let field = |s: &mut Studio, ctx: &mut Ctx<'_>, row, part, text: &str| {
+                    press(s, ctx, Cmd::Parameters(Act::Field(row, part)));
+                    key(s, ctx, "a", true);
+                    typing(s, ctx, text);
+                };
+                field(s, ctx, 0, 1, "5");
+                field(s, ctx, 1, 0, "varchar(12)");
+                field(s, ctx, 1, 1, "Shipped");
+                press(s, ctx, Cmd::Parameters(Act::Types(2)));
+                press(s, ctx, Cmd::Parameters(Act::Pick(5)));
+                field(s, ctx, 2, 1, "2026-10-01");
+                field(s, ctx, 3, 0, "nvarchar(40)");
+                press(s, ctx, Cmd::Parameters(Act::Null(3)));
+                press(s, ctx, Cmd::Parameters(Act::Field(2, 1)));
+                key(s, ctx, "end", false);
+                let d = s.params.dialog.as_ref().unwrap();
+                ensure!(d.rows[2].kind.text == "date" && d.rows[3].null);
+            }
+            "parameters-result" => {
+                press(s, ctx, Cmd::Parameters(crate::studio::parameters::Act::Run));
+                // On LocalDB the run gate reads the script first.
+                ensure!(s.params.dialog.is_none() && s.conn().bound.is_some());
+                ensure!(s.conn().busy || s.gate_pending());
+            }
+            "~parameters-checked" => {
+                ensure!(
+                    s.doc().result.error.is_none()
+                        && s.doc().grid().is_some_and(|g| g.rows.len() == 5),
+                    "The parameterized run failed: {:?}",
+                    s.doc().result.error
+                );
+            }
+            "~parameters-production" => {
+                ensure!(s.conn().production());
+                new_script(
+                    s,
+                    ctx,
+                    "UPDATE #Orders SET Status = @status WHERE Id = @id;\nSELECT Id, Status FROM #Orders WHERE Id = @id;",
+                );
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| s.params.dialog.is_some()));
+            }
+            "~parameters-production-run" => {
+                use crate::studio::parameters::Act;
+                for (row, part, text) in [
+                    (0, 0, "varchar(12)"),
+                    (0, 1, "Returned"),
+                    (1, 0, "int"),
+                    (1, 1, "7"),
+                ] {
+                    press(s, ctx, Cmd::Parameters(Act::Field(row, part)));
+                    key(s, ctx, "a", true);
+                    typing(s, ctx, text);
+                }
+                press(s, ctx, Cmd::Parameters(Act::Run));
+                // The guard reads the SQL. A write still asks on Production.
+                return Ok(Wait::Until(|s| s.confirm == Some(Cmd::RunProduction)));
+            }
+            "~parameters-production-confirm" => {
+                ensure!(s.conn().bound.is_some(), "The guarded run lost its values");
+                press(s, ctx, Cmd::Confirm);
+            }
+            "~parameters-production-read" => {
+                let grid = s
+                    .doc()
+                    .grid()
+                    .ok_or_else(|| anyhow!("No result: {:?}", s.doc().result.error))?;
+                ensure!(
+                    grid.rows == [[Some("7".to_string()), Some("Returned".to_string())]],
+                    "{:?}",
+                    grid.rows
+                );
+                ensure!(s.conn().bound.is_none());
+                // A read with parameters runs on Production without asking.
+                new_script(
+                    s,
+                    ctx,
+                    "SELECT COUNT(*) AS Returned FROM #Orders WHERE Status = @status;",
+                );
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| s.params.dialog.is_some()));
+            }
+            "~parameters-production-read-run" => {
+                use crate::studio::parameters::Act;
+                press(s, ctx, Cmd::Parameters(Act::Field(0, 0)));
+                key(s, ctx, "a", true);
+                typing(s, ctx, "varchar(12)");
+                press(s, ctx, Cmd::Parameters(Act::Field(0, 1)));
+                typing(s, ctx, "Returned");
+                press(s, ctx, Cmd::Parameters(Act::Run));
+            }
+            "~parameters-production-checked" => {
+                ensure!(s.confirm.is_none(), "A read asked on Production");
+                ensure!(
+                    s.doc()
+                        .grid()
+                        .and_then(|g| g.rows[0][0].as_deref())
+                        .and_then(|n| n.parse::<u32>().ok())
+                        .is_some_and(|n| n >= 1),
+                    "{:?}",
+                    s.doc().result.error
+                );
             }
             "plan-estimated" => {
                 // F8 hides Object Explorer, so the Plan columns fit.
@@ -3891,6 +4297,7 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                         && !s.updating_vault
                         && !s.gate_pending()
                         && !s.analysis_busy()
+                        && !s.params.checking()
                         && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
                 };
                 ensure!(

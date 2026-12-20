@@ -195,6 +195,20 @@ Consulta [Paleta de comandos](/es/editor/palette).
 
 Escribir en la pestaña del monitor no edita nada. Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
 
+## Parámetros de consulta
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **Tab** / **Mayús+Tab** | **Tab** / **⇧Tab** | Campo siguiente o anterior: el tipo, el valor y **NULL** de cada fila |
+| **Arriba** / **Abajo** en un tipo | **↑** / **↓** | Recorren los tipos de la lista |
+| **Arriba** / **Abajo** en otro campo | **↑** / **↓** | Fila anterior o siguiente |
+| **Espacio** en **NULL** | **Espacio** | Marca o desmarca **NULL** |
+| **Intro** | **↩** | **Ejecutar**, o elige el tipo resaltado mientras la lista de tipos está abierta |
+| **Ctrl+A** / **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | **⌘A** / **⌘C** / **⌘X** / **⌘V** | Seleccionar, copiar, cortar y pegar en el campo |
+| **Esc** | **Esc** | Cierra la lista de tipos, o **Cancelar**: no se ejecuta nada |
+
+Consulta [Parámetros de consulta](/es/run/parameters).
+
 ## Chat de IA
 
 | Atajo | macOS | Acción |

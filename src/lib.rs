@@ -10,6 +10,7 @@ pub mod fonts;
 pub mod fuzzy;
 pub mod grid;
 pub mod history;
+pub mod params;
 pub mod plan;
 pub mod preferences;
 pub mod profiles;

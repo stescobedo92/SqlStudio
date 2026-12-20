@@ -16,6 +16,7 @@ mod find;
 mod guard;
 mod history;
 mod monitor;
+mod parameters;
 mod picker;
 mod popup;
 mod query;
@@ -418,7 +419,8 @@ impl Element for Surface {
                     | Cmd::Field(_)
                     | Cmd::FindField(_)
                     | Cmd::GridFilter
-                    | Cmd::PaletteQuery => Cursor::IBeam,
+                    | Cmd::PaletteQuery
+                    | Cmd::Parameters(crate::studio::parameters::Act::Field(..)) => Cursor::IBeam,
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
                     Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,
