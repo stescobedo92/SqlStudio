@@ -815,6 +815,10 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
 }
 
 pub fn start(ctx: &mut Ctx<'_>) {
+    // `--check-ui --docs-screenshots en|es` renders the documentation scenes instead.
+    if let Some(language) = docs::requested() {
+        return docs::start(language, ctx);
+    }
     let ui = ctx.spawner();
     ctx.spawn(
         async move {
@@ -1098,4 +1102,967 @@ pub fn start(ctx: &mut Ctx<'_>) {
             ctx.terminate_app(TerminationMode::ForceTerminate, Some(result));
         },
     );
+}
+
+/// Screenshots for the documentation site, one language per run:
+/// `cargo run --locked --features visual-test -- --check-ui --docs-screenshots es`.
+///
+/// Every scene is the real window: the SQLite sample, a LocalDB session that
+/// only creates `#temp` tables, assistant replies simulated as in the UI test
+/// above and a temporary Git repository. Profiles stay in the UI test's
+/// sandbox. Frames go to `target/docs-frames/<language>/<scene>.png`.
+mod docs {
+    use super::{execute, press};
+    use crate::{
+        actions::Input,
+        catalog::{Destination, Report},
+        chat::{BlockId, Preview, Turn},
+        queries::Act,
+        repository::{Operation, Outcome, Repo},
+        studio::{Cmd, Ctx, Menu, Output, Studio},
+        workbench::{AccountState, Dialog, Panel, Tool},
+    };
+    use anyhow::{Result, anyhow, bail, ensure};
+    use futures::channel::oneshot;
+    use sql_studio::db::{Activity, Auth, ChatMessage, Request};
+    use sql_studio::editor::Editor;
+    use sql_studio::history::{Change, new_id};
+    use sql_studio::plan::Warning;
+    use sql_studio::preferences::{Language, Theme, Translate};
+    use sql_studio::profiles::Environment;
+    use std::{
+        collections::HashSet,
+        path::{Path, PathBuf},
+        process::{Command, Stdio},
+        time::Duration,
+    };
+    use warpui::{
+        TypedActionView, r#async::Timer, integration::save_captured_frame_as_png,
+        keymap::Keystroke, platform::TerminationMode,
+    };
+
+    /// The language after `--docs-screenshots`, English by default.
+    pub fn requested() -> Option<Language> {
+        let args: Vec<String> = std::env::args().collect();
+        let at = args.iter().position(|a| a == "--docs-screenshots")?;
+        Some(match args.get(at + 1).map(String::as_str) {
+            Some("es") => Language::Es,
+            _ => Language::En,
+        })
+    }
+
+    const LOCALDB: &str = "(localdb)\\MSSQLLocalDB";
+    /// The databases of a fresh LocalDB instance. Screenshots never list others,
+    /// so databases on the machine that takes them stay out of the pictures.
+    const SYSTEM_DATABASES: [&str; 4] = ["master", "model", "msdb", "tempdb"];
+    const ASK_TURN: u64 = 501;
+    const AGENT_TURN: u64 = 502;
+
+    /// The scenes in order. A name starting with `~` is a step without a picture.
+    const SCENES: &[&str] = &[
+        "~language",
+        "~sample-ready",
+        "overview",
+        "overview-dark",
+        "~light",
+        "grid-sort-filter",
+        "grid-summary",
+        "~grid-reset",
+        "sample-query",
+        "json-view",
+        "~results-tab",
+        "~sets-run",
+        "results-sets",
+        "find-bar",
+        "replace-bar",
+        "~close-find",
+        "completion-tables",
+        "~completion-accept",
+        "completion-columns",
+        "~completion-close",
+        "object-menu",
+        "~script-create",
+        "script-as",
+        "~ai-tab",
+        "ai-sign-in",
+        "ai-ask",
+        "ai-run-block",
+        "ai-approval",
+        "~ai-agent-read",
+        "ai-agent-task",
+        "ai-chat-history",
+        "~ai-close",
+        "connect-sql",
+        "connect-entra",
+        "~connect-localdb",
+        "explorer-connections",
+        "editor-batches",
+        "~setup-run",
+        "go-to-line",
+        "~go-to-line-accept",
+        "format-before",
+        "format-after",
+        "error-go-to-line",
+        "plan-estimated",
+        "~plan-run",
+        "plan-actual",
+        "plan-explain",
+        "~plan-explain-close",
+        "reports",
+        "messages",
+        "open-transaction",
+        "transaction-dialog",
+        "~rollback",
+        "environment-menu",
+        "production-badge",
+        "production-confirm",
+        "~production-cancel",
+        "query-history",
+        "~to-sample",
+        "git-trust",
+        "~git-trusted",
+        "git-panel",
+    ];
+
+    const TRY_QUERY: &str = "SELECT City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC;";
+
+    const SETS: [&str; 2] = [
+        "-- Orders by status, product and city\n",
+        "-- Pedidos por estado, producto y ciudad\n",
+    ];
+    const SETS_SQL: &str = "SELECT Status, COUNT(*) AS Orders FROM Sales GROUP BY Status;\nSELECT Product, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales GROUP BY Product ORDER BY Revenue DESC;\nSELECT City, MAX(OrderDate) AS LastOrder FROM Sales GROUP BY City;";
+
+    const FIND: [&str; 2] = ["-- Sales in Monterrey\n", "-- Ventas en Monterrey\n"];
+    const FIND_SQL: &str = "SELECT Customer, Product, Total\nFROM Sales\nWHERE City = 'Monterrey'\nORDER BY Total DESC;\n\nSELECT COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nWHERE City = 'Monterrey';";
+
+    const ASK: [&str; 2] = [
+        "Which cities bring in the most revenue?",
+        "¿Qué ciudades generan más ingresos?",
+    ];
+    const ASK_ANSWER: [&str; 2] = [
+        "### Revenue by city\n\nGroup the rows of **Sales** by **City** and add up **Total**. The city with the most revenue comes first.\n\n```sql\nSELECT City, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC\nLIMIT 5;\n```\n\n- `LIMIT 5` keeps the five cities with the most revenue.\n- Choose **Run** to review the query before it runs.",
+        "### Ingresos por ciudad\n\nAgrupa las filas de **Sales** por **City** y suma **Total**. La ciudad con más ingresos aparece primero.\n\n```sql\nSELECT City, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY City\nORDER BY Revenue DESC\nLIMIT 5;\n```\n\n- `LIMIT 5` conserva las cinco ciudades con más ingresos.\n- Elige **Ejecutar** para revisar la consulta antes de ejecutarla.",
+    ];
+
+    const TASK: [&str; 2] = [
+        "Who are our five best customers by revenue?",
+        "¿Quiénes son nuestros cinco mejores clientes por ingresos?",
+    ];
+    const TASK_SQL: &str = "SELECT Customer, City, COUNT(*) AS Orders, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY Customer, City\nORDER BY Revenue DESC\nLIMIT 5;";
+    const TASK_ANSWER: [&str; 2] = [
+        "Your five best customers by revenue are in **Results**, highest first, with their city and number of orders.",
+        "Tus cinco mejores clientes por ingresos están en **Resultados**, de mayor a menor, con su ciudad y su número de pedidos.",
+    ];
+    const SAVED_CHATS: [[&str; 3]; 2] = [
+        [
+            "Show daily revenue by city",
+            "Explain the Sales view",
+            "Compare monthly sales by product",
+        ],
+        [
+            "Muestra los ingresos diarios por ciudad",
+            "Explica la vista Sales",
+            "Compara las ventas mensuales por producto",
+        ],
+    ];
+
+    const SETUP: [&str; 2] = [
+        "-- Sample data for this session only: temporary tables vanish when it ends\n",
+        "-- Datos de ejemplo solo para esta sesión: las tablas temporales desaparecen al cerrarla\n",
+    ];
+    const SETUP_SQL: &str = "CREATE TABLE #Customers (Id int NOT NULL, Name nvarchar(60) NOT NULL,
+    City nvarchar(40) NOT NULL, INDEX CX_Customers UNIQUE CLUSTERED (Id));
+CREATE TABLE #Orders (Id int IDENTITY NOT NULL, CustomerId int NOT NULL,
+    OrderDate date NOT NULL, Status varchar(12) NOT NULL,
+    Total decimal(10, 2) NOT NULL, INDEX CX_Orders UNIQUE CLUSTERED (Id));
+CREATE INDEX IX_Orders_OrderDate ON #Orders (OrderDate)
+    INCLUDE (CustomerId, Status, Total);
+GO
+INSERT INTO #Customers (Id, Name, City)
+VALUES (1, N'Ana Torres', N'Monterrey'), (2, N'Luis Herrera', N'Guadalajara'),
+    (3, N'Sofía Vargas', N'Puebla'), (4, N'Diego Castro', N'Querétaro'),
+    (5, N'Valeria Mendoza', N'Mexico City'), (6, N'Emilio Ramos', N'Mérida'),
+    (7, N'Mariana Silva', N'Toluca'), (8, N'Daniel Cruz', N'León'),
+    (9, N'Andrea Luna', N'Chihuahua'), (10, N'Raúl Flores', N'Tijuana');
+GO
+INSERT INTO #Orders (CustomerId, OrderDate, Status, Total)
+SELECT 1 + value % 10, DATEADD(day, -(value % 365), '2026-12-18'),
+    CASE WHEN value % 47 = 0 THEN 'Returned'
+         WHEN value % 4 = 0 THEN 'Shipped' ELSE 'Delivered' END,
+    10 + value % 990
+FROM GENERATE_SERIES(1, 50000);
+GO
+SELECT COUNT(*) AS Customers FROM #Customers;
+SELECT Status, COUNT(*) AS Orders FROM #Orders GROUP BY Status;";
+
+    /// One batch without comments, so Format SQL lays it out.
+    const MESSY: &str = "select c.Name,c.City,count(*) as Orders,sum(o.Total) as Revenue
+from #Orders o join #Customers c on c.Id=o.CustomerId
+   where o.Status='Shipped' and o.OrderDate>='2026-07-01'
+group by c.Name,c.City having sum(o.Total)>100000 order by Revenue desc";
+
+    /// SQL Server reports the unknown column on line 5.
+    const MISTAKE: &str = "SELECT c.Name, c.City, SUM(o.Total) AS Revenue
+FROM #Orders AS o
+JOIN #Customers AS c ON c.Id = o.CustomerId
+WHERE o.Status = 'Shipped'
+GROUP BY c.Name, c.Cty
+ORDER BY Revenue DESC;";
+
+    /// A local variable hides the date from the optimizer, which guesses far
+    /// too many rows, and comparing varchar with nvarchar converts the column.
+    const PLAN_SQL: &str = "DECLARE @since date = '2026-12-01', @status nvarchar(12) = N'Returned';
+SELECT c.Name, c.City, COUNT(*) AS Orders, SUM(o.Total) AS Revenue
+FROM #Orders AS o
+JOIN #Customers AS c ON c.Id = o.CustomerId
+WHERE o.OrderDate >= @since AND o.Status = @status
+GROUP BY c.Name, c.City
+ORDER BY Revenue DESC;";
+
+    const TRANSACTION: [&str; 2] = [
+        "BEGIN TRANSACTION;\nUPDATE #Orders SET Status = 'Shipped'\nWHERE Status = 'Delivered' AND OrderDate >= '2026-12-15';\nPRINT CONCAT(@@ROWCOUNT, ' orders marked as shipped. Commit or roll back to finish.');",
+        "BEGIN TRANSACTION;\nUPDATE #Orders SET Status = 'Shipped'\nWHERE Status = 'Delivered' AND OrderDate >= '2026-12-15';\nPRINT CONCAT(@@ROWCOUNT, ' pedidos marcados como enviados. Confirma o revierte.');",
+    ];
+
+    /// Scripts of the Git fixture, which run on the SQLite sample.
+    const REPO_FILES: [(&str, [&str; 2], &str); 4] = [
+        (
+            "checks/pending-orders.sql",
+            [
+                "-- Orders that still wait for shipping\n",
+                "-- Pedidos que aún esperan envío\n",
+            ],
+            "SELECT OrderID, Customer, OrderDate\nFROM Sales\nWHERE Status = 'Pending'\nORDER BY OrderDate;\n",
+        ),
+        (
+            "reports/monthly-revenue.sql",
+            ["-- Revenue by month\n", "-- Ingresos por mes\n"],
+            "SELECT substr(OrderDate, 1, 7) AS Month, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY Month\nORDER BY Month;\n",
+        ),
+        (
+            "reports/sales-by-status.sql",
+            ["-- Orders by status\n", "-- Pedidos por estado\n"],
+            "SELECT Status, COUNT(*) AS Orders\nFROM Sales\nGROUP BY Status;\n",
+        ),
+        (
+            "reports/top-customers.sql",
+            [
+                "-- Best customers by revenue\n",
+                "-- Mejores clientes por ingresos\n",
+            ],
+            "SELECT Customer, ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY Customer\nORDER BY Revenue DESC\nLIMIT 10;\n",
+        ),
+    ];
+    const TOP_CUSTOMERS_EDIT: [&str; 2] = [
+        "-- Best customers with city and orders\n",
+        "-- Mejores clientes con ciudad y pedidos\n",
+    ];
+    const TOP_CUSTOMERS_SQL: &str = "SELECT Customer, City, COUNT(*) AS Orders,\n       ROUND(SUM(Total), 2) AS Revenue\nFROM Sales\nGROUP BY Customer, City\nORDER BY Revenue DESC\nLIMIT 10;\n";
+    const NEW_FILE: (&str, [&str; 2], &str) = (
+        "reports/products-by-city.sql",
+        [
+            "-- Products sold in each city\n",
+            "-- Productos vendidos en cada ciudad\n",
+        ],
+        "SELECT City, Product, COUNT(*) AS Orders\nFROM Sales\nGROUP BY City, Product\nORDER BY City, Orders DESC;\n",
+    );
+
+    /// What a scene waits for before its frame is captured.
+    enum Wait {
+        Idle,
+        Until(fn(&Studio) -> bool),
+    }
+
+    fn pick(language: Language, pair: [&'static str; 2]) -> &'static str {
+        language.translator()(pair[0], pair[1])
+    }
+
+    fn key(s: &mut Studio, ctx: &mut Ctx<'_>, key: &str, ctrl: bool) {
+        let keystroke = Keystroke {
+            key: key.into(),
+            ctrl,
+            ..Default::default()
+        };
+        s.handle_action(&Input::Key(keystroke), ctx);
+    }
+
+    /// Typed characters. Like the keyboard, this never inserts a line break.
+    fn typing(s: &mut Studio, ctx: &mut Ctx<'_>, text: &str) {
+        s.handle_action(&Input::Text(text.into()), ctx);
+    }
+
+    /// Text from the clipboard, which may span lines.
+    fn paste(s: &mut Studio, ctx: &mut Ctx<'_>, text: &str) {
+        s.insert(text);
+        ctx.notify();
+    }
+
+    /// A new query tab with `sql` pasted in.
+    fn new_script(s: &mut Studio, ctx: &mut Ctx<'_>, sql: &str) {
+        press(s, ctx, Cmd::New);
+        paste(s, ctx, sql);
+    }
+
+    fn column(s: &Studio, name: &str) -> Result<usize> {
+        s.doc()
+            .grid()
+            .and_then(|g| g.columns.iter().position(|c| c == name))
+            .ok_or_else(|| anyhow!("Missing column {name}"))
+    }
+
+    /// The middle of an Object Explorer row, for a right-click there.
+    fn tree_row(row: usize) -> f32 {
+        crate::ui::TOP + 78. + row as f32 * crate::ui::TREE_ROW + 13.
+    }
+
+    fn question(text: &str) -> ChatMessage {
+        ChatMessage {
+            role: "user".into(),
+            content: text.into(),
+        }
+    }
+
+    /// The first SQL block of a reply.
+    fn sql_block(s: &Studio, turn: u64) -> Result<BlockId> {
+        (0..16)
+            .map(|index| BlockId { turn, index })
+            .find(|&id| matches!(s.doc().chat.code(id), Some((_, true))))
+            .ok_or_else(|| anyhow!("No SQL block in turn {turn}"))
+    }
+
+    fn scene(
+        stage: &str,
+        language: Language,
+        repo: Option<&Path>,
+        s: &mut Studio,
+        ctx: &mut Ctx<'_>,
+    ) -> Result<Wait> {
+        let t: Translate = language.translator();
+        s.hover = Cmd::Nothing;
+        match stage {
+            "~language" => {
+                press(s, ctx, Cmd::SetLanguage(language));
+                press(s, ctx, Cmd::SetTheme(Theme::Light));
+                // A driver that was just rebuilt can miss the first start. Open the sample again.
+                if s.conn().driver.is_none() {
+                    press(s, ctx, Cmd::Reconnect);
+                    return Ok(Wait::Until(|s| {
+                        s.conn().driver.is_some() && s.conn().opening.is_none() && !s.conn().busy
+                    }));
+                }
+            }
+            "~sample-ready" => {
+                // The query the sample runs on its own at startup, never recorded in the history.
+                if !s.doc().grid().is_some_and(|g| g.rows.len() == 60) {
+                    s.run_script(false, ctx);
+                }
+            }
+            "overview" => ensure!(
+                s.doc().grid().is_some_and(|g| g.rows.len() == 60),
+                "The sample query did not run: {:?} {:?} {}",
+                s.doc().result.error,
+                s.conn().driver.is_some(),
+                s.doc().status.label(t, 0)
+            ),
+            "overview-dark" => press(s, ctx, Cmd::SetTheme(Theme::Dark)),
+            "~light" => press(s, ctx, Cmd::SetTheme(Theme::Light)),
+            "grid-sort-filter" => {
+                let total = column(s, "Total")?;
+                press(s, ctx, Cmd::Sort(total));
+                press(s, ctx, Cmd::Sort(total));
+                press(s, ctx, Cmd::GridFilter);
+                typing(s, ctx, "mon");
+                let shown = s.doc().visible();
+                ensure!(shown > 1 && shown < 60, "{shown} rows");
+            }
+            "grid-summary" => {
+                let total = column(s, "Total")?;
+                press(s, ctx, Cmd::Cell(2, total));
+                s.handle_action(&Input::Press(Cmd::Cell(8, total), 0., 0., true, 1), ctx);
+                s.handle_action(&Input::Release, ctx);
+                ensure!(s.doc().summary().is_some_and(|sum| sum.numbers == 7));
+            }
+            "~grid-reset" => {
+                key(s, ctx, "escape", false);
+                press(s, ctx, Cmd::Sort(column(s, "Total")?));
+                ensure!(s.doc().filter_text().is_empty() && s.doc().row_at(0) == Some(0));
+                s.grid_focus = false;
+            }
+            "sample-query" => {
+                new_script(s, ctx, TRY_QUERY);
+                execute(s, ctx);
+            }
+            "json-view" => {
+                ensure!(
+                    s.doc()
+                        .grid()
+                        .is_some_and(|g| g.columns == ["City", "Orders", "Revenue"]),
+                    "The README query did not run"
+                );
+                press(s, ctx, Cmd::Json);
+            }
+            "~results-tab" => press(s, ctx, Cmd::Results),
+            "~sets-run" => {
+                new_script(s, ctx, &format!("{}{SETS_SQL}", pick(language, SETS)));
+                execute(s, ctx);
+            }
+            "results-sets" => {
+                ensure!(s.doc().result.sets.len() == 3, "Expected three result sets");
+                press(s, ctx, Cmd::Set(1));
+            }
+            "find-bar" => {
+                new_script(s, ctx, &format!("{}{FIND_SQL}", pick(language, FIND)));
+                key(s, ctx, "home", true);
+                press(s, ctx, Cmd::Find(false));
+                typing(s, ctx, "Monterrey");
+                ensure!(s.find.as_ref().is_some_and(|f| f.matches.len() == 3));
+            }
+            "replace-bar" => {
+                press(s, ctx, Cmd::Find(true));
+                typing(s, ctx, "Puebla");
+                ensure!(s.find.as_ref().is_some_and(|f| f.replacing));
+            }
+            "~close-find" => press(s, ctx, Cmd::CloseFind),
+            "completion-tables" => {
+                new_script(s, ctx, "SELECT s.Customer, s.Product, s.Total\nFROM ");
+                typing(s, ctx, "S");
+                ensure!(
+                    s.completion
+                        .as_ref()
+                        .is_some_and(|p| p.items.iter().any(|i| i.name == "Sales")),
+                    "No table suggestions after FROM"
+                );
+            }
+            "~completion-accept" => {
+                let index = s
+                    .completion
+                    .as_ref()
+                    .and_then(|p| p.items.iter().position(|i| i.name == "Sales"))
+                    .ok_or_else(|| anyhow!("Sales is not suggested"))?;
+                press(s, ctx, Cmd::Complete(index));
+                paste(s, ctx, " AS s\nWHERE s");
+                typing(s, ctx, ".");
+            }
+            "completion-columns" => {
+                let text = &s.doc().editor.text;
+                ensure!(text.contains("FROM Sales") && text.ends_with(" AS s\nWHERE s."));
+                ensure!(
+                    s.completion
+                        .as_ref()
+                        .is_some_and(|p| !p.waiting && p.items.iter().any(|i| i.name == "Customer")),
+                    "No column suggestions after the alias"
+                );
+            }
+            "~completion-close" => key(s, ctx, "escape", false),
+            "object-menu" => {
+                let i = s
+                    .conn()
+                    .objects
+                    .iter()
+                    .position(|o| o.name == "Customers")
+                    .ok_or_else(|| anyhow!("Missing sample table"))?;
+                // Server, Databases, main and Tables come first. Click past the name.
+                s.handle_action(&Input::Context(Cmd::Object(i), 230., tree_row(4)), ctx);
+                ensure!(s.menu == Some(Menu::Object));
+            }
+            "~script-create" => {
+                press(s, ctx, Cmd::OpenMenu(Menu::Scripts));
+                press(s, ctx, Cmd::Script("create"));
+                press(s, ctx, Cmd::Destination(Destination::Editor));
+            }
+            "script-as" => ensure!(
+                s.doc().editor.text.to_uppercase().contains("CREATE TABLE"),
+                "No CREATE TABLE script"
+            ),
+            "~ai-tab" => {
+                press(s, ctx, Cmd::Tab(0));
+                s.desk.width = 440.;
+            }
+            "ai-sign-in" => {
+                press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
+                press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+                ensure!(s.desk.accounts[1].state == AccountState::SignedOut);
+                press(s, ctx, Cmd::OpenMenu(Menu::Agent));
+            }
+            "ai-ask" => {
+                press(s, ctx, Cmd::Dismiss);
+                // Ollama runs locally and has no sign-in.
+                press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+                press(s, ctx, Cmd::Tool(Tool::Mode(true)));
+                press(s, ctx, Cmd::Tool(Tool::Clear));
+                let mut turn = Turn::new(
+                    ASK_TURN,
+                    s.conn().database.clone(),
+                    question(pick(language, ASK)),
+                    pick(language, ASK_ANSWER).into(),
+                    false,
+                );
+                turn.model = s.model().to_owned();
+                let chat = &mut s.doc_mut().chat;
+                chat.turns.push(turn);
+                chat.layout.clear();
+            }
+            "ai-run-block" => {
+                let block = sql_block(s, ASK_TURN)?;
+                press(s, ctx, Cmd::Tool(Tool::RunBlock(block)));
+                ensure!(s.confirm == Some(Cmd::Tool(Tool::RunBlock(block))));
+            }
+            "ai-approval" => {
+                press(s, ctx, Cmd::Dismiss);
+                press(s, ctx, Cmd::Tool(Tool::Agent(0)));
+                s.desk.accounts[0].state = AccountState::Ready;
+                press(s, ctx, Cmd::Tool(Tool::Mode(false)));
+                s.doc_mut().chat.input = Editor::new(pick(language, TASK));
+                press(s, ctx, Cmd::Tool(Tool::Send));
+                ensure!(s.confirm == Some(Cmd::Tool(Tool::Task)));
+                press(s, ctx, Cmd::Tool(Tool::TaskMode(true)));
+                press(s, ctx, Cmd::Tool(Tool::SharePreview));
+                ensure!(s.desk.approval.reads && s.desk.approval.share);
+            }
+            "~ai-agent-read" => {
+                // The agent's read runs on the sample. Its grid replaces the tab's results.
+                press(s, ctx, Cmd::Dismiss);
+                s.doc_mut().chat.input = Editor::default();
+                s.request(
+                    Request::Query {
+                        batches: vec![TASK_SQL.into()],
+                    },
+                    ctx,
+                );
+            }
+            "ai-agent-task" => {
+                let rows = s.doc().grid().map_or(0, |g| g.rows.len());
+                ensure!(rows == 5, "The agent read returned {rows} rows");
+                let preview = Preview::from_grid(s.doc().grid(), s.doc().result.elapsed);
+                press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+                s.desk.accounts[1].state = AccountState::Ready;
+                press(s, ctx, Cmd::Tool(Tool::Model(1)));
+                ensure!(s.model() == "sonnet");
+                press(s, ctx, Cmd::Tool(Tool::Mode(false)));
+                let mut turn = Turn::new(
+                    AGENT_TURN,
+                    s.conn().database.clone(),
+                    question(pick(language, TASK)),
+                    format!("{}\n\n```sql\n{TASK_SQL}\n```", pick(language, TASK_ANSWER)),
+                    false,
+                );
+                turn.model = "sonnet".into();
+                turn.steps = [
+                    ("catalog", "main"),
+                    ("columns", "main.Sales"),
+                    ("round", "1/12 · sonnet"),
+                    ("validate", "SELECT Customer, City, COUNT(*) AS Orders"),
+                    ("query", TASK_SQL),
+                    ("rows", "5"),
+                    ("round", "2/12 · sonnet"),
+                ]
+                .into_iter()
+                .map(|(phase, text)| Activity {
+                    phase: phase.into(),
+                    text: Some(text.into()),
+                    grid: None,
+                })
+                .collect();
+                turn.results.push(preview);
+                s.doc_mut().chat.turns.push(turn);
+                press(s, ctx, Cmd::Tool(Tool::Trace(AGENT_TURN)));
+                ensure!(s.doc().chat.turns[0].expanded);
+                s.doc_mut().chat.scroll = 999;
+            }
+            "ai-chat-history" => {
+                let scope = s.chat_scope();
+                let current = s.doc_mut().chat.snapshot(scope);
+                let titles = SAVED_CHATS[usize::from(language == Language::Es)];
+                for ((minutes, provider), title) in
+                    [(75, "claude-code"), (33, "codex"), (15, "ollama")]
+                        .into_iter()
+                        .zip(titles)
+                {
+                    let mut saved = current.clone();
+                    saved.id = new_id();
+                    saved.updated -= minutes * 60_000;
+                    saved.turns[0].question = title.into();
+                    saved.ask_only = minutes == 33;
+                    saved.provider = provider.into();
+                    s.record_change(Change::Save(saved), ctx);
+                }
+                s.record_change(Change::Save(current), ctx);
+                press(s, ctx, Cmd::Tool(Tool::History));
+                ensure!(s.desk.history.open && s.sessions().count() == 4);
+            }
+            "~ai-close" => {
+                press(s, ctx, Cmd::Tool(Tool::History));
+                press(s, ctx, Cmd::Tool(Tool::ClosePanel));
+                s.desk.width = 348.;
+            }
+            "connect-sql" => {
+                press(s, ctx, Cmd::Connect);
+                press(s, ctx, Cmd::Auth(Auth::Sql));
+                for (field, text) in [
+                    (0, "sql-dev01"),
+                    (1, "Sales"),
+                    (2, "app_reader"),
+                    (3, "not-a-real-password"),
+                ] {
+                    press(s, ctx, Cmd::Field(field));
+                    typing(s, ctx, text);
+                }
+                press(s, ctx, Cmd::Environment(Environment::Development));
+            }
+            "connect-entra" => {
+                press(s, ctx, Cmd::Auth(Auth::Azure));
+                let form = s.form.as_mut().ok_or_else(|| anyhow!("No form"))?;
+                form.fields[0] = Editor::new("sales-example.database.windows.net");
+                form.fields[1] = Editor::new("Sales");
+                form.fields[2] = Editor::default();
+                form.focus = 1;
+                press(s, ctx, Cmd::Environment(Environment::Production));
+            }
+            "~connect-localdb" => {
+                press(s, ctx, Cmd::Dismiss);
+                press(s, ctx, Cmd::Connect);
+                press(s, ctx, Cmd::Auth(Auth::Windows));
+                typing(s, ctx, LOCALDB);
+                press(s, ctx, Cmd::Field(1));
+                typing(s, ctx, "master");
+                // LocalDB uses a self-signed certificate.
+                press(s, ctx, Cmd::Trust);
+                press(s, ctx, Cmd::Submit);
+            }
+            "explorer-connections" => ensure!(
+                s.form.is_none()
+                    && s.connections.len() == 2
+                    && !s.conn().demo()
+                    && s.conn().driver.is_some()
+                    && s.conn().database == "master",
+                "LocalDB did not connect: {:?}",
+                s.form.as_ref().map(|f| f.error.clone())
+            ),
+            "editor-batches" => {
+                s.split = 0.78;
+                press(s, ctx, Cmd::SelectAll);
+                paste(s, ctx, &format!("{}{SETUP_SQL}", pick(language, SETUP)));
+                key(s, ctx, "home", true);
+            }
+            "~setup-run" => execute(s, ctx),
+            "go-to-line" => {
+                ensure!(
+                    s.doc().result.error.is_none() && s.doc().result.sets.len() == 2,
+                    "The setup script failed: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::Tool(Tool::Prompt(Dialog::GoToLine)));
+                typing(s, ctx, "17");
+            }
+            "~go-to-line-accept" => {
+                press(s, ctx, Cmd::Tool(Tool::Accept));
+                ensure!(s.doc().editor.location().0 == 16);
+                s.split = 0.45;
+            }
+            "format-before" => {
+                // Room for every line of the formatted query.
+                s.split = 0.55;
+                new_script(s, ctx, MESSY);
+            }
+            "format-after" => {
+                press(s, ctx, Cmd::FormatSql);
+                return Ok(Wait::Until(|s| s.doc().editor.text != MESSY));
+            }
+            "error-go-to-line" => {
+                s.split = 0.45;
+                new_script(s, ctx, MISTAKE);
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.error_target() == Some(4)
+                }));
+            }
+            "plan-estimated" => {
+                // F8 hides Object Explorer, so the Plan columns fit.
+                press(s, ctx, Cmd::ToggleTree);
+                ensure!(!s.show_tree);
+                new_script(s, ctx, PLAN_SQL);
+                press(s, ctx, Cmd::EstimatePlan);
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.doc().plan_view().is_some_and(|v| !v.rows.is_empty())
+                }));
+            }
+            "~plan-run" => {
+                press(s, ctx, Cmd::ActualPlan);
+                ensure!(s.doc().actual_plan);
+                execute(s, ctx);
+            }
+            "plan-actual" => {
+                ensure!(
+                    s.doc().result.error.is_none() && s.doc().result.plans.iter().any(|p| p.actual),
+                    "No actual plan: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::Plan);
+                let row = s
+                    .doc()
+                    .plan_view()
+                    .and_then(|v| {
+                        v.rows.iter().position(|r| {
+                            r.warnings
+                                .iter()
+                                .any(|w| matches!(w, Warning::Misestimate { .. }))
+                        })
+                    })
+                    .ok_or_else(|| anyhow!("The actual plan has no misestimate"))?;
+                press(s, ctx, Cmd::PlanRow(row));
+            }
+            "plan-explain" => {
+                s.desk.width = 400.;
+                press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+                press(s, ctx, Cmd::Tool(Tool::ExplainPlan));
+                ensure!(s.desk.panel == Some(Panel::Chat) && s.doc().chat.plan.is_some());
+            }
+            "~plan-explain-close" => {
+                press(s, ctx, Cmd::Tool(Tool::DropPlan));
+                s.doc_mut().chat.input = Editor::default();
+                press(s, ctx, Cmd::Tool(Tool::ClosePanel));
+                press(s, ctx, Cmd::ToggleTree);
+                ensure!(s.show_tree);
+                s.desk.width = 348.;
+            }
+            "reports" => {
+                press(s, ctx, Cmd::Folder(13));
+                press(s, ctx, Cmd::Report(Report::Files));
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.doc().grid().is_some_and(|g| !g.rows.is_empty())
+                }));
+            }
+            "messages" => {
+                new_script(s, ctx, pick(language, TRANSACTION));
+                // Back to the first column, so long lines start in view.
+                key(s, ctx, "home", true);
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.conn().transactions == 1
+                }));
+            }
+            "open-transaction" => ensure!(matches!(s.doc().output, Output::Messages)),
+            "transaction-dialog" => {
+                press(s, ctx, Cmd::Transactions);
+                ensure!(s.confirm == Some(Cmd::Transactions));
+            }
+            "~rollback" => {
+                press(s, ctx, Cmd::Transaction(false));
+                return Ok(Wait::Until(|s| {
+                    !s.conn().busy && s.conn().transactions == 0
+                }));
+            }
+            "environment-menu" => {
+                // The sample comes first, then the LocalDB server. Click past its name.
+                s.handle_action(&Input::Context(Cmd::Session(1), 285., tree_row(1)), ctx);
+                press(s, ctx, Cmd::OpenMenu(Menu::Environment));
+                ensure!(s.menu == Some(Menu::Environment) && !s.conn().demo());
+            }
+            "production-badge" => {
+                press(s, ctx, Cmd::Environment(Environment::Production));
+                ensure!(s.conn().production());
+            }
+            "production-confirm" => {
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| s.confirm == Some(Cmd::RunProduction)));
+            }
+            "~production-cancel" => {
+                press(s, ctx, Cmd::Dismiss);
+                ensure!(s.conn().transactions == 0 && !s.conn().busy);
+            }
+            "query-history" => {
+                press(s, ctx, Cmd::Queries(Act::Toggle));
+                ensure!(s.queries.open && s.queries.entries.len() >= 5);
+            }
+            "~to-sample" => {
+                press(s, ctx, Cmd::Dismiss);
+                press(s, ctx, Cmd::Session(0));
+                press(s, ctx, Cmd::Tab(0));
+                ensure!(s.conn().demo());
+            }
+            "git-trust" => {
+                let dir = repo.ok_or_else(|| anyhow!("No Git fixture"))?;
+                let Outcome::Review(review) =
+                    Repo::run(dir.to_owned(), Operation::Open, &HashSet::new())?
+                else {
+                    bail!("The repository opened without a review");
+                };
+                ensure!(review.findings.iter().any(|f| f == "hooks/pre-commit"));
+                // Wide enough for the notice on one line.
+                s.desk.width = 420.;
+                // As workbench::review_repo leaves the panel while Git waits.
+                s.desk.panel = Some(Panel::Git);
+                s.desk.notice = t(
+                    "Waiting for your decision about this repository.",
+                    "Esperando tu decisión sobre este repositorio.",
+                )
+                .into();
+                s.desk.review = Some(review);
+                s.confirm = Some(Cmd::Tool(Tool::TrustRepo));
+            }
+            "~git-trusted" => {
+                press(s, ctx, Cmd::Confirm);
+                return Ok(Wait::Until(|s| !s.desk.git_busy && s.desk.repo.is_some()));
+            }
+            "git-panel" => {
+                let index = s
+                    .desk
+                    .repo
+                    .as_ref()
+                    .and_then(|r| {
+                        r.files
+                            .iter()
+                            .position(|(name, _)| name.ends_with("top-customers.sql"))
+                    })
+                    .ok_or_else(|| anyhow!("The repository lists no scripts"))?;
+                press(s, ctx, Cmd::Tool(Tool::OpenSql(index)));
+            }
+            _ => bail!("Unknown scene {stage}"),
+        }
+        Ok(Wait::Idle)
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> Result<()> {
+        let mut command = Command::new("git");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let output = command
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null())
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
+    /// A checkout as a colleague might share it: committed scripts, a local
+    /// edit, a new file and a hook, which SQL Studio names before Git runs.
+    fn fixture(parent: &Path, language: Language) -> Result<PathBuf> {
+        let dir = parent.join("sales-scripts");
+        std::fs::create_dir_all(&dir)?;
+        git(&dir, &["init", "--quiet"])?;
+        let write = |name: &str, text: String| -> Result<()> {
+            let path = dir.join(name);
+            std::fs::create_dir_all(path.parent().unwrap_or(&dir))?;
+            std::fs::write(path, text)?;
+            Ok(())
+        };
+        for (name, comment, sql) in REPO_FILES {
+            write(name, format!("{}{sql}", pick(language, comment)))?;
+        }
+        git(&dir, &["add", "--all"])?;
+        git(&dir, &["commit", "--quiet", "-m", "Add sales scripts"])?;
+        write(
+            "reports/top-customers.sql",
+            format!("{}{TOP_CUSTOMERS_SQL}", pick(language, TOP_CUSTOMERS_EDIT)),
+        )?;
+        let (name, comment, sql) = NEW_FILE;
+        write(name, format!("{}{sql}", pick(language, comment)))?;
+        write(".git/hooks/pre-commit", "#!/bin/sh\nexit 0\n".into())?;
+        Ok(dir)
+    }
+
+    fn shoot(view: &Studio, ctx: &mut Ctx<'_>, path: PathBuf) -> oneshot::Receiver<Result<()>> {
+        let (done, result) = oneshot::channel();
+        if let Some(window) = ctx.windows().platform_window(view.window) {
+            window
+                .as_ctx()
+                .request_frame_capture(Box::new(move |frame| {
+                    let _ = done.send(save_captured_frame_as_png(&frame, &path));
+                }));
+            ctx.notify();
+        }
+        result
+    }
+
+    pub fn start(language: Language, ctx: &mut Ctx<'_>) {
+        let spawner = ctx.spawner();
+        let folder = match language {
+            Language::En => "en",
+            Language::Es => "es",
+        };
+        ctx.spawn(
+            async move {
+                let ui = &spawner;
+                let until = move |ready: fn(&Studio) -> bool| async move {
+                    for _ in 0..300 {
+                        Timer::after(Duration::from_millis(100)).await;
+                        if ui.spawn(move |s, _| ready(s)).await? {
+                            return Ok(());
+                        }
+                    }
+                    bail!("A scene took more than 30 s")
+                };
+                let idle = |s: &Studio| {
+                    s.pending.is_none()
+                        && !s.updating_vault
+                        && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
+                };
+                ensure!(
+                    std::env::var("SQLSTUDIO_TEST_SERVER")
+                        .is_ok_and(|v| v.eq_ignore_ascii_case(LOCALDB)),
+                    "Set SQLSTUDIO_TEST_SERVER to {LOCALDB}"
+                );
+                let temp = tempfile::tempdir()?;
+                let repo = fixture(temp.path(), language)?;
+                until(idle).await?;
+                for &stage in SCENES {
+                    let at = repo.clone();
+                    let wait = ui
+                        .spawn(move |s, ctx| scene(stage, language, Some(at.as_path()), s, ctx))
+                        .await?
+                        .map_err(|e| anyhow!("{stage}: {e}"))?;
+                    match wait {
+                        Wait::Idle => until(idle).await?,
+                        Wait::Until(ready) => until(ready).await?,
+                    }
+                    ui.spawn(|s, _| {
+                        for c in &mut s.connections {
+                            if !c.demo() {
+                                c.databases
+                                    .retain(|d| SYSTEM_DATABASES.contains(&d.as_str()));
+                            }
+                        }
+                    })
+                    .await?;
+                    if stage.starts_with('~') {
+                        continue;
+                    }
+                    let path = Path::new("target/docs-frames")
+                        .join(folder)
+                        .join(format!("{stage}.png"));
+                    ui.spawn(move |s, ctx| shoot(s, ctx, path)).await?.await??;
+                }
+                drop(temp);
+                Ok(())
+            },
+            move |_, result: Result<()>, ctx| {
+                // A windowed app exits with 0 either way: leave the reason for the script.
+                let marker = Path::new("target/docs-frames").join(format!("{folder}.error.txt"));
+                let _ = match &result {
+                    Ok(()) => std::fs::remove_file(&marker),
+                    Err(e) => std::fs::create_dir_all("target/docs-frames")
+                        .and_then(|()| std::fs::write(&marker, format!("{e:#}"))),
+                };
+                ctx.terminate_app(TerminationMode::ForceTerminate, Some(result));
+            },
+        );
+    }
 }
