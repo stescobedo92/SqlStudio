@@ -797,10 +797,17 @@ impl Canvas<'_> {
             }
             self.text(
                 r(left + 23., cy, inner - 23., 20.),
-                t(
-                    "Share up to 5 rows × 6 columns per result for analysis",
-                    "Enviar hasta 5 filas × 6 columnas por resultado para análisis",
-                ),
+                if s.doc().chat.plan.is_some() {
+                    t(
+                        "Share 5 rows × 6 columns per result, plan row counts and parameters",
+                        "Enviar 5 filas × 6 columnas por resultado, conteos y parámetros del plan",
+                    )
+                } else {
+                    t(
+                        "Share up to 5 rows × 6 columns per result for analysis",
+                        "Enviar hasta 5 filas × 6 columnas por resultado para análisis",
+                    )
+                },
                 INK,
                 13.,
                 false,

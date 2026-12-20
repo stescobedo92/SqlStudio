@@ -640,7 +640,35 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Tab(tabs - 1));
             ensure!(s.doc().plan_view().is_some());
         }
+        "plan-explain" | "plan-explain-es" => {
+            use crate::workbench::{Panel, Tool};
+            if stage == "plan-explain" {
+                press(s, ctx, Cmd::SetLanguage(Language::En));
+                press(s, ctx, Cmd::SetTheme(Theme::Light));
+            } else {
+                press(s, ctx, Cmd::SetLanguage(Language::Es));
+                press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            }
+            press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+            let turns = s.doc().chat.turns.len();
+            press(s, ctx, Cmd::Tool(Tool::ExplainPlan));
+            let chat = &s.doc().chat;
+            ensure!(s.desk.panel == Some(Panel::Chat) && s.desk.composing);
+            ensure!(chat.plan.as_ref().is_some_and(|p| p.plans[0].xml.is_none()));
+            ensure!(chat.input.text.starts_with(if stage == "plan-explain" {
+                "Explain this execution plan"
+            } else {
+                "Explica este plan de ejecución"
+            }));
+            // Nothing is sent until the user presses Send.
+            ensure!(!chat.active() && chat.turns.len() == turns && !chat.context);
+        }
         "plan-closed" => {
+            use crate::workbench::{Panel, Tool};
+            press(s, ctx, Cmd::Tool(Tool::DropPlan));
+            ensure!(s.doc().chat.plan.is_none());
+            s.doc_mut().chat.input = Default::default();
+            press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
             press(s, ctx, Cmd::SetLanguage(Language::En));
             press(s, ctx, Cmd::SetTheme(Theme::Light));
             press(s, ctx, Cmd::Results);
@@ -884,6 +912,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "plan-view",
                 "plan-view-es",
                 "plan-index",
+                "plan-explain",
+                "plan-explain-es",
                 "plan-closed",
                 "query-history",
                 "query-history-es",

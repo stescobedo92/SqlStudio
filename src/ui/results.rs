@@ -324,6 +324,12 @@ impl Canvas<'_> {
                     136.,
                 ),
                 ("copy.svg", t("Copy XML", "Copiar XML"), Cmd::CopyPlan, 106.),
+                (
+                    "sparkles.svg",
+                    t("Explain", "Explicar"),
+                    Cmd::Tool(Tool::ExplainPlan),
+                    96.,
+                ),
             ] {
                 let w = if labels { width } else { 32. };
                 right -= w;
@@ -335,7 +341,11 @@ impl Canvas<'_> {
                     icon,
                     if labels { label } else { "" },
                     cmd,
-                    DIM,
+                    if cmd == Cmd::Tool(Tool::ExplainPlan) {
+                        BLUE
+                    } else {
+                        DIM
+                    },
                 );
                 right -= 4.;
             }

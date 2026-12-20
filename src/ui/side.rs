@@ -905,25 +905,62 @@ impl Canvas<'_> {
             }
         }
         let check = r(x, y + 40., 15., 15.);
-        self.round(check, if chat.context { PRIMARY } else { BORDER }, 3.);
-        if chat.context {
+        let attached = chat.context || chat.plan.is_some();
+        self.round(check, if attached { PRIMARY } else { BORDER }, 3.);
+        if attached {
             self.icon(x + 1., y + 41., "check.svg", WHITE, 13.);
         } else {
             self.round(r(x + 1., y + 41., 13., 13.), SURFACE, 2.);
         }
-        let context = if s.doc().editor.selected().is_empty() {
-            t("Attach current tab", "Adjuntar pestaña")
+        if let Some(plan) = &chat.plan {
+            // A visible attachment: what goes with the next message, and how to remove it.
+            self.icon(x + 23., y + 39., "activity.svg", BLUE, 15.);
+            self.text(
+                r(x + 44., y + 37., w - 45., 21.),
+                format!(
+                    "{} · {} · {:.1} KiB",
+                    t("Execution plan", "Plan de ejecución"),
+                    plan.tab,
+                    plan.bytes as f32 / 1024.
+                ),
+                INK,
+                13.,
+                false,
+            );
+            if !chat.active() {
+                self.hit(r(x, y + 34., w, 26.), Cmd::Tool(Tool::DropPlan));
+            }
+            if chat.error.is_empty()
+                && chat.live.is_none()
+                && !chat.running()
+                && chat.last().is_none()
+            {
+                self.text(
+                    r(x, y + 6., w, 20.),
+                    t(
+                        "Actual counts and parameters go only if you share results.",
+                        "Conteos reales y parámetros: solo si compartes resultados.",
+                    ),
+                    DIM,
+                    12.,
+                    false,
+                );
+            }
         } else {
-            t("Attach selection", "Adjuntar selección")
-        };
-        self.text(
-            r(x + 23., y + 37., w - 24., 21.),
-            format!("{context} · {}", s.doc().tab_label()),
-            INK,
-            13.,
-            false,
-        );
-        self.hit(r(x, y + 34., w, 26.), Cmd::Tool(Tool::Context));
+            let context = if s.doc().editor.selected().is_empty() {
+                t("Attach current tab", "Adjuntar pestaña")
+            } else {
+                t("Attach selection", "Adjuntar selección")
+            };
+            self.text(
+                r(x + 23., y + 37., w - 24., 21.),
+                format!("{context} · {}", s.doc().tab_label()),
+                INK,
+                13.,
+                false,
+            );
+            self.hit(r(x, y + 34., w, 26.), Cmd::Tool(Tool::Context));
+        }
         self.input_box(
             r(x, y + 66., w, 35.),
             &chat.input,

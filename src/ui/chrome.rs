@@ -262,6 +262,13 @@ impl Canvas<'_> {
                 "Send the SQL and result preview to the selected assistant",
                 "Enviar el SQL y la vista previa al asistente seleccionado",
             )),
+            Cmd::Tool(Tool::ExplainPlan) => Some(t(
+                "Open the AI chat with this plan attached. Nothing is sent until you press Send",
+                "Abrir el chat de IA con este plan adjunto. No se envía nada hasta pulsar Enviar",
+            )),
+            Cmd::Tool(Tool::DropPlan) => {
+                Some(t("Remove the plan attachment", "Quitar el plan adjunto"))
+            }
             Cmd::CopyPlan => Some(t(
                 "Copy the selected plan's XML",
                 "Copiar el XML del plan seleccionado",

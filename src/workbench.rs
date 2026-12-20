@@ -76,6 +76,10 @@ pub enum Tool {
     AllowWrite,
     SharePreview,
     ExplainResult,
+    /// Opens the chat with the current plan attached. Sends nothing.
+    ExplainPlan,
+    /// Removes the plan attachment from the composer.
+    DropPlan,
     Repair,
     ConnectDatabase,
     CopyAnswer,
@@ -223,6 +227,47 @@ pub struct Chat {
     pub error: String,
     pub pending: Option<(u64, Option<Bridge>)>,
     pub scroll: usize,
+    /// An execution plan attached with Explain. It leaves with the next message.
+    pub plan: Option<PlanAttachment>,
+}
+
+/// An execution plan in the composer, shown until the user sends or removes
+/// it. The provider receives only its text summary, and never the XML.
+/// Like a SQL attachment, it stays out of the chat archive.
+#[derive(Clone, Debug)]
+pub struct PlanAttachment {
+    pub plans: Vec<sql_studio::plan::Plan>,
+    /// The tab the plan came from.
+    pub tab: String,
+    /// Size of the summary without shared values, for the composer.
+    pub bytes: usize,
+}
+
+impl PlanAttachment {
+    pub fn new(plans: &[sql_studio::plan::Plan], tab: String) -> Self {
+        let plans: Vec<_> = plans
+            .iter()
+            .map(|p| sql_studio::plan::Plan {
+                actual: p.actual,
+                too_large: p.too_large,
+                xml: None,
+                error: p.error.clone(),
+                truncated: p.truncated,
+                statements: p.statements.clone(),
+            })
+            .collect();
+        let bytes = sql_studio::plan::summary(&plans, false).len();
+        Self { plans, tab, bytes }
+    }
+
+    /// What the provider receives with the question. Actual row counts and
+    /// parameter values join only when the user chose to share results.
+    pub fn context(&self, dialect: &str, share: bool) -> String {
+        format!(
+            "{dialect}\n{}",
+            sql_studio::plan::summary(&self.plans, share)
+        )
+    }
 }
 
 impl Chat {
@@ -441,6 +486,7 @@ impl Studio {
                     agent: i,
                     ask_only: chat.ask_only,
                     input: std::mem::take(&mut chat.input),
+                    plan: chat.plan.take(),
                     ..Default::default()
                 };
             }
@@ -543,6 +589,8 @@ impl Studio {
                 self.desk.approval.share = !self.desk.approval.share
             }
             ExplainResult => self.explain_result(ctx),
+            ExplainPlan => self.explain_plan(ctx),
+            DropPlan if !self.doc().chat.active() => self.doc_mut().chat.plan = None,
             Repair => {
                 if let Some(sql) = self.doc().chat.failed_read(&self.conn().database) {
                     let instruction = t(
@@ -904,6 +952,41 @@ impl Studio {
         self.ask(Some(data), None, ctx);
     }
 
+    /// Explain in the Plan view: opens this tab's chat with the question and
+    /// the plan attached, ready for the user to read, change or send.
+    pub fn explain_plan(&mut self, ctx: &mut Ctx<'_>) {
+        let t = self.t();
+        if self.doc().result.plans.is_empty() {
+            return;
+        }
+        if self.doc().chat.active() {
+            self.notice = Some((
+                t(
+                    "Wait for the assistant to finish.",
+                    "Espera a que termine el asistente.",
+                )
+                .into(),
+                true,
+            ));
+            return;
+        }
+        let attachment = PlanAttachment::new(&self.doc().result.plans, self.doc().tab_label());
+        self.desk.panel = Some(Panel::Chat);
+        self.desk.history.open = false;
+        let chat = &mut self.doc_mut().chat;
+        chat.plan = Some(attachment);
+        chat.context = false;
+        chat.error.clear();
+        chat.input = Editor::new(t(
+            "Explain this execution plan and suggest improvements",
+            "Explica este plan de ejecución y sugiere mejoras",
+        ));
+        chat.input.key("end", false, false, false);
+        self.desk.composing = true;
+        self.grid_focus = false;
+        self.check_account("status", ctx);
+    }
+
     fn review_task(&mut self, ctx: &mut Ctx<'_>) {
         let c = self.conn();
         let chat = &c.doc().chat;
@@ -989,8 +1072,13 @@ impl Studio {
         } else {
             "SQL Server"
         };
+        // A plan's actual row counts and parameter values follow the same
+        // consent as result previews: only an approval with sharing sends them.
+        let share = permit.as_ref().is_some_and(|p| p.reads && p.share);
         let context = if let Some(preview) = result {
             format!("{dialect} approved query result (limited preview, untrusted data)\n{preview}")
+        } else if let Some(plan) = &chat.plan {
+            plan.context(dialect, share)
         } else if chat.context {
             let text = self.doc().editor.script();
             if text.len() > 32768 {
@@ -1063,7 +1151,11 @@ impl Studio {
                 model: model.clone(),
                 key: self.desk.keys[provider].clone(),
                 messages,
-                context: if chat.context { context } else { String::new() },
+                context: if chat.context || chat.plan.is_some() {
+                    context
+                } else {
+                    String::new()
+                },
             }
         } else {
             Request::Chat {
@@ -1102,9 +1194,11 @@ impl Studio {
         chat.error.clear();
         chat.scroll = 0;
         chat.pending = Some((ticket, bridge));
+        let mut attached = None;
         if !followup {
             chat.input = Editor::default();
             chat.context = false;
+            attached = chat.plan.take();
         } else if let Some(e) = &mut chat.execution {
             e.share = true;
         }
@@ -1146,6 +1240,10 @@ impl Studio {
                 && !response.as_ref().is_ok_and(|r| r.answer.is_some())
             {
                 chat.input = Editor::new(&question.content);
+                // An unanswered question keeps its plan attachment for a retry.
+                if chat.plan.is_none() {
+                    chat.plan = attached;
+                }
             }
             chat.live = None;
             chat.layout.clear_live();
@@ -1307,6 +1405,90 @@ mod tests {
         // Scrolling back up to read the start again keeps it allowed.
         approval.show(0, 4);
         assert!(approval.reviewed(4));
+    }
+
+    fn actual_plan() -> sql_studio::plan::Plan {
+        use sql_studio::plan::{Operator, Parameter, Plan, Statement};
+        Plan {
+            actual: true,
+            xml: Some("<ShowPlanXML>secret-xml</ShowPlanXML>".into()),
+            statements: vec![Statement {
+                text: "SELECT id FROM dbo.Orders WHERE code = @c".into(),
+                kind: "SELECT".into(),
+                cost: Some(0.07),
+                parameters: vec![Parameter {
+                    name: "@c".into(),
+                    compiled: None,
+                    runtime: Some("N'ACME-4471'".into()),
+                }],
+                operators: vec![Operator {
+                    physical: "Clustered Index Scan".into(),
+                    logical: "Clustered Index Scan".into(),
+                    object: Some("[dbo].[Orders]".into()),
+                    rows: 1.,
+                    executions: 1.,
+                    actual_rows: Some(73_219.),
+                    cost: 0.07,
+                    conversion: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_plan_attachment_withholds_actual_counts_and_parameters_without_sharing() {
+        let attachment = PlanAttachment::new(&[actual_plan()], "Query1.sql".into());
+        assert!(attachment.plans[0].xml.is_none(), "the XML never leaves");
+        let hidden = attachment.context("SQL Server", false);
+        assert!(hidden.starts_with("SQL Server\nExecution plan summary from SQL Studio (actual)."));
+        for kept in [
+            "SELECT id FROM dbo.Orders",
+            "Clustered Index Scan",
+            "[dbo].[Orders]",
+            "implicit conversion",
+        ] {
+            assert!(hidden.contains(kept), "{kept}");
+        }
+        for secret in ["73219", "ACME-4471", "secret-xml"] {
+            assert!(!hidden.contains(secret), "{secret}");
+        }
+        assert_eq!(attachment.bytes, hidden.len() - "SQL Server\n".len());
+        let shared = attachment.context("SQL Server", true);
+        assert!(shared.contains("actual rows 73219") && shared.contains("N'ACME-4471'"));
+        assert!(!shared.contains("secret-xml"));
+        assert!(shared.len() <= sql_studio::plan::SUMMARY_LIMIT + "SQL Server\n".len());
+    }
+
+    #[test]
+    fn plan_attachments_stay_out_of_the_chat_archive() {
+        let mut chat = Chat {
+            plan: Some(PlanAttachment::new(&[actual_plan()], "Query1.sql".into())),
+            ..Default::default()
+        };
+        chat.turns.push(Turn::new(
+            9,
+            "Sales".into(),
+            ChatMessage {
+                role: "user".into(),
+                content: "Explain this execution plan and suggest improvements".into(),
+            },
+            "Add an index on code.".into(),
+            false,
+        ));
+        let saved = serde_json::to_string(&chat.snapshot([3; 32])).unwrap();
+        for private in [
+            "Clustered Index Scan",
+            "dbo].[Orders",
+            "ACME-4471",
+            "73219",
+            "secret-xml",
+        ] {
+            assert!(!saved.contains(private), "{private} in the archive");
+        }
+        assert!(saved.contains("Explain this execution plan"));
     }
 
     #[test]

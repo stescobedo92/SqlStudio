@@ -142,7 +142,7 @@ Open **AI Chat → History** and select a conversation for the current connectio
 
 SQL Studio saves completed questions and replies locally starting with v0.5.0. It keeps up to 50 conversations and 8 MiB of text in total, with up to 100 exchanges and 1 MiB per conversation. Older entries expire first. The archive is encrypted with XChaCha20-Poly1305 using a random key in the operating system's credential store. If storage is unavailable, **History** warns you that changes are in memory. Reopen it to retry before quitting.
 
-The archive excludes separate SQL attachments, result grids, approvals, account credentials and API settings. Questions and answers can still contain sensitive text or values. Loading a chat never submits a prompt or runs SQL. When you send the next message, the selected provider receives up to five recent exchanges within the message size limit.
+The archive excludes separate SQL attachments, execution plan attachments, result grids, approvals, account credentials and API settings. Questions and answers can still contain sensitive text or values. Loading a chat never submits a prompt or runs SQL. When you send the next message, the selected provider receives up to five recent exchanges within the message size limit.
 
 ![Chat history for the current database](docs/history.png)
 
@@ -166,6 +166,8 @@ Read-only common table expressions (`WITH … SELECT`) can reference inspected t
 ### Control access to your data
 
 The selected provider receives the prompt, recent conversation, SQL dialect and any attachment. Database tasks also share relevant schema information, generated SQL, validation codes and result column names. A table preview identifies its active object, even when you leave the SQL attachment off.
+
+An execution plan attached with **Explain** sends its text summary, never the XML. Its actual row counts and parameter values follow the same consent as result values: they go only when you select the sharing option while approving the task. See [Execution plans](#execution-plans).
 
 Result values stay local by default. Without sharing, the model learns only whether each result is empty, has one row, has several rows or reached the display limit. A query that fails while reading rows reports a generic error. A model that set out to do so could still infer a little about your data from those signals, so choose **Ask** or a restricted database account when that matters. To let the model analyze values, select the sharing option when approving the task. It includes the exact row count and up to five rows and six columns from each result with long values shortened. A count query returns one row. The actual count appears in SQL Studio even when the model cannot see that value.
 
@@ -252,6 +254,8 @@ Turn on **Query → Include actual plan** (**Ctrl+M**) to receive the plans of a
 
 The **Plan** tab beside **Messages** shows each statement and its operators as indented rows, with the physical and logical operator, the object or index, the estimated rows for all executions, the actual rows of an actual plan, the operator's share of its statement's estimated cost and the estimated subtree cost. Highlighted rows mark implicit conversions, spills to tempdb, joins without a join predicate and estimates that differ from the actual rows by 10× or more. SQL Server's missing index suggestions appear as `CREATE INDEX` text with every name in brackets. **Insert in new tab** opens one for review and never runs it. Scroll with the wheel or the arrow keys. Click a row to select its plan, then use **Copy XML** or **Ctrl+C**, or **Save .sqlplan** to open it in SQL Server Management Studio. SQL Studio reads the XML with a parser that refuses DTDs and external entities. It keeps up to 256 plans per run, 8 MiB per plan and 32 MiB in all. A larger plan shows **plan too large to show**. The SQLite sample has no execution plans, and its **Plan** tab says so.
 
+**Explain** in the **Plan** tab opens the tab's AI chat with *Explain this execution plan and suggest improvements* in the message box and the plan as a visible attachment. Nothing is sent until you press **Send**, and you can edit the question or click the attachment to remove it. The provider receives a text summary of up to 16 KiB, marked when it is cut: statement text, operators, object and index names, estimated rows, costs, warnings and missing index suggestions. Actual row counts and parameter values, including compiled and runtime values, stay out unless you select the sharing option in the task approval. SQL in the reply goes through the usual **Run** review.
+
 ### Copy query results as JSON
 
 Select **JSON** beside **Results** to view the loaded rows as an array of objects. Choose **Copy JSON** or press **Ctrl+C** (**⌘C** on Mac) with the JSON pane focused. Scroll with the wheel or arrow keys. Use **Shift + wheel** for long lines. The result-set arrows also work in JSON view.
@@ -289,7 +293,7 @@ cargo test --locked --all-targets
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
-| Execution plans | [Plan rows and warnings](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
+| Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 
 ### Optional verification
 
