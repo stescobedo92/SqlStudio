@@ -16,7 +16,7 @@ pub struct Repo {
     pub created: bool,
     /// Where Pull and Push go, without a scheme, user name or password.
     pub pull_from: String,
-    pub push_to: String,
+    pub push_to: Vec<String>,
 }
 
 // A URL that another machine serves. Git hands a path, a file:// URL or a
@@ -58,12 +58,6 @@ fn origin(dir: &Path, push: bool) -> Result<Vec<String>> {
     }
     args.push("origin");
     Ok(probe(dir, &args)?.lines().map(str::to_owned).collect())
-}
-
-fn shown(urls: Result<Vec<String>>) -> String {
-    urls.ok()
-        .and_then(|urls| urls.first().map(|url| destination(url)))
-        .unwrap_or_default()
 }
 
 /// A repository whose own settings or hooks would make Git run programs.
@@ -469,7 +463,14 @@ impl Repo {
             .collect::<Vec<_>>();
         files.sort_by(|a, b| a.1.is_empty().cmp(&b.1.is_empty()).then(a.0.cmp(&b.0)));
         files.dedup();
-        let (pull_from, push_to) = (shown(origin(&root, false)), shown(origin(&root, true)));
+        // Fetch reads the first URL. Push sends the commits to every one.
+        let pull_from = origin(&root, false)
+            .ok()
+            .and_then(|urls| urls.first().map(|url| destination(url)))
+            .unwrap_or_default();
+        let push_to = origin(&root, true)
+            .map(|urls| urls.iter().map(|url| destination(url)).collect())
+            .unwrap_or_default();
         Ok(Outcome::Ready(Self {
             root,
             branch,
@@ -780,9 +781,18 @@ mod tests {
         setup(&dir, &["remote", "add", "origin", url])?;
         let push = "git@example.org:team/repo.git";
         setup(&dir, &["remote", "set-url", "--push", "origin", push])?;
+        // A push goes to every push URL, so the dialog must name each one.
+        let mirror = "https://token@mirror.example.net/x.git";
+        setup(
+            &dir,
+            &["remote", "set-url", "--add", "--push", "origin", mirror],
+        )?;
         let repo = ready(Repo::run(dir, Operation::Open, &HashSet::new())?);
         assert_eq!(repo.pull_from, "example.com/org/repo.git");
-        assert_eq!(repo.push_to, "example.org:team/repo.git");
+        assert_eq!(
+            repo.push_to,
+            ["example.org:team/repo.git", "mirror.example.net/x.git"]
+        );
         Ok(())
     }
 

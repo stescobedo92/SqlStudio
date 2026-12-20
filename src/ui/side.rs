@@ -249,10 +249,16 @@ impl Canvas<'_> {
                 .repo
                 .as_ref()
                 .map(|repo| {
-                    let remote = if matches!(p.kind, Dialog::Push) {
-                        &repo.push_to
-                    } else {
-                        &repo.pull_from
+                    // The count comes first, so a clipped line still shows it.
+                    let remote = match (&p.kind, repo.push_to.as_slice()) {
+                        (Dialog::Push, [_, _, ..]) => format!(
+                            "{} {}: {}",
+                            repo.push_to.len(),
+                            t("destinations", "destinos"),
+                            repo.push_to.join(" + ")
+                        ),
+                        (Dialog::Push, _) => repo.push_to.concat(),
+                        _ => repo.pull_from.clone(),
                     };
                     if remote.is_empty() {
                         format!("{} · {}", repo.branch, repo.root.display())
