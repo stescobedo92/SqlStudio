@@ -3,8 +3,8 @@
 use crate::{preferences::Preferences, profiles::Profile};
 use anyhow::{Context, Result, anyhow, ensure};
 use chacha20poly1305::{
-    XChaCha20Poly1305, XNonce,
-    aead::{Aead, AeadCore, KeyInit, OsRng, rand_core::RngCore},
+    Key, XChaCha20Poly1305, XNonce,
+    aead::{Aead, Generate, KeyInit},
 };
 use futures::channel::oneshot;
 use serde::{Deserialize, Serialize};
@@ -23,9 +23,8 @@ const MAX_FILE: u64 = 56 * MAX_CHAT as u64;
 const NONCE: usize = 24;
 
 pub fn new_id() -> Id {
-    let mut id = [0; 16];
-    OsRng.fill_bytes(&mut id);
-    id
+    // The operating system's CSPRNG, as for keys and nonces.
+    Id::generate()
 }
 
 pub fn scope(profile: &Profile, database: &str) -> Scope {
@@ -130,8 +129,8 @@ fn vault_key(entry: &keyring::Entry, create: bool) -> Result<Vec<u8>> {
     match entry.get_secret() {
         Ok(secret) => Ok(secret),
         Err(keyring::Error::NoEntry) if create => {
-            let secret = XChaCha20Poly1305::generate_key(&mut OsRng);
-            entry.set_secret(&secret)?;
+            let secret = Key::generate();
+            entry.set_secret(secret.as_slice())?;
             Ok(secret.to_vec())
         }
         Err(e) => Err(e.into()),
@@ -166,7 +165,10 @@ fn update(
         ensure!(bytes.len() >= NONCE + 16, "Incomplete history");
         let (nonce, body) = bytes.split_at(NONCE);
         let data = cipher
-            .decrypt(XNonce::from_slice(nonce), body)
+            .decrypt(
+                &XNonce::try_from(nonce).map_err(|_| anyhow!("Incomplete history"))?,
+                body,
+            )
             .map_err(|_| anyhow!("Cannot authenticate history"))?;
         serde_json::from_slice(&data)?
     } else {
@@ -176,7 +178,7 @@ fn update(
         for change in changes {
             apply(&mut sessions, change);
         }
-        let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let nonce = XNonce::generate();
         let bytes = cipher
             .encrypt(&nonce, serde_json::to_vec(&sessions)?.as_slice())
             .map_err(|_| anyhow!("Cannot encrypt history"))?;
@@ -225,7 +227,10 @@ fn update_archive<T: Serialize + serde::de::DeserializeOwned>(
         ensure!(bytes.len() >= NONCE + 16, "Incomplete history");
         let (nonce, body) = bytes.split_at(NONCE);
         let data = cipher
-            .decrypt(XNonce::from_slice(nonce), body)
+            .decrypt(
+                &XNonce::try_from(nonce).map_err(|_| anyhow!("Incomplete history"))?,
+                body,
+            )
             .map_err(|_| anyhow!("Cannot authenticate history"))?;
         serde_json::from_slice(&data)?
     } else {
@@ -233,7 +238,7 @@ fn update_archive<T: Serialize + serde::de::DeserializeOwned>(
     };
     if write {
         change(&mut items);
-        let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let nonce = XNonce::generate();
         let bytes = cipher
             .encrypt(&nonce, serde_json::to_vec(&items)?.as_slice())
             .map_err(|_| anyhow!("Cannot encrypt history"))?;
@@ -290,7 +295,7 @@ mod tests {
             "71503247093eda317490b5695fb12307e53f451896a312119f94a0538160b5c7"
         ));
         let cipher = XChaCha20Poly1305::new_from_slice(&key).unwrap();
-        let nonce = XNonce::from_slice(&nonce);
+        let nonce = &XNonce::try_from(nonce.as_slice()).unwrap();
         assert_eq!(cipher.decrypt(nonce, sealed.as_slice()).unwrap(), text);
         assert_eq!(cipher.encrypt(nonce, text.as_slice()).unwrap(), sealed);
     }

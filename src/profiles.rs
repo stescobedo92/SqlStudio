@@ -94,7 +94,10 @@ impl Profile {
             hash.update(field.as_bytes());
         }
         hash.update([self.trust as u8]);
-        format!("{:x}", hash.finalize())
+        hash.finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 
     fn with_entry<T>(
