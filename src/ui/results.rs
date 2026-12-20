@@ -333,8 +333,8 @@ impl Canvas<'_> {
                 parts.join("  ·  ")
             }
             None => t(
-                "Sort and filter use loaded rows only",
-                "Orden y filtro usan solo las filas cargadas",
+                "Sort and filter use loaded rows only and never query again",
+                "Orden y filtro usan solo filas cargadas, sin volver a consultar",
             )
             .into(),
         };
