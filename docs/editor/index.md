@@ -167,5 +167,6 @@ The editor colors keywords, built-in functions, numbers, strings and comments, a
 - [Find and replace](/editor/find-replace)
 - [Autocompletion](/editor/autocomplete)
 - [Formatting and line editing](/editor/formatting)
+- [Snippets](/editor/snippets)
 - [Command palette](/editor/palette)
 - [Run queries](/run/)

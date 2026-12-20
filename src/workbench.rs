@@ -39,6 +39,8 @@ pub enum Dialog {
     Pull,
     Init,
     GoToLine,
+    /// Save selection as snippet, or Edit in the snippet picker.
+    Snippet,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +155,7 @@ impl Prompt {
     pub fn count(&self, agent: usize) -> usize {
         match self.kind {
             Dialog::Settings if agent >= 3 => 2,
+            Dialog::Snippet => 2,
             Dialog::Push | Dialog::Pull | Dialog::Init => 0,
             _ => 1,
         }
@@ -711,6 +714,12 @@ impl Studio {
             }
             Dialog::Pull => self.git(Operation::Pull, ctx),
             Dialog::Push => self.git(Operation::Push, ctx),
+            Dialog::Snippet => {
+                if let Err(problem) = self.accept_snippet(&form) {
+                    form.error = problem;
+                    self.desk.prompt = Some(form);
+                }
+            }
             Dialog::GoToLine => {
                 let lines = self.doc().editor.lines();
                 match sql_studio::editor::parse_line(&text, lines) {

@@ -42,6 +42,7 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 | **Ctrl+Inicio** / **Ctrl+Fin** | **⌘Home** / **⌘End** | Principio o final del script |
 | **Re Pág** / **Av Pág** | **Page Up** / **Page Down** | Mueve el cursor una pantalla arriba o abajo. Agrega **Mayús** para seleccionar. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Formatear SQL: la selección o todo el script |
+| **Ctrl+J** | **⌘J** | **Insertar fragmento…**: abre el selector de fragmentos |
 | Doble clic | Doble clic | Selecciona una palabra |
 | **Mayús** + rueda del ratón | **⇧** + desplazamiento | Desplazamiento horizontal |
 
@@ -71,6 +72,18 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 
 Con la lista cerrada, **Tab** e **Intro** funcionan como siempre. La lista también se abre sola después de `alias.`, `tabla.` o `esquema.`, y mientras escribes un nombre después de `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, `APPLY`, `EXEC` o `EXECUTE`, o de una coma en una lista `FROM`. Consulta [Autocompletado](/es/editor/autocomplete).
 
+## Fragmentos
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **Ctrl+J** | **⌘J** | Abre o cierra el selector de fragmentos. Escribe para filtrar; **Intro** inserta. |
+| **Tab** | **Tab** | Marcador siguiente del fragmento insertado. Después del último, el fragmento termina. |
+| **Mayús+Tab** | **⇧Tab** | Marcador anterior |
+| **Intro** en el último marcador | **↩** | Termina el fragmento sin una línea nueva |
+| **Esc** | **Esc** | Termina el fragmento y conserva el texto |
+
+Mientras la lista de sugerencias está abierta, **Tab** e **Intro** insertan primero la sugerencia. Cuando un fragmento termina, **Tab** y **Mayús+Tab** vuelven a sangrar y quitar sangría. Consulta [Fragmentos](/es/editor/snippets).
+
 ## Ejecutar y cancelar
 
 | Atajo | macOS | Acción |
@@ -81,7 +94,7 @@ Con la lista cerrada, **Tab** e **Intro** funcionan como siempre. La lista tambi
 | **Ctrl+L** | **⌘L** | Muestra el plan estimado de la selección o de todo el script. No se ejecuta nada. |
 | **Ctrl+M** | **⌘M** | Incluye el plan real en las ejecuciones de esta pestaña, o deja de incluirlo |
 
-**Esc** hace una sola cosa cada vez, en este orden: cierra la lista de sugerencias, cierra un menú o un diálogo, sale del cuadro de mensaje de la IA, sale de la barra de búsqueda, borra el filtro de resultados, cierra la barra de búsqueda y, solo entonces, cancela la operación en curso.
+**Esc** hace una sola cosa cada vez, en este orden: cierra la lista de sugerencias, cierra un menú o un diálogo, sale del cuadro de mensaje de la IA, sale de la barra de búsqueda, termina los marcadores de un fragmento, borra el filtro de resultados, cierra la barra de búsqueda y, solo entonces, cancela la operación en curso.
 
 ## Cuadrícula de resultados
 

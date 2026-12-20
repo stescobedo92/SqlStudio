@@ -204,6 +204,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+Shift+H | Open the query history |
 | Ctrl+Shift+P | Open the command palette |
+| Ctrl+J | Insert a snippet. Tab and Shift+Tab move between its placeholders |
 | Ctrl+Space | Suggest names at the caret |
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
@@ -241,7 +242,11 @@ SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire f
 
 ### Command palette
 
-Press **Ctrl+Shift+P** or choose **View → Command palette…** to search every enabled menu command, with its menu and shortcut, the other tabs of the connection, the 50 newest query history entries and, once you type, the objects of the active database. Names that start with the search come first, then names whose words start with its parts, such as `est plan` for **Display estimated plan**, then names that hold its letters in order. Items you chose recently move up within each group until you quit. **Up** and **Down** choose, **Enter** acts and **Esc** closes. A command does exactly what its menu item does, so **Close tab** still asks about unsaved changes and **Execute** still waits for the **Production** confirmation. A table or view opens its preview like a click in Object Explorer, and a history entry opens in a new tab without running.
+Press **Ctrl+Shift+P** or choose **View → Command palette…** to search every enabled menu command, with its menu and shortcut, the other tabs of the connection, the snippets, the 50 newest query history entries and, once you type, the objects of the active database. Names that start with the search come first, then names whose words start with its parts, such as `est plan` for **Display estimated plan**, then names that hold its letters in order. Items you chose recently move up within each group until you quit. **Up** and **Down** choose, **Enter** acts and **Esc** closes. A command does exactly what its menu item does, so **Close tab** still asks about unsaved changes and **Execute** still waits for the **Production** confirmation. A table or view opens its preview like a click in Object Explorer, a snippet is inserted at the caret and a history entry opens in a new tab without running.
+
+### Snippets
+
+**Edit → Insert snippet…** (**Ctrl+J**) lists SQL templates with placeholders: `SELECT TOP`, `INSERT`, `UPDATE` and `DELETE` in a transaction that commits only when `@@ROWCOUNT` is right, `MERGE`, `TRY`/`CATCH` with `THROW`, a CTE, `OFFSET`/`FETCH` paging, `CREATE TABLE` with a primary key, `CREATE INDEX`, a temporary table and `DROP TABLE IF EXISTS`. The local sample gets SQLite variants, such as `LIMIT` and `ON CONFLICT`. Snippets also appear in the autocompletion list, by prefix, after the names and keywords that match, and in the command palette. Inserting a snippet only edits the editor and selects its first placeholder: typing replaces it, **Tab** and **Shift+Tab** move between placeholders, and **Enter** on the last one or **Esc** ends the snippet. While the suggestion list is open it keeps **Tab** and **Enter**. **Edit → Save selection as snippet…** saves your own, with a title and a prefix, up to 200 snippets of 64 KiB, as plain JSON in `snippets.json` beside `connections.json`. **Edit** and **Delete** in the picker rename or remove them. Nothing runs until you press **F5**.
 
 ### Complete names as you type
 
@@ -296,7 +301,7 @@ cargo test --locked --all-targets
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |
-| Editor | [Text editing and batch parsing](src/editor.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
+| Editor | [Text editing and batch parsing](src/editor.rs), [snippets](src/snippets.rs) with [their placeholders in the editor](src/studio/snippets.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 | Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 

@@ -129,6 +129,19 @@ Cada llamada al modelo, incluidos los reintentos, puede contar para tu plan o tu
 
 Las consultas de columnas solo se hacen mientras la conexión está libre y se guardan en caché por conexión, base de datos y objeto.
 
+## Fragmentos
+
+| Qué | Límite |
+| --- | --- |
+| Tus fragmentos | 200 |
+| SQL de un fragmento | 64 KiB. Si es mayor: **Un fragmento admite de 1 byte a 64 KiB de SQL.** |
+| Título | 80 caracteres, una línea |
+| Prefijo | De 1 a 32 letras, dígitos o guiones bajos |
+| Marcadores que recorre **Tab** | 64 por fragmento |
+| `snippets.json` | 32 MiB |
+
+Consulta [Fragmentos](/es/editor/snippets).
+
 ## Paleta de comandos
 
 | Qué | Límite |

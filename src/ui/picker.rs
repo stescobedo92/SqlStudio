@@ -1,8 +1,9 @@
 use super::*;
-use crate::palette::{Kind, ROW, frame};
+use crate::palette::{Action, Kind, Mode, ROW, frame};
 
 impl Canvas<'_> {
-    /// View → Command palette: a search field over a ranked list.
+    /// View → Command palette and Edit → Insert snippet…: a search field over
+    /// a ranked list.
     pub(super) fn palette(&mut self, s: &Studio) {
         let Some(p) = &s.palette else {
             return;
@@ -19,10 +20,17 @@ impl Canvas<'_> {
             Cmd::PaletteQuery,
             true,
             false,
-            t(
-                "Search commands, tabs, tables and query history",
-                "Busca comandos, pestañas, tablas e historial de consultas",
-            ),
+            if p.mode == Mode::Snippets {
+                t(
+                    "Search snippets by title or prefix",
+                    "Busca fragmentos por título o prefijo",
+                )
+            } else {
+                t(
+                    "Search commands, tabs, snippets, tables and query history",
+                    "Busca comandos, pestañas, fragmentos, tablas e historial de consultas",
+                )
+            },
         );
         let list = y + 60.;
         let top = p.top.min(p.items.len().saturating_sub(page));
@@ -47,6 +55,7 @@ impl Canvas<'_> {
             let tone = match item.kind {
                 Kind::Command => BLUE,
                 Kind::Tab => DIM,
+                Kind::Snippet => FUNCTION,
                 Kind::History => GOLD,
                 Kind::Object => GREEN,
             };
@@ -54,21 +63,70 @@ impl Canvas<'_> {
             // Fixed columns: the menu or database, then the shortcut.
             let hint_x = x + w - 140.;
             let detail_x = if w < 560. { hint_x } else { hint_x - 150. };
-            let label_end = if item.detail.is_empty() && item.hint.is_empty() {
-                x + w - 30.
-            } else if item.detail.is_empty() {
-                hint_x - 10.
+            let user = match item.action {
+                Action::Snippet { user, .. } if p.mode == Mode::Snippets => user,
+                _ => None,
+            };
+            // The picker shows a snippet's description under its title.
+            let stacked = p.mode == Mode::Snippets;
+            let label_end = if stacked && user.is_none() || item.detail.is_empty() {
+                if item.hint.is_empty() {
+                    x + w - 30.
+                } else {
+                    hint_x - 10.
+                }
             } else {
                 detail_x - 10.
             };
             self.text(
-                r(x + 120., ry + 7., label_end - x - 120., 21.),
+                r(
+                    x + 120.,
+                    ry + if stacked { 1. } else { 7. },
+                    label_end - x - 120.,
+                    21.,
+                ),
                 &item.label,
                 if selected { BLUE } else { INK },
-                14.,
+                if stacked { 13.5 } else { 14. },
                 selected,
             );
-            if !item.detail.is_empty() && detail_x < hint_x {
+            if stacked {
+                self.text(
+                    r(x + 120., ry + 18., label_end - x - 120., 17.),
+                    &item.detail,
+                    DIM,
+                    11.5,
+                    false,
+                );
+            }
+            // The user's own snippets can be edited or deleted from the picker.
+            if let Some(index) = user
+                && detail_x < hint_x
+            {
+                for (title, cmd, left, width, tone) in [
+                    (t("Edit", "Editar"), Cmd::EditSnippet(index), 0., 66., BLUE),
+                    (
+                        t("Delete", "Eliminar"),
+                        Cmd::DeleteSnippet(index),
+                        70.,
+                        76.,
+                        RED,
+                    ),
+                ] {
+                    let button = r(detail_x + left, ry + 5., width, ROW - 12.);
+                    if self.hot(cmd) {
+                        self.round(button, if selected { SURFACE } else { PALE }, 4.);
+                    }
+                    self.text(
+                        r(button.x + 8., button.y + 4., width - 10., 18.),
+                        title,
+                        tone,
+                        12.5,
+                        true,
+                    );
+                    self.hit(button, cmd);
+                }
+            } else if !stacked && !item.detail.is_empty() && detail_x < hint_x {
                 self.text(
                     r(detail_x, ry + 9., 140., 19.),
                     &item.detail,
@@ -95,10 +153,17 @@ impl Canvas<'_> {
         self.rect(r(x + 16., foot, w - 32., 1.), EDGE);
         self.text(
             r(x + 20., foot + 12., w - 40., 19.),
-            t(
-                "Enter chooses · Esc closes · Commands act as in their menus · History opens without running",
-                "Intro elige · Esc cierra · Los comandos actúan como en su menú · El historial se abre sin ejecutarse",
-            ),
+            if p.mode == Mode::Snippets {
+                t(
+                    "Enter inserts · Tab moves between placeholders · Inserting never runs anything",
+                    "Intro inserta · Tab salta entre marcadores · Insertar nunca ejecuta nada",
+                )
+            } else {
+                t(
+                    "Enter chooses · Esc closes · Commands act as in their menus · History opens without running",
+                    "Intro elige · Esc cierra · Los comandos actúan como en su menú · El historial se abre sin ejecutarse",
+                )
+            },
             DIM,
             12.5,
             false,

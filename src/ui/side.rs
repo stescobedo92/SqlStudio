@@ -242,6 +242,27 @@ impl Canvas<'_> {
                 ),
                 "Push",
             ),
+            Dialog::Snippet if s.snippets.editing.is_some() => (
+                t("Edit snippet", "Editar fragmento"),
+                t("Title", "Título"),
+                t(
+                    "The SQL stays. Save a selection with this prefix to replace it.",
+                    "El SQL se mantiene. Guarda una selección con este prefijo para cambiarlo.",
+                ),
+                t("Save", "Guardar"),
+            ),
+            Dialog::Snippet => (
+                t(
+                    "Save selection as snippet",
+                    "Guardar selección como fragmento",
+                ),
+                t("Title", "Título"),
+                t(
+                    "Type the prefix and press Ctrl+Space to insert it. Saving never runs it.",
+                    "Escribe el prefijo y pulsa Ctrl+Espacio para insertarlo. Guardar no lo ejecuta.",
+                ),
+                t("Save", "Guardar"),
+            ),
             Dialog::GoToLine => (
                 t("Go to line", "Ir a la línea"),
                 t("Line number", "Número de línea"),
@@ -292,6 +313,17 @@ impl Canvas<'_> {
             Dialog::Settings if agent == 3 => "OPENAI_API_KEY".into(),
             Dialog::Settings if agent == 4 => "ANTHROPIC_API_KEY".into(),
             Dialog::GoToLine => format!("{} · 1–{}", s.doc().tab_label(), s.doc().editor.lines()),
+            // The first line of the SQL and its size.
+            Dialog::Snippet => {
+                let body = &s.snippets.body;
+                let first = body.lines().map(str::trim).find(|l| !l.is_empty());
+                format!(
+                    "{} · {} {}",
+                    first.unwrap_or_default(),
+                    body.len(),
+                    t("bytes", "bytes")
+                )
+            }
             _ => String::new(),
         };
         self.text(r(x + 22., y + 79., w - 44., 20.), detail, BLUE, 13., true);
@@ -303,6 +335,11 @@ impl Canvas<'_> {
                 w - 44.,
                 if i == 0 {
                     field
+                } else if p.kind == Dialog::Snippet {
+                    t(
+                        "Prefix: letters, digits or _",
+                        "Prefijo: letras, dígitos o _",
+                    )
                 } else {
                     t(
                         "API key (or use environment variable)",
@@ -316,7 +353,7 @@ impl Canvas<'_> {
                 &p.fields[i],
                 Cmd::Tool(Tool::Field(i)),
                 p.focus == i,
-                i == 1,
+                i == 1 && p.kind == Dialog::Settings,
                 "",
             );
         }

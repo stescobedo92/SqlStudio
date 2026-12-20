@@ -129,6 +129,19 @@ Each model call, including retries, can count against your plan or API quota. Se
 
 Column lookups run only while the connection is idle and are cached per connection, database and object.
 
+## Snippets
+
+| What | Limit |
+| --- | --- |
+| Your snippets | 200 |
+| SQL in one snippet | 64 KiB. Larger: **A snippet holds 1 byte to 64 KiB of SQL.** |
+| Title | 80 characters, one line |
+| Prefix | 1 to 32 letters, digits or underscores |
+| Placeholders that **Tab** visits | 64 per snippet |
+| `snippets.json` | 32 MiB |
+
+See [Snippets](/editor/snippets).
+
 ## Command palette
 
 | What | Limit |

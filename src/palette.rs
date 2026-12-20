@@ -1,10 +1,11 @@
 //! The command palette (Ctrl+Shift+P): one search over the menu commands, the
-//! tabs, the recent query history and the objects of the active connection.
+//! tabs, the snippets, the recent query history and the objects of the active
+//! connection. The snippet picker (Ctrl+J) is the same list with snippets only.
 //!
 //! A command is pressed exactly like its menu item, a tab like the tab bar and
 //! an object like Object Explorer, so every confirmation, the Production guard
 //! and the other checks of those paths still apply. A history entry opens in
-//! a new tab and never runs.
+//! a new tab and a snippet is inserted in the editor. Neither ever runs.
 use crate::{
     actions::Input,
     studio::{Cmd, Connection, Ctx, Menu, Studio},
@@ -14,6 +15,7 @@ use sql_studio::{
     fuzzy,
     history::{Id, queries::Entry},
     preferences::Translate,
+    snippets::Snippet,
 };
 use warpui::{TypedActionView, clipboard::ClipboardContent, keymap::Keystroke};
 
@@ -24,10 +26,20 @@ pub const RECENT: usize = 8;
 /// Newest query history entries offered.
 pub const HISTORY: usize = 50;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Ctrl+Shift+P: every source.
+    #[default]
+    Everything,
+    /// Ctrl+J: snippets only.
+    Snippets,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Command,
     Tab,
+    Snippet,
     History,
     Object,
 }
@@ -38,6 +50,9 @@ pub enum Action {
     Press(Cmd),
     /// Opens the query history entry in a new tab without running it.
     History(Id),
+    /// Inserts the snippet in the editor. `user` is its index among the
+    /// user's snippets, for Edit and Delete.
+    Snippet { body: String, user: Option<usize> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +63,8 @@ pub struct Item {
     pub label: String,
     /// The menu, object type or database beside the label.
     pub detail: String,
-    /// A shortcut, or a check mark for an option that is on.
+    /// A shortcut, a check mark for an option that is on, or a snippet's
+    /// prefix, which matches like the label.
     pub hint: String,
     pub action: Action,
     /// Identifies the item in the recently used list.
@@ -163,6 +179,28 @@ pub fn history(entries: &[Entry], t: Translate) -> Vec<Item> {
         .collect()
 }
 
+/// Snippets, matched by title and by prefix.
+pub fn snippets(list: &[Snippet], t: Translate) -> Vec<Item> {
+    list.iter()
+        .map(|s| Item {
+            kind: Kind::Snippet,
+            tag: if s.user.is_some() {
+                t("my snippet", "mi fragmento")
+            } else {
+                t("snippet", "fragmento")
+            },
+            key: format!("snippet:{}:{}", s.prefix, s.title),
+            label: s.title.clone(),
+            detail: s.description.clone(),
+            hint: s.prefix.clone(),
+            action: Action::Snippet {
+                body: s.body.clone(),
+                user: s.user,
+            },
+        })
+        .collect()
+}
+
 /// How much a recently used item gains within its class of match.
 const BOOST: usize = 16;
 
@@ -171,7 +209,11 @@ pub fn rank(items: Vec<Item>, query: &str, recent: &[String]) -> Vec<Item> {
     let mut scored: Vec<_> = items
         .into_iter()
         .filter_map(|item| {
-            let found = fuzzy::score(query, &item.label)?;
+            let label = fuzzy::score(query, &item.label);
+            let prefix = (item.kind == Kind::Snippet)
+                .then(|| fuzzy::score(query, &item.hint))
+                .flatten();
+            let found = label.into_iter().chain(prefix).min()?;
             let boost = recent
                 .iter()
                 .position(|k| *k == item.key)
@@ -224,6 +266,7 @@ pub fn frame(w: f32, h: f32) -> ((f32, f32, f32, f32), usize) {
 
 #[derive(Default)]
 pub struct Palette {
+    pub mode: Mode,
     pub query: Editor,
     /// The ranked items for the query.
     pub items: Vec<Item>,
@@ -252,11 +295,23 @@ impl Studio {
         self.confirm.is_some() || self.desk.prompt.is_some() || self.form.is_some() || self.about
     }
 
-    /// View → Command palette, or Ctrl+Shift+P. A second press closes it.
-    pub fn toggle_palette(&mut self, ctx: &mut Ctx<'_>) {
-        if self.palette.take().is_some() {
-            return;
+    /// View → Command palette (Ctrl+Shift+P) or Edit → Insert snippet…
+    /// (Ctrl+J). The same key again closes it, the other one switches.
+    pub fn open_palette(&mut self, mode: Mode, ctx: &mut Ctx<'_>) {
+        match &mut self.palette {
+            Some(p) if p.mode == mode => {
+                self.palette = None;
+                return;
+            }
+            Some(p) => {
+                p.mode = mode;
+                p.query = Editor::default();
+                self.refresh_palette(true);
+                return;
+            }
+            None => {}
         }
+        self.load_snippets();
         self.menu = None;
         self.completion = None;
         self.grid_focus = false;
@@ -268,18 +323,25 @@ impl Studio {
         if self.queries.entries.is_empty() {
             self.sync_queries(ctx);
         }
-        self.palette = Some(Palette::default());
+        self.palette = Some(Palette {
+            mode,
+            ..Default::default()
+        });
         self.refresh_palette(true);
     }
 
-    fn palette_items(&self, query: &str) -> Vec<Item> {
+    fn palette_items(&self, mode: Mode, query: &str) -> Vec<Item> {
         let t = self.t();
+        if mode == Mode::Snippets {
+            return rank(snippets(&self.snippet_list(), t), query, &self.recent);
+        }
         let menus: Vec<(Menu, &str)> = crate::ui::menus(t)
             .iter()
             .map(|(menu, name, _)| (*menu, *name))
             .collect();
         let mut items = commands(&menus, |menu| crate::ui::items(self, menu), t);
         items.extend(tabs(self.conn(), t));
+        items.extend(snippets(&self.snippet_list(), t));
         items.extend(history(&self.queries.entries, t));
         // Objects can be thousands. They join once there is something to match.
         if !query.trim().is_empty() {
@@ -291,10 +353,14 @@ impl Studio {
     /// Ranks the items again. `restart` selects the best match, otherwise the
     /// selected item stays selected when it is still listed.
     pub fn refresh_palette(&mut self, restart: bool) {
-        let Some(query) = self.palette.as_ref().map(|p| p.query.text.clone()) else {
+        let Some((mode, query)) = self
+            .palette
+            .as_ref()
+            .map(|p| (p.mode, p.query.text.clone()))
+        else {
             return;
         };
-        let items = self.palette_items(&query);
+        let items = self.palette_items(mode, &query);
         let page = self.palette_page();
         let Some(p) = &mut self.palette else {
             return;
@@ -322,7 +388,8 @@ impl Studio {
         let (count, at) = (p.items.len(), p.selected);
         match key.as_str() {
             "escape" => self.palette = None,
-            "p" if ctrl && k.shift => self.palette = None,
+            "p" if ctrl && k.shift => self.open_palette(Mode::Everything, ctx),
+            "j" if ctrl => self.open_palette(Mode::Snippets, ctx),
             "enter" => self.palette_accept(at, ctx),
             "up" if count > 0 => p.select((at + count - 1) % count, page),
             "down" if count > 0 => p.select((at + 1) % count, page),
@@ -396,6 +463,7 @@ impl Studio {
                     self.grid_focus = false;
                 }
             }
+            Action::Snippet { body, .. } => self.insert_snippet(None, &body),
         }
     }
 }
@@ -587,6 +655,35 @@ mod tests {
             .map(|n| item(&format!("Item {n}")))
             .collect();
         assert_eq!(rank(many, "item", &[]).len(), LIMIT);
+    }
+
+    #[test]
+    fn snippets_match_by_title_or_prefix_and_only_insert() {
+        use sql_studio::snippets::{Dialect, UserSnippet, available};
+        let mine = UserSnippet {
+            title: "Monthly sales".into(),
+            prefix: "ms".into(),
+            body: "SELECT 1;".into(),
+        };
+        let items = snippets(&available(&[mine], Dialect::TSql, t()), t());
+        assert_eq!((items[0].kind, items[0].tag), (Kind::Snippet, "my snippet"));
+        assert_eq!(
+            items[0].action,
+            Action::Snippet {
+                body: "SELECT 1;".into(),
+                user: Some(0)
+            }
+        );
+        // The prefix finds a snippet whose title starts differently, first.
+        assert_eq!(rank(items.clone(), "ms", &[])[0].label, "Monthly sales");
+        let found = rank(items.clone(), "merge", &[]);
+        assert_eq!(found[0].label, "Merge rows from a source");
+        assert_eq!(found[0].hint, "merge");
+        // Choosing a snippet inserts its text. No snippet presses a command.
+        assert!(items.iter().all(|i| matches!(
+            i.action,
+            Action::Snippet { ref body, .. } if !body.is_empty()
+        )));
     }
 
     #[test]

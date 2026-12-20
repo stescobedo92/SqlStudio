@@ -189,6 +189,7 @@ impl TypedActionView for Studio {
         if edits && self.find.is_some() {
             self.refresh_find();
         }
+        self.follow_snippet();
         ctx.notify();
     }
 }
@@ -590,6 +591,8 @@ impl Studio {
                 self.desk.composing = false;
             } else if self.find_focused() {
                 self.close_find();
+            } else if !self.grid_focus && self.snippet_key(key, false, false) {
+                // Esc ends the snippet's placeholders and keeps the caret.
             } else if self.grid_focus && self.doc_mut().clear_filter() {
                 // Esc empties the result filter before it stops a query.
             } else if self.find.is_some() && !self.conn().busy {
@@ -724,6 +727,7 @@ impl Studio {
             (true, "enter") | (_, "f5") => Cmd::Run,
             (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
             (true, "p") if k.shift => Cmd::Palette,
+            (true, "j") => Cmd::Snippets,
             (true, " ") => Cmd::Suggest,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
@@ -764,6 +768,10 @@ impl Studio {
             return;
         }
         self.grid_focus = false;
+        // Tab and Shift+Tab visit a snippet's placeholders while it is active.
+        if self.snippet_key(key, ctrl, k.shift) {
+            return;
+        }
         let d = self.doc_mut();
         if matches!(key, "pageup" | "pagedown") {
             let (line, col) = d.editor.location();
@@ -1118,8 +1126,12 @@ impl Studio {
             PlanIndex(row) => self.insert_plan_index(row),
             CopyPlan => self.copy_plan(ctx),
             SavePlan => self.save_plan(ctx),
-            Palette => self.toggle_palette(ctx),
+            Palette => self.open_palette(crate::palette::Mode::Everything, ctx),
             PaletteItem(i) => self.palette_accept(i, ctx),
+            Snippets => self.open_snippets(ctx),
+            SaveSnippet => self.save_selection(),
+            EditSnippet(i) => self.edit_snippet(i),
+            DeleteSnippet(i) if i < self.snippets.user.len() => self.confirm = Some(cmd),
             FormatSql => self.format_sql(ctx),
             ToggleComment => {
                 let m = self.metrics();
@@ -1147,6 +1159,7 @@ impl Studio {
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::RunProduction => self.run_guarded(ctx),
             Cmd::Remove => self.remove_connection(ctx),
+            Cmd::DeleteSnippet(i) => self.delete_snippet(i),
             Cmd::Disconnect => {
                 self.conn_mut().disconnect();
                 self.restore_next(ctx);

@@ -1,9 +1,10 @@
 //! The autocompletion popup in the editor. Column lists come from a fixed,
 //! parameterized metadata request that only starts while the connection is
-//! idle. Accepting a suggestion only inserts text. Nothing here runs a query.
+//! idle. Accepting a suggestion only inserts text, a snippet included.
+//! Nothing here runs a query.
 use crate::studio::{Connection, Ctx, Studio};
 use sql_studio::{
-    completion::{self, Catalog, Column, Item, Scope},
+    completion::{self, Catalog, Column, Item, ItemKind, Scope},
     db::Request,
     editor::Editor,
 };
@@ -134,6 +135,8 @@ impl Studio {
         if !self.editing() || !self.doc().editor.selection().is_empty() {
             return;
         }
+        self.load_snippets();
+        let snippets = self.snippet_list();
         let editor = &self.doc().editor;
         let (text, cursor) = (editor.text.as_str(), editor.cursor);
         let Some(site) = completion::site(text, cursor) else {
@@ -165,7 +168,11 @@ impl Studio {
         };
         let sources = completion::sources(text, cursor);
         let columns = |schema: &str, name: &str| c.cached_columns(schema, name);
-        let (items, missing) = completion::suggest(&site, &sources, &catalog, cursor, &columns);
+        let (mut items, missing) = completion::suggest(&site, &sources, &catalog, cursor, &columns);
+        // A snippet is a statement: it joins the list where any word may go.
+        if site.scope == Scope::Any && site.quote.is_none() {
+            items.extend(crate::studio::snippets::completion_items(&snippets));
+        }
         let items = completion::rank(items, &site.prefix, 200);
         let idle = !c.busy && !c.cancelling && c.driver.is_some() && c.opening.is_none();
         let fetching = c.lookup.is_some();
@@ -244,6 +251,10 @@ impl Studio {
         };
         if popup.owner != (self.conn().id, self.conn().active) {
             return;
+        }
+        if item.kind == ItemKind::Snippet {
+            let body = item.insert.clone();
+            return self.insert_snippet(Some(popup.range.clone()), &body);
         }
         let m = self.metrics();
         let doc = self.doc_mut();

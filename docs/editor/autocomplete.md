@@ -37,17 +37,21 @@ In other places the list doesn't open by itself; press **Ctrl+Space** there.
 | **Esc** | Close the list. It doesn't reopen by itself at the same spot. |
 | Mouse click | Insert the clicked name. |
 
-The list shows eight rows at a time and up to 200 suggestions. Each row has a tag: **column**, **table**, **view**, **proc**, **schema**, **function** or **keyword**. When the list is wide enough, the right side shows the schema of an object or the data type of a column.
+The list shows eight rows at a time and up to 200 suggestions. Each row has a tag: **column**, **table**, **view**, **proc**, **schema**, **function**, **keyword** or **snippet**. When the list is wide enough, the right side shows the schema of an object or the data type of a column.
 
 **Esc** closes the list before it does anything else, so it never cancels a query while the list is open. With the list closed, **Tab** and **Enter** work as usual. **Ctrl+Enter** always runs the script, even with the list open.
 
 ### How suggestions are ordered
 
 1. Names that **start** with what you typed come first, then names that **contain** it. Case is ignored.
-2. Within each group, columns come first, then tables, views, procedures, schemas, functions and keywords.
+2. Within each group, columns come first, then tables, views, procedures, schemas, functions, keywords and snippets.
 3. Names of the same kind are sorted alphabetically.
 
 Typing `ord` offers `OrderDate` (a column) before `ORDER` (a keyword) and both before `CustomerOrders` (a table that only contains `ord`).
+
+### Snippets in the list
+
+Where any word may go, the list also offers [snippets](/editor/snippets) whose prefix matches what you typed, tagged **snippet**, with their title on the right. They come after names and keywords that start the same way, so `upd` and **Enter** still give `UPDATE`. Choose the snippet to insert its template and select its first placeholder. After `FROM`, `EXEC`, a `.` or an opening `[` or `"`, the list keeps to names and offers no snippets.
 
 ## Columns behind an alias
 

@@ -1,17 +1,17 @@
 ---
 title: Command palette
-description: Search every menu command, your tabs, the query history and the objects of the active database from one box with Ctrl+Shift+P, and know what choosing each kind of item does.
+description: Search every menu command, your tabs, snippets, the query history and the objects of the active database from one box with Ctrl+Shift+P, and know what choosing each kind of item does.
 ---
 
 # Command palette
 
-The command palette is one search box for everything you can do from the menus, plus your tabs, your recent queries and the objects of the current database. Press **Ctrl+Shift+P**, type a few letters and press **Enter**.
+The command palette is one search box for everything you can do from the menus, plus your tabs, your snippets, your recent queries and the objects of the current database. Press **Ctrl+Shift+P**, type a few letters and press **Enter**.
 
 **What you'll learn**
 
 - How to open the palette and what it lists.
 - How it ranks matches.
-- What choosing a command, a tab, a history entry or an object does.
+- What choosing a command, a tab, a snippet, a history entry or an object does.
 
 ## Open the palette
 
@@ -27,10 +27,11 @@ Each row shows the kind of item on the left, its name, and on the right its menu
 | --- | --- | --- |
 | **command** | Every item of the **File**, **Edit**, **View**, **Query**, **Git**, **Connection** and **Help** menus, in the current interface language, with its menu and shortcut | Always. An item that is gray in its menu right now, such as **Refresh catalog** while disconnected, is left out, and so are submenus. |
 | **tab** | The other tabs of the current connection | Always |
+| **snippet**, **my snippet** | The built-in [snippets](/editor/snippets) for the connection and your own, with their prefix on the right. A prefix finds its snippet like the title does. | Always |
 | **history** | The first line of the 50 newest entries of the [query history](/run/history) | When you have run queries from the editor. An entry over 256 KiB is left out, because it can only be copied. |
 | **table**, **view**, **procedure**, **function**, **synonym**, **sequence**, **trigger** | The objects of the active database, as `schema.name`, with the database name | As soon as you type something |
 
-With an empty search, the items you chose recently come first, then the commands in menu order, the tabs and the history.
+With an empty search, the items you chose recently come first, then the commands in menu order, the tabs, the snippets and the history.
 
 ## How matches are ranked
 
@@ -63,6 +64,7 @@ The palette closes and SQL Studio does exactly what the same click elsewhere wou
 | --- | --- | --- |
 | A command | Clicking it in its menu | Every confirmation still appears. **Close tab** on a tab with unsaved changes asks **Close query** first, and **Execute** on a connection tagged **Production** still asks before a script that may change data. See [The Production guard](/run/production). |
 | A tab | Clicking the tab | The tab becomes current. |
+| A snippet | **Enter** in **Edit → Insert snippet…** | Its text is inserted at the caret and its first placeholder is selected. Nothing runs. |
 | A history entry | **Open in new tab** in **Query → History…** | Its SQL opens in a new tab. It never runs: press **F5** when you are ready. |
 | A table or view | Clicking it in Object Explorer | A preview tab runs `SELECT TOP (n) *` (`LIMIT n` on the sample), as a click in the tree does. |
 | A procedure | Clicking it in Object Explorer | A new tab holds `EXEC` and a reminder to review the parameters. Nothing runs. |
@@ -83,8 +85,11 @@ The palette adds no way to run SQL. The only commands that run anything are the 
 | History entries | The 50 newest that can be opened |
 | Recently chosen items | 8, for this session only |
 
+**Ctrl+J** opens the same list with snippets only. See [Snippets](/editor/snippets).
+
 ## Next steps
 
+- [Snippets](/editor/snippets)
 - [Keyboard shortcuts](/reference/shortcuts)
 - [Menus](/reference/menus)
 - [Query history](/run/history)

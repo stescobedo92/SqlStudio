@@ -50,6 +50,23 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 ToggleComment,
             ),
             (t("Format SQL", "Formatear SQL"), "Ctrl+Shift+F", FormatSql),
+            (
+                t("Insert snippet…", "Insertar fragmento…"),
+                "Ctrl+J",
+                Snippets,
+            ),
+            (
+                t(
+                    "Save selection as snippet…",
+                    "Guardar selección como fragmento…",
+                ),
+                "",
+                if s.doc().editor.selection().is_empty() {
+                    Nothing
+                } else {
+                    SaveSnippet
+                },
+            ),
         ],
         Menu::View => vec![
             (
@@ -652,6 +669,14 @@ impl Canvas<'_> {
                     ),
                     t("Trust", "Confiar"),
                 ),
+                Cmd::DeleteSnippet(_) => (
+                    t("Delete snippet?", "¿Eliminar fragmento?"),
+                    t(
+                        "It is removed from this computer.",
+                        "Se borrará de este equipo.",
+                    ),
+                    t("Delete", "Eliminar"),
+                ),
                 Cmd::Remove => (
                     t("Delete connection?", "¿Eliminar conexión?"),
                     t(
@@ -699,6 +724,17 @@ impl Canvas<'_> {
                 self.text(
                     r(x + 20., y + 81., 400., 20.),
                     s.conn().title(t),
+                    RED,
+                    13.5,
+                    true,
+                );
+            }
+            if let Cmd::DeleteSnippet(i) = confirm
+                && let Some(snippet) = s.snippets.user.get(i)
+            {
+                self.text(
+                    r(x + 20., y + 81., 400., 20.),
+                    format!("{} · {}", snippet.prefix, snippet.title),
                     RED,
                     13.5,
                     true,

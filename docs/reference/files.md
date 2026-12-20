@@ -5,7 +5,7 @@ description: Where SQL Studio stores preferences, saved connections, the encrypt
 
 # Files and storage
 
-SQL Studio keeps a small amount of data on your computer: interface preferences, saved connection profiles, two encrypted history archives, and a few entries in the operating system's credential store. It keeps nothing on a server of its own. This page lists every location and how to reset each item.
+SQL Studio keeps a small amount of data on your computer: interface preferences, saved connection profiles, your snippets, two encrypted history archives, and a few entries in the operating system's credential store. It keeps nothing on a server of its own. This page lists every location and how to reset each item.
 
 ## Summary
 
@@ -13,6 +13,7 @@ SQL Studio keeps a small amount of data on your computer: interface preferences,
 | --- | --- | --- | --- |
 | Preferences | `settings.json` | No: it holds no secrets | Delete the file |
 | Saved connections | `connections.json` | No: it holds no passwords or tokens | **Delete connection…** in the app, or delete the file |
+| Your snippets | `snippets.json` | No: keep secrets out of snippets | **Delete** in the snippet picker, or delete the file |
 | Saved SQL passwords | Credential store, one entry per profile | By the operating system | **Delete connection…**, or remove the entry |
 | AI chat history | `chat-history-v1.bin` | Yes, XChaCha20-Poly1305 | **×** on each conversation, or delete the file |
 | Query history | `query-history-v1.bin` | Yes, XChaCha20-Poly1305 | **Query → History… → Clear all…**, or delete the file |
@@ -25,11 +26,11 @@ SQL Studio uses the standard per-user folders for the application identifier `co
 | Data | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | `settings.json` | `%APPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
-| `connections.json` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
+| `connections.json`, `snippets.json` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
 | `chat-history-v1.bin`, `chat-history.lock` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.local/share/sqlstudio` |
 | `query-history-v1.bin`, `query-history.lock` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.local/share/sqlstudio` |
 
-On Linux, `$XDG_CONFIG_HOME/sqlstudio` replaces `~/.config/sqlstudio` and `$XDG_DATA_HOME/sqlstudio` replaces `~/.local/share/sqlstudio` when those variables are set. On macOS, all four files share one folder.
+On Linux, `$XDG_CONFIG_HOME/sqlstudio` replaces `~/.config/sqlstudio` and `$XDG_DATA_HOME/sqlstudio` replaces `~/.local/share/sqlstudio` when those variables are set. On macOS, all five files share one folder.
 
 ::: tip Open the folder quickly
 On Windows, paste `%LOCALAPPDATA%\stescobedo92\SqlStudio` or `%APPDATA%\stescobedo92\SqlStudio` into the File Explorer address bar. On macOS, use **Go → Go to Folder…** in Finder with `~/Library/Application Support/com.stescobedo92.SqlStudio`.
@@ -105,6 +106,34 @@ SQL Studio checks the file when it starts. An unknown field, an empty server, a 
 
 **To reset your connections**, delete them in the app with **Delete connection…**, which also removes each saved password. Deleting `connections.json` while SQL Studio is closed resets the list to the sample, but leaves saved passwords in the credential store: remove them as described below.
 
+## snippets.json
+
+The snippets you save with **Edit → Save selection as snippet…**. See [Snippets](/editor/snippets). The built-in snippets are part of the app and are not in this file. The file is a plain JSON array:
+
+```json
+[
+  {
+    "title": "Mark orders as shipped",
+    "prefix": "ship",
+    "body": "UPDATE ${1:dbo.Orders}\nSET Status = 'Shipped'\nWHERE ${2:Id = 0};"
+  }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `title` | The title in the picker. One line of up to 80 characters. |
+| `prefix` | What you type before **Ctrl+Space**: 1 to 32 letters, digits or underscores, unique without regard to case |
+| `body` | The SQL, up to 64 KiB, with its placeholders |
+
+- **Limits:** 200 snippets. Each snippet is checked like one you save in the app.
+- **Not encrypted:** keep passwords and other secrets out of your snippets.
+- **When it is read:** the first time you open the snippet picker (**Ctrl+J**), the command palette or the suggestion list.
+
+SQL Studio refuses the whole file when it cannot read it, when it holds more than 200 snippets, an unknown field, an invalid snippet or two snippets with the same prefix. It then shows **Could not load snippets.json. Fix or delete it to keep your snippets.**, keeps only the built-in snippets and never overwrites the file.
+
+**To delete one snippet**, click **Delete** on it in **Edit → Insert snippet…**. **To delete them all**, quit SQL Studio and delete `snippets.json`.
+
 ## Credential store entries
 
 SQL Studio uses the operating system's credential store for secrets: **Windows Credential Manager**, the **macOS Keychain**, or a **Secret Service** provider on Linux, such as GNOME Keyring or KWallet. All entries use the service name `com.stescobedo92.sqlstudio`.
@@ -156,6 +185,7 @@ The scripts you ran from the editor with **F5**, **Ctrl+Enter** or **Execute**. 
 | ChatGPT and Claude subscription sign-ins | The official clients (Codex CLI and Claude Code) manage them. |
 | Microsoft Entra sign-in | Handled by Microsoft's sign-in components, which may keep their own session state. SQL Studio does not save tokens. |
 | Answers to **Trust this repository?** | Memory only, until you quit |
+| Items you chose recently in the [command palette](/editor/palette) | Memory only, until you quit |
 | Open tabs and their text | Memory only. Save scripts with **Ctrl+S**. SQL Studio restores saved connections at startup, never their tabs or scripts. |
 | Results, plans and messages | Memory only, until the next run or until you close the tab |
 

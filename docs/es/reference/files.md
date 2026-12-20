@@ -5,7 +5,7 @@ description: Dónde guarda SQL Studio las preferencias, las conexiones guardadas
 
 # Archivos y almacenamiento
 
-SQL Studio guarda pocos datos en tu equipo: las preferencias de la interfaz, los perfiles de conexión guardados, dos archivos de historial cifrados y algunas entradas en el almacén de credenciales del sistema operativo. No guarda nada en ningún servidor propio. Esta página indica cada ubicación y cómo restablecer cada elemento.
+SQL Studio guarda pocos datos en tu equipo: las preferencias de la interfaz, los perfiles de conexión guardados, tus fragmentos, dos archivos de historial cifrados y algunas entradas en el almacén de credenciales del sistema operativo. No guarda nada en ningún servidor propio. Esta página indica cada ubicación y cómo restablecer cada elemento.
 
 ## Resumen
 
@@ -13,6 +13,7 @@ SQL Studio guarda pocos datos en tu equipo: las preferencias de la interfaz, los
 | --- | --- | --- | --- |
 | Preferencias | `settings.json` | No: no contiene secretos | Borra el archivo |
 | Conexiones guardadas | `connections.json` | No: no contiene contraseñas ni tokens | **Eliminar conexión…** en la aplicación, o borra el archivo |
+| Tus fragmentos | `snippets.json` | No: no guardes secretos en fragmentos | **Eliminar** en el selector de fragmentos, o borra el archivo |
 | Contraseñas SQL guardadas | Almacén de credenciales, una entrada por perfil | Por el sistema operativo | **Eliminar conexión…**, o quita la entrada |
 | Historial de chats de IA | `chat-history-v1.bin` | Sí, XChaCha20-Poly1305 | **×** en cada conversación, o borra el archivo |
 | Historial de consultas | `query-history-v1.bin` | Sí, XChaCha20-Poly1305 | **Consulta → Historial… → Borrar todo…**, o borra el archivo |
@@ -25,11 +26,11 @@ SQL Studio usa las carpetas estándar por usuario del identificador de aplicaci�
 | Datos | Windows | macOS | Linux |
 | --- | --- | --- | --- |
 | `settings.json` | `%APPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
-| `connections.json` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
+| `connections.json`, `snippets.json` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\config` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.config/sqlstudio` |
 | `chat-history-v1.bin`, `chat-history.lock` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.local/share/sqlstudio` |
 | `query-history-v1.bin`, `query-history.lock` | `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` | `~/Library/Application Support/com.stescobedo92.SqlStudio` | `~/.local/share/sqlstudio` |
 
-En Linux, `$XDG_CONFIG_HOME/sqlstudio` sustituye a `~/.config/sqlstudio` y `$XDG_DATA_HOME/sqlstudio` sustituye a `~/.local/share/sqlstudio` cuando esas variables están definidas. En macOS, los cuatro archivos comparten una sola carpeta.
+En Linux, `$XDG_CONFIG_HOME/sqlstudio` sustituye a `~/.config/sqlstudio` y `$XDG_DATA_HOME/sqlstudio` sustituye a `~/.local/share/sqlstudio` cuando esas variables están definidas. En macOS, los cinco archivos comparten una sola carpeta.
 
 ::: tip Abre la carpeta rápido
 En Windows, pega `%LOCALAPPDATA%\stescobedo92\SqlStudio` o `%APPDATA%\stescobedo92\SqlStudio` en la barra de direcciones del Explorador de archivos. En macOS, usa **Ir → Ir a la carpeta…** en el Finder con `~/Library/Application Support/com.stescobedo92.SqlStudio`.
@@ -105,6 +106,34 @@ SQL Studio revisa el archivo al iniciar. Un campo desconocido, un servidor vací
 
 **Para restablecer tus conexiones**, elimínalas en la aplicación con **Eliminar conexión…**, que además borra cada contraseña guardada. Si borras `connections.json` con SQL Studio cerrado, la lista vuelve a tener solo el ejemplo, pero las contraseñas guardadas siguen en el almacén de credenciales: quítalas como se explica abajo.
 
+## snippets.json
+
+Los fragmentos que guardas con **Editar → Guardar selección como fragmento…**. Consulta [Fragmentos](/es/editor/snippets). Los fragmentos integrados forman parte de la aplicación y no están en este archivo. El archivo es un array JSON sin cifrar:
+
+```json
+[
+  {
+    "title": "Marcar pedidos como enviados",
+    "prefix": "ship",
+    "body": "UPDATE ${1:dbo.Orders}\nSET Status = 'Shipped'\nWHERE ${2:Id = 0};"
+  }
+]
+```
+
+| Campo | Significado |
+| --- | --- |
+| `title` | El título en el selector. Una línea de hasta 80 caracteres. |
+| `prefix` | Lo que escribes antes de **Ctrl+Espacio**: de 1 a 32 letras, dígitos o guiones bajos, único sin distinguir mayúsculas |
+| `body` | El SQL, hasta 64 KiB, con sus marcadores |
+
+- **Límites:** 200 fragmentos. Cada fragmento se comprueba igual que uno que guardas desde la aplicación.
+- **Sin cifrar:** no guardes contraseñas ni otros secretos en tus fragmentos.
+- **Cuándo se lee:** la primera vez que abres el selector de fragmentos (**Ctrl+J**), la paleta de comandos o la lista de sugerencias.
+
+SQL Studio rechaza el archivo entero cuando no puede leerlo, cuando tiene más de 200 fragmentos, un campo desconocido, un fragmento no válido o dos fragmentos con el mismo prefijo. Entonces muestra **No se pudo cargar snippets.json. Corrígelo o elimínalo para guardar fragmentos.**, conserva solo los fragmentos integrados y nunca sobrescribe el archivo.
+
+**Para eliminar un fragmento**, haz clic en **Eliminar** sobre él en **Editar → Insertar fragmento…**. **Para eliminarlos todos**, cierra SQL Studio y borra `snippets.json`.
+
 ## Entradas del almacén de credenciales
 
 SQL Studio usa el almacén de credenciales del sistema operativo para los secretos: el **Administrador de credenciales de Windows**, el **llavero de macOS** o un proveedor **Secret Service** en Linux, como GNOME Keyring o KWallet. Todas las entradas usan el nombre de servicio `com.stescobedo92.sqlstudio`.
@@ -156,6 +185,7 @@ Los scripts que ejecutaste desde el editor con **F5**, **Ctrl+Enter** o **Ejecut
 | Sesiones de suscripción de ChatGPT y Claude | Las gestionan los clientes oficiales (Codex CLI y Claude Code). |
 | Inicio de sesión de Microsoft Entra | Lo gestionan los componentes de inicio de sesión de Microsoft, que pueden conservar su propio estado de sesión. SQL Studio no guarda tokens. |
 | Respuestas a **¿Confiar en este repositorio?** | Solo en memoria, hasta que cierras la aplicación |
+| Elementos elegidos hace poco en la [paleta de comandos](/es/editor/palette) | Solo en memoria, hasta que cierras la aplicación |
 | Pestañas abiertas y su texto | Solo en memoria. Guarda los scripts con **Ctrl+S**. Al iniciar, SQL Studio restaura las conexiones guardadas, nunca sus pestañas ni sus scripts. |
 | Resultados, planes y mensajes | Solo en memoria, hasta la siguiente ejecución o hasta que cierras la pestaña |
 

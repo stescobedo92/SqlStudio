@@ -309,10 +309,29 @@ impl Canvas<'_> {
             _ => None,
         };
         let notice = s.notice.as_ref().filter(|_| hint.is_none());
+        // While a snippet is active, how to move between its placeholders.
+        let placeholder = s
+            .snippets
+            .stops
+            .as_ref()
+            .filter(|(owner, _)| *owner == (conn.id, conn.active))
+            .map(|(_, stops)| {
+                let (n, total) = stops.position();
+                format!(
+                    "{} {n}/{total} · {}",
+                    t("Placeholder", "Marcador"),
+                    t(
+                        "Tab next · Shift+Tab back · Esc ends",
+                        "Tab siguiente · Mayús+Tab anterior · Esc termina"
+                    )
+                )
+            });
         let status = if let Some(hint) = hint {
             hint
         } else if let Some((notice, _)) = notice {
             notice
+        } else if let Some(placeholder) = &placeholder {
+            placeholder
         } else if conn.opening.is_some() {
             t("Connecting…", "Conectando…")
         } else if conn.busy && d.result.partial {

@@ -37,17 +37,21 @@ En otros sitios la lista no se abre sola; pulsa **Ctrl+Espacio**.
 | **Esc** | Cierra la lista. No vuelve a abrirse sola en el mismo sitio. |
 | Clic con el ratón | Inserta el nombre pulsado. |
 
-La lista muestra ocho filas a la vez y hasta 200 sugerencias. Cada fila lleva una etiqueta: **columna**, **tabla**, **vista**, **proc.**, **esquema**, **función** o **clave**. Si la lista es lo bastante ancha, a la derecha aparece el esquema de un objeto o el tipo de datos de una columna.
+La lista muestra ocho filas a la vez y hasta 200 sugerencias. Cada fila lleva una etiqueta: **columna**, **tabla**, **vista**, **proc.**, **esquema**, **función**, **clave** o **fragmento**. Si la lista es lo bastante ancha, a la derecha aparece el esquema de un objeto o el tipo de datos de una columna.
 
 **Esc** cierra la lista antes de hacer cualquier otra cosa, así que nunca cancela una consulta mientras la lista está abierta. Con la lista cerrada, **Tab** e **Intro** funcionan como siempre. **Ctrl+Enter** siempre ejecuta el script, aunque la lista esté abierta.
 
 ### Cómo se ordenan las sugerencias
 
 1. Primero van los nombres que **empiezan** por lo que escribiste y después los que lo **contienen**. No se distinguen mayúsculas.
-2. Dentro de cada grupo van primero las columnas y después tablas, vistas, procedimientos, esquemas, funciones y palabras clave.
+2. Dentro de cada grupo van primero las columnas y después tablas, vistas, procedimientos, esquemas, funciones, palabras clave y fragmentos.
 3. Los nombres del mismo tipo se ordenan alfabéticamente.
 
 Al escribir `ord` aparece `OrderDate` (una columna) antes que `ORDER` (una palabra clave), y ambos antes que `CustomerOrders` (una tabla que solo contiene `ord`).
+
+### Fragmentos en la lista
+
+Donde puede ir cualquier palabra, la lista también ofrece los [fragmentos](/es/editor/snippets) cuyo prefijo coincide con lo que escribiste, con la etiqueta **fragmento** y su título a la derecha. Van después de los nombres y las palabras clave que empiezan igual, así que `upd` e **Intro** siguen dando `UPDATE`. Elige el fragmento para insertar su plantilla y seleccionar su primer marcador. Después de `FROM`, `EXEC`, un `.` o un `[` o `"` de apertura, la lista se limita a nombres y no ofrece fragmentos.
 
 ## Columnas detrás de un alias
 

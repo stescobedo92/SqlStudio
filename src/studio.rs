@@ -15,6 +15,7 @@ mod find;
 mod format;
 mod plan;
 mod safety;
+pub mod snippets;
 mod view;
 pub use find::Find;
 pub use plan::{PlanView, sample_has_no_plans};
@@ -167,6 +168,14 @@ pub enum Cmd {
     PaletteItem(usize),
     /// The search field of the command palette.
     PaletteQuery,
+    /// Edit → Insert snippet… (Ctrl+J): the snippet picker.
+    Snippets,
+    /// Edit → Save selection as snippet…
+    SaveSnippet,
+    /// Edit, in the snippet picker, for this user snippet.
+    EditSnippet(usize),
+    /// Delete, in the snippet picker. It asks first.
+    DeleteSnippet(usize),
 }
 
 #[derive(Default)]
@@ -739,6 +748,8 @@ pub struct Studio {
     pub palette: Option<crate::palette::Palette>,
     /// Palette items chosen in this session, newest first. Never saved.
     pub recent: Vec<String>,
+    /// The user's snippets and the placeholders of an inserted snippet.
+    pub snippets: snippets::Snippets,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -801,6 +812,7 @@ impl Studio {
             dismissed: None,
             palette: None,
             recent: Vec::new(),
+            snippets: Default::default(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]

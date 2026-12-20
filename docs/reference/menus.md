@@ -34,6 +34,8 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **Go to line…** | Ctrl+G | Moves the cursor to a line. |
 | **Toggle line comment** | Ctrl+/ | Adds or removes `-- ` on the current or selected lines. |
 | **Format SQL** | Ctrl+Shift+F | Lays out the selection or the whole script with the T-SQL parser. Never runs it. |
+| **Insert snippet…** | Ctrl+J | Opens the snippet picker. Choosing a snippet inserts its text at the caret and never runs it. See [Snippets](/editor/snippets). |
+| **Save selection as snippet…** | | Saves the selected SQL as one of your snippets, with a title and a prefix. Gray while nothing is selected. |
 
 ## View
 

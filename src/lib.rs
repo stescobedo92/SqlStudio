@@ -8,6 +8,7 @@ pub mod history;
 pub mod plan;
 pub mod preferences;
 pub mod profiles;
+pub mod snippets;
 
 /// The Windows credential store misreports entries now and then when several
 /// threads use it at once: a test may read back nothing right after writing.

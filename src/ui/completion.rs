@@ -69,6 +69,7 @@ impl Canvas<'_> {
                 ItemKind::Schema => (t("schema", "esquema"), DIM),
                 ItemKind::Function => (t("function", "función"), FUNCTION),
                 ItemKind::Keyword => (t("keyword", "clave"), KEYWORD),
+                ItemKind::Snippet => (t("snippet", "fragmento"), GOLD),
             };
             self.text(r(x + 12., ry + 5., 70., 17.), tag, tone, 11.5, true);
             let detail = w > 300. && !item.detail.is_empty();

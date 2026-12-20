@@ -24,7 +24,7 @@ This page walks through the SQL Studio window from top to bottom. Each part link
 | Menu | Main items |
 | --- | --- |
 | **File** | **New query** (Ctrl+N), **Open SQL file…** (Ctrl+O), **Save as…** (Ctrl+S), **Close tab** (Ctrl+W), **Exit** |
-| **Edit** | **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Select all**, **Find…** (Ctrl+F), **Replace…** (Ctrl+H), **Go to line…** (Ctrl+G), **Toggle line comment** (Ctrl+/), **Format SQL** (Ctrl+Shift+F) |
+| **Edit** | **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Select all**, **Find…** (Ctrl+F), **Replace…** (Ctrl+H), **Go to line…** (Ctrl+G), **Toggle line comment** (Ctrl+/), **Format SQL** (Ctrl+Shift+F), **Insert snippet…** (Ctrl+J), **Save selection as snippet…** |
 | **View** | **Command palette…** (Ctrl+Shift+P), **AI chat**, **Git repository**, **Object Explorer Details**, **Activity Monitor**, **Object Explorer** (F8), **Results pane** (Ctrl+R), **Results**, **JSON**, **Messages**, **Plan**, **Light theme**, **Dark theme**, **English**, **Español** |
 | **Query** | **Execute** (F5), **Cancel execution** (Esc), **Display estimated plan** (Ctrl+L), **Include actual plan** (Ctrl+M), **I/O and time statistics**, **Limit simple SELECT \***, **Copy results**, **Export to CSV…**, **History…** (Ctrl+Shift+H), **Save query history**, **Preview 20 rows**, **Preview 100 rows**, **Preview 1,000 rows** |
 | **Git** | **Select Repository…**, **Clone Repository…**, **Create Git Repository…**, **SQL files**, **Connect remote…**, **Refresh status**, **Commit current script…**, **Pull (fast-forward)…**, **Push…**, **Close repository** |

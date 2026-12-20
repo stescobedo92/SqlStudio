@@ -1,17 +1,17 @@
 ---
 title: Paleta de comandos
-description: Busca todos los comandos de los menús, tus pestañas, el historial de consultas y los objetos de la base activa desde un solo cuadro con Ctrl+Shift+P, y conoce qué hace cada tipo de elemento al elegirlo.
+description: Busca todos los comandos de los menús, tus pestañas, los fragmentos, el historial de consultas y los objetos de la base activa desde un solo cuadro con Ctrl+Shift+P, y conoce qué hace cada tipo de elemento al elegirlo.
 ---
 
 # Paleta de comandos
 
-La paleta de comandos es un único cuadro de búsqueda para todo lo que puedes hacer desde los menús, además de tus pestañas, tus consultas recientes y los objetos de la base de datos actual. Pulsa **Ctrl+Shift+P**, escribe unas letras y pulsa **Intro**.
+La paleta de comandos es un único cuadro de búsqueda para todo lo que puedes hacer desde los menús, además de tus pestañas, tus fragmentos, tus consultas recientes y los objetos de la base de datos actual. Pulsa **Ctrl+Shift+P**, escribe unas letras y pulsa **Intro**.
 
 **Lo que aprenderás**
 
 - Cómo abrir la paleta y qué muestra.
 - Cómo ordena las coincidencias.
-- Qué hace elegir un comando, una pestaña, una entrada del historial o un objeto.
+- Qué hace elegir un comando, una pestaña, un fragmento, una entrada del historial o un objeto.
 
 ## Abrir la paleta
 
@@ -27,10 +27,11 @@ Cada fila muestra a la izquierda el tipo de elemento, después su nombre y a la 
 | --- | --- | --- |
 | **comando** | Todos los elementos de los menús **Archivo**, **Editar**, **Ver**, **Consulta**, **Git**, **Conexión** y **Ayuda**, en el idioma actual de la interfaz, con su menú y su atajo | Siempre. Se omite un elemento que ahora está gris en su menú, como **Actualizar catálogo** sin conexión, y también los submenús. |
 | **pestaña** | Las demás pestañas de la conexión actual | Siempre |
+| **fragmento**, **mi fragmento** | Los [fragmentos](/es/editor/snippets) integrados para la conexión y los tuyos, con su prefijo a la derecha. Un prefijo encuentra su fragmento igual que el título. | Siempre |
 | **historial** | La primera línea de las 50 entradas más recientes del [historial de consultas](/es/run/history) | Cuando has ejecutado consultas desde el editor. Se omite una entrada de más de 256 KiB, porque solo se puede copiar. |
 | **tabla**, **vista**, **procedimiento**, **función**, **sinónimo**, **secuencia**, **desencadenador** | Los objetos de la base activa, como `esquema.nombre`, con el nombre de la base | En cuanto escribes algo |
 
-Con la búsqueda vacía, primero aparecen los elementos que elegiste hace poco, después los comandos en el orden de los menús, las pestañas y el historial.
+Con la búsqueda vacía, primero aparecen los elementos que elegiste hace poco, después los comandos en el orden de los menús, las pestañas, los fragmentos y el historial.
 
 ## Cómo se ordenan las coincidencias
 
@@ -63,6 +64,7 @@ La paleta se cierra y SQL Studio hace exactamente lo mismo que el mismo clic en 
 | --- | --- | --- |
 | Un comando | Hacer clic en él en su menú | Todas las confirmaciones siguen apareciendo. **Cerrar pestaña** en una pestaña con cambios sin guardar pregunta antes **Cerrar consulta**, y **Ejecutar** en una conexión etiquetada como **Producción** sigue preguntando antes de un script que puede cambiar datos. Consulta [La protección de Producción](/es/run/production). |
 | Una pestaña | Hacer clic en la pestaña | La pestaña pasa a ser la actual. |
+| Un fragmento | **Intro** en **Editar → Insertar fragmento…** | Su texto se inserta en el cursor y se selecciona su primer marcador. No se ejecuta nada. |
 | Una entrada del historial | **Abrir en pestaña nueva** en **Consulta → Historial…** | Su SQL se abre en una pestaña nueva. Nunca se ejecuta: pulsa **F5** cuando estés listo. |
 | Una tabla o una vista | Hacer clic en ella en el Explorador de objetos | Una pestaña de vista previa ejecuta `SELECT TOP (n) *` (`LIMIT n` en el ejemplo), como un clic en el árbol. |
 | Un procedimiento | Hacer clic en él en el Explorador de objetos | Una pestaña nueva contiene `EXEC` y un recordatorio para revisar los parámetros. No se ejecuta nada. |
@@ -83,8 +85,11 @@ La paleta no añade ninguna forma de ejecutar SQL. Los únicos comandos que ejec
 | Entradas del historial | Las 50 más recientes que se pueden abrir |
 | Elementos elegidos hace poco | 8, solo durante esta sesión |
 
+**Ctrl+J** abre la misma lista solo con fragmentos. Consulta [Fragmentos](/es/editor/snippets).
+
 ## Siguientes pasos
 
+- [Fragmentos](/es/editor/snippets)
 - [Atajos de teclado](/es/reference/shortcuts)
 - [Menús](/es/reference/menus)
 - [Historial de consultas](/es/run/history)

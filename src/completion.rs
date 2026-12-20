@@ -659,6 +659,8 @@ pub enum ItemKind {
     Schema,
     Function,
     Keyword,
+    /// A snippet whose prefix matches. Accepting it inserts its text.
+    Snippet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1467,6 +1469,24 @@ mod tests {
         assert_eq!(rank(items.clone(), "ORD", 2).len(), 2);
         assert_eq!(rank(items.clone(), "", 10).len(), 6);
         assert!(rank(items, "zz", 10).is_empty());
+    }
+
+    #[test]
+    fn snippets_come_after_names_and_keywords_with_the_same_start() {
+        let item = |name: &str, kind| Item {
+            name: name.into(),
+            insert: name.into(),
+            kind,
+            detail: String::new(),
+        };
+        let items = vec![
+            item("upd", ItemKind::Snippet),
+            item("UPDATE", ItemKind::Keyword),
+            item("UPPER", ItemKind::Function),
+            item("Updates", ItemKind::Table),
+        ];
+        // Enter after `upd` still inserts the keyword, as before snippets.
+        assert_eq!(names(&rank(items, "upd", 10)), ["Updates", "UPDATE", "upd"]);
     }
 
     #[test]

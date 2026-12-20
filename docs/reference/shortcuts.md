@@ -40,6 +40,7 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 | **Ctrl+Home** / **Ctrl+End** | **⌘Home** / **⌘End** | Start or end of the script |
 | **Page Up** / **Page Down** | **Page Up** / **Page Down** | Move the cursor one screen up or down. Add **Shift** to select. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Format SQL: the selection, or the whole script |
+| **Ctrl+J** | **⌘J** | **Insert snippet…**: open the snippet picker |
 | Double-click | Double-click | Select a word |
 | **Shift** + mouse wheel | **⇧** + scroll | Scroll horizontally |
 
@@ -69,6 +70,18 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 
 With the list closed, **Tab** and **Enter** work as usual. The list also opens on its own after `alias.`, `table.` or `schema.`, and while you type a name after `FROM`, `JOIN`, `UPDATE`, `INTO`, `USING`, `APPLY`, `EXEC` or `EXECUTE`, or after a comma in a `FROM` list. See [Autocompletion](/editor/autocomplete).
 
+## Snippets
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **Ctrl+J** | **⌘J** | Open or close the snippet picker. Type to filter, **Enter** inserts. |
+| **Tab** | **Tab** | Next placeholder of the inserted snippet. After the last one, the snippet ends. |
+| **Shift+Tab** | **⇧Tab** | Previous placeholder |
+| **Enter** on the last placeholder | **↩** | End the snippet without a new line |
+| **Esc** | **Esc** | End the snippet, keeping the text |
+
+While the suggestion list is open, **Tab** and **Enter** insert the suggestion first. Once a snippet ends, **Tab** and **Shift+Tab** indent and outdent again. See [Snippets](/editor/snippets).
+
 ## Run and cancel
 
 | Shortcut | macOS | Action |
@@ -79,7 +92,7 @@ With the list closed, **Tab** and **Enter** work as usual. The list also opens o
 | **Ctrl+L** | **⌘L** | Display the estimated plan of the selection or the whole script. Nothing runs. |
 | **Ctrl+M** | **⌘M** | Include the actual plan in this tab's runs, or stop including it |
 
-**Esc** does one thing at a time, in this order: close the suggestion list, close a menu or dialog, leave the AI message box, leave the find bar, clear the result filter, close the find bar, and only then cancel a running operation.
+**Esc** does one thing at a time, in this order: close the suggestion list, close a menu or dialog, leave the AI message box, leave the find bar, end a snippet's placeholders, clear the result filter, close the find bar, and only then cancel a running operation.
 
 ## Results grid
 

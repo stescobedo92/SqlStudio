@@ -167,5 +167,6 @@ El editor colorea palabras clave, funciones integradas, números, cadenas y come
 - [Buscar y reemplazar](/es/editor/find-replace)
 - [Autocompletado](/es/editor/autocomplete)
 - [Formato y edición de líneas](/es/editor/formatting)
+- [Fragmentos](/es/editor/snippets)
 - [Paleta de comandos](/es/editor/palette)
 - [Ejecutar consultas](/es/run/)

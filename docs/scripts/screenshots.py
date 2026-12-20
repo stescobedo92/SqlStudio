@@ -45,6 +45,7 @@ SCENES = [
     "editor-batches", "find-bar", "replace-bar", "go-to-line", "error-go-to-line",
     "format-before", "format-after", "completion-tables", "completion-columns",
     "palette", "palette-objects",
+    "snippets-picker", "snippet-placeholders", "snippet-save",
     "results-sets", "messages", "grid-sort-filter", "grid-summary", "json-view",
     "open-transaction", "transaction-dialog", "query-history",
     "object-menu", "script-as", "reports",

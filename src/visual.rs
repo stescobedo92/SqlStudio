@@ -76,6 +76,22 @@ fn plain(key: &str) -> Keystroke {
     }
 }
 
+fn ctrl(key: &str) -> Keystroke {
+    Keystroke {
+        key: key.into(),
+        ctrl: true,
+        ..Default::default()
+    }
+}
+
+fn shift(key: &str) -> Keystroke {
+    Keystroke {
+        key: key.into(),
+        shift: true,
+        ..Default::default()
+    }
+}
+
 /// Ctrl+Shift+P.
 fn palette_key() -> Keystroke {
     Keystroke {
@@ -843,6 +859,116 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             ensure!(s.doc().editor.text.starts_with("SELECT COUNT(*) AS n"));
             ensure!(!s.conn().busy && s.conn().run.is_none() && s.doc().result.sets.is_empty());
         }
+        "snippet-picker" => {
+            press(s, ctx, Cmd::New);
+            s.handle_action(&Input::Key(ctrl("j")), ctx);
+            s.handle_action(&Input::Text("upd".into()), ctx);
+            let p = s.palette.as_ref().unwrap();
+            ensure!(p.mode == crate::palette::Mode::Snippets);
+            ensure!(p.items[0].label == "Update rows in a transaction");
+        }
+        "snippet-insert" => {
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            // The sample gets the SQLite variant. Inserting runs nothing.
+            ensure!(s.palette.is_none() && s.doc().editor.text.contains("changes()"));
+            ensure!(s.doc().editor.selected() == "table_name" && s.snippets.stops.is_some());
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty() && s.conn().run.is_none());
+            // Typing replaces the placeholder. The suggestion list gets Tab first.
+            for typed in ["S", "a", "l"] {
+                s.handle_action(&Input::Text(typed.into()), ctx);
+            }
+            ensure!(
+                s.completion
+                    .as_ref()
+                    .is_some_and(|p| p.items[0].name == "Sales")
+            );
+            s.handle_action(&Input::Key(plain("tab")), ctx);
+            ensure!(s.completion.is_none() && s.doc().editor.text.contains("UPDATE Sales\n"));
+            s.handle_action(&Input::Key(plain("tab")), ctx);
+            ensure!(s.doc().editor.selected() == "column_name");
+        }
+        "snippet-tab" => {
+            s.handle_action(&Input::Key(shift("tab")), ctx);
+            ensure!(s.doc().editor.selected() == "Sales");
+            for _ in 0..3 {
+                s.handle_action(&Input::Key(plain("tab")), ctx);
+            }
+            ensure!(s.doc().editor.selected() == "id = 0");
+            let text = s.doc().editor.text.clone();
+            // Enter on the last placeholder ends the snippet without a new line.
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            ensure!(s.snippets.stops.is_none() && s.doc().editor.text == text);
+            ensure!(s.doc().editor.cursor == text.len());
+            // Tab indents again once the snippet has ended.
+            s.handle_action(&Input::Key(plain("tab")), ctx);
+            ensure!(s.doc().editor.text == format!("{text}    "));
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+        }
+        "snippet-completion" => {
+            press(s, ctx, Cmd::New);
+            for typed in ["s", "e", "l"] {
+                s.handle_action(&Input::Text(typed.into()), ctx);
+            }
+            s.handle_action(&Input::Key(ctrl(" ")), ctx);
+            let index = s
+                .completion
+                .as_ref()
+                .and_then(|p| {
+                    p.items
+                        .iter()
+                        .position(|i| i.kind == sql_studio::completion::ItemKind::Snippet)
+                })
+                .ok_or_else(|| anyhow::anyhow!("No snippet in the suggestions"))?;
+            ensure!(s.completion.as_ref().unwrap().items[0].name == "SELECT");
+            for _ in 0..index {
+                s.handle_action(&Input::Key(plain("down")), ctx);
+            }
+        }
+        "snippet-completed" => {
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            ensure!(
+                s.doc()
+                    .editor
+                    .text
+                    .starts_with("SELECT *\nFROM table_name\n")
+            );
+            ensure!(s.doc().editor.selected() == "*" && s.snippets.stops.is_some());
+            // Esc ends the placeholders and keeps the text.
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.snippets.stops.is_none() && s.doc().editor.selected() == "*");
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+        }
+        "snippet-save" => {
+            s.handle_action(&Input::Key(ctrl("a")), ctx);
+            press(s, ctx, Cmd::SaveSnippet);
+            ensure!(s.desk.prompt.as_ref().is_some_and(|p| p.count(0) == 2));
+            s.handle_action(&Input::Text("Latest sales".into()), ctx);
+            s.handle_action(&Input::Key(plain("tab")), ctx);
+            s.handle_action(&Input::Text("latest".into()), ctx);
+        }
+        "snippet-mine" => {
+            press(s, ctx, Cmd::Tool(crate::workbench::Tool::Accept));
+            ensure!(s.desk.prompt.is_none() && s.snippets.user.len() == 1);
+            ensure!(
+                s.snippets.user[0]
+                    .body
+                    .starts_with("SELECT *\nFROM table_name")
+            );
+            s.handle_action(&Input::Key(ctrl("j")), ctx);
+            s.handle_action(&Input::Text("latest".into()), ctx);
+            let first = &s.palette.as_ref().unwrap().items[0];
+            ensure!(first.label == "Latest sales" && first.tag == "my snippet");
+        }
+        "snippet-delete" => {
+            press(s, ctx, Cmd::DeleteSnippet(0));
+            ensure!(s.confirm == Some(Cmd::DeleteSnippet(0)) && s.palette.is_some());
+        }
+        "snippet-deleted" => {
+            press(s, ctx, Cmd::Confirm);
+            ensure!(s.snippets.user.is_empty() && s.confirm.is_none());
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.palette.is_none());
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -989,6 +1115,15 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "palette",
                 "palette-confirm",
                 "palette-history",
+                "snippet-picker",
+                "snippet-insert",
+                "snippet-tab",
+                "snippet-completion",
+                "snippet-completed",
+                "snippet-save",
+                "snippet-mine",
+                "snippet-delete",
+                "snippet-deleted",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1267,6 +1402,10 @@ mod docs {
         "~go-to-line-accept",
         "format-before",
         "format-after",
+        "snippets-picker",
+        "snippet-placeholders",
+        "snippet-save",
+        "~snippet-close",
         "error-go-to-line",
         "plan-estimated",
         "~plan-run",
@@ -1858,6 +1997,40 @@ ORDER BY Revenue DESC;";
                 press(s, ctx, Cmd::FormatSql);
                 return Ok(Wait::Until(|s| s.doc().editor.text != MESSY));
             }
+            "snippets-picker" => {
+                press(s, ctx, Cmd::New);
+                key(s, ctx, "j", true);
+                let p = s
+                    .palette
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("No snippet picker"))?;
+                // The built-in T-SQL library on a SQL Server connection.
+                ensure!(p.items.len() == sql_studio::snippets::BUILTIN.len());
+            }
+            "snippet-placeholders" => {
+                typing(s, ctx, "upd");
+                key(s, ctx, "enter", false);
+                ensure!(s.doc().editor.selected() == "dbo.TableName");
+                // Typing replaces the placeholder and Tab selects the next one.
+                typing(s, ctx, "#Orders");
+                key(s, ctx, "tab", false);
+                ensure!(s.doc().editor.selected() == "ColumnName");
+                ensure!(s.doc().editor.text.contains("UPDATE #Orders\n"));
+                ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+            }
+            "snippet-save" => {
+                key(s, ctx, "a", true);
+                press(s, ctx, Cmd::SaveSnippet);
+                typing(
+                    s,
+                    ctx,
+                    t("Mark orders as shipped", "Marcar pedidos como enviados"),
+                );
+                key(s, ctx, "tab", false);
+                typing(s, ctx, "ship");
+                ensure!(s.desk.prompt.is_some() && s.snippets.stops.is_none());
+            }
+            "~snippet-close" => press(s, ctx, Cmd::Dismiss),
             "error-go-to-line" => {
                 s.split = 0.45;
                 new_script(s, ctx, MISTAKE);

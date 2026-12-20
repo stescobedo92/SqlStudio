@@ -34,6 +34,8 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Ir a la línea…** | Ctrl+G | Lleva el cursor a una línea. |
 | **Comentar líneas** | Ctrl+/ | Agrega o quita `-- ` en la línea actual o en las seleccionadas. |
 | **Formatear SQL** | Ctrl+Shift+F | Ordena la selección o todo el script con el analizador de T-SQL. Nunca lo ejecuta. |
+| **Insertar fragmento…** | Ctrl+J | Abre el selector de fragmentos. Elegir un fragmento inserta su texto en el cursor y nunca lo ejecuta. Consulta [Fragmentos](/es/editor/snippets). |
+| **Guardar selección como fragmento…** | | Guarda el SQL seleccionado como uno de tus fragmentos, con un título y un prefijo. En gris mientras no hay nada seleccionado. |
 
 ## Ver
 
