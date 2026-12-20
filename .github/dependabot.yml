@@ -17,6 +17,9 @@ updates:
       # 11.x hangs the SQLite sample on macOS (#18). 10.0.x patches still arrive.
       - dependency-name: Microsoft.Data.Sqlite
         update-types: ["version-update:semver-major"]
+      # Pinned for CVE-2026-128145. Stay on the .NET 10 band that SqlClient 8 uses.
+      - dependency-name: Microsoft.Bcl.Cryptography
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
