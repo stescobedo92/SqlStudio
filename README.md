@@ -181,6 +181,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 - The local sample runs SQLite syntax. SQLCMD scripting commands such as `:r` and `:setvar` are outside the SQL execution engine.
 - Each connection has one session. Its tabs share the active database, temporary tables and transaction state. Only one operation runs per connection at a time.
 - On a **Production** connection, SQL Studio parses the script with the T-SQL parser before **F5**, **Ctrl+Enter** or **Execute** runs it, without sending it to the server. A script runs at once only when every statement is a `SELECT` without `INTO`, `OPENROWSET`, `OPENQUERY`, `OPENDATASOURCE`, `NEXT VALUE FOR` or a linked server, a `DECLARE`, a `PRINT`, a variable assignment, `SET STATISTICS`, `SET TRANSACTION ISOLATION LEVEL` or an ON/OFF option other than `IMPLICIT_TRANSACTIONS`, `ANSI_DEFAULTS`, `REMOTE_PROC_TRANSACTIONS` and `DISABLE_DEF_CNST_CHK`. Anything else, including a syntax error, opens a confirmation that names the server and database. Only **Run on Production** runs it. **Esc** and **Enter** never do. This check protects your own work and is not a permission boundary. The AI chat keeps its own review.
+- On every SQL Server connection, whatever its tag, the T-SQL analysis worker reads the exact batches before they run. An `UPDATE` or `DELETE` without `WHERE` opens **Run without WHERE?**, naming each statement, its line and its table, and a script the parser can't read opens **Run without a check?**. Only **Run anyway** continues. On Production the same batches then go to the Production check, so such a script asks both questions and runs exactly what both checked. Turning the rule off in **Problems** never skips this question. The SQLite sample has neither check.
 - After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session. While a transaction is open, the status bar shows **Open transaction** with the nesting count. Click it to **Commit** (`WHILE @@TRANCOUNT > 0 COMMIT`) or **Roll back** (`IF @@TRANCOUNT > 0 ROLLBACK`). **Disconnect** and **Delete connection** ask the same question first, and quitting offers **Roll back and exit**. Pressing **Esc** twice to close a stuck session lets the server roll back. The SQLite sample always reports no open transaction.
 - **Esc** requests cancellation. Pressing it again while cancellation is pending closes the session. Cancelling cannot undo a committed change.
 - When a run fails, **Messages** offers **Explain with assistant**. It opens the tab's AI chat with *Explain this error and how to fix it* in the message box and a visible attachment: the error exactly as **Messages** shows it, up to 8 KiB, and the SQL that ran, which is the failing batch when SQL Server names its line, up to 16 KiB and marked when cut. It never includes result rows or other messages. Nothing is sent until you press **Send**, the attachment stays out of the chat archive, and a signed-out provider shows its usual sign-in guidance.
@@ -198,6 +199,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Enter or F3 / Shift+Enter or Shift+F3 | Next or previous match while searching |
 | Ctrl+G | Go to a line |
 | Ctrl+Shift+F | Format the selection, or the whole script |
+| Ctrl+Shift+M | Open the Problems panel of the T-SQL analysis |
 | Ctrl+/ | Add or remove `-- ` on the current or selected lines |
 | Tab / Shift+Tab | Indent or outdent the selected lines |
 | Ctrl+Left / Ctrl+Right | Move by word. Add Shift to select |
@@ -234,6 +236,10 @@ Click a column header to sort the loaded rows in ascending order, again for desc
 Shift+click or Shift with the arrow keys selects a range. The bar then counts its non-null cells and, for numeric cells, shows the sum, average, minimum and maximum. These are exact for decimals. A sum or average beyond 38 digits shows —.
 
 Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as the **(limit)** indicator shows, and never query the server again. The grid, **Copy**, **CSV** and **Ctrl+C** follow the current sort and filter. **Ctrl+C** on a range copies it with column names. The JSON view, **Send preview** and assistant results always use the rows as loaded.
+
+### Analyze T-SQL as you type
+
+About 600 ms after you stop typing, SQL Studio sends the tab's batches to an analysis worker: a separate driver process that parses them with Microsoft's T-SQL parser and has no database connection, so nothing reaches the server. Findings appear as a red, amber or blue bar beside the line, a line under the statement, a count in the status bar and the **Problems** panel (**View → Problems** or **Ctrl+Shift+M**), where a click goes to the line. The rules: `SQL001` `UPDATE` or `DELETE` without `WHERE`, `SQL002` `= NULL` and `<> NULL`, `SQL003` a function or arithmetic on a column in `WHERE` or `ON`, `SQL004` `NOLOCK` and `READUNCOMMITTED`, `SQL005` `SELECT *` in a view, procedure, function or `INSERT … SELECT`, `SQL006` a table without schema, `SQL007` `LIKE` with a leading `%` and `SQL008` `TEXT`, `NTEXT`, `IMAGE` and `SET ROWCOUNT` before DML. A syntax error is one problem at its line. Each rule reports only what the parse tree proves, and the switches at the top of **Problems** turn rules off, saved in `settings.json`. The SQLite sample and scripts over 4 MiB are not analyzed.
 
 ### Query history
 
@@ -303,6 +309,7 @@ cargo test --locked --all-targets
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs), [error explanations](src/workbench/explain.rs) and [provider requests](driver/Assistant.cs) |
 | Editor | [Text editing and batch parsing](src/editor.rs), [snippets](src/snippets.rs) with [their placeholders in the editor](src/studio/snippets.rs), [find and replace](src/studio/find.rs), [Format SQL](src/studio/format.rs) with [its parser](driver/Format.cs), [query tabs](src/ui/query.rs) and [autocompletion](src/completion.rs) |
+| T-SQL analysis | [Rules and messages](src/analysis.rs), [the analyzer](driver/Analysis.cs), [the debounced worker](src/studio/analysis.rs), [the run check](src/studio/gate.rs) and [markers and Problems](src/ui/analysis.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 | Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 

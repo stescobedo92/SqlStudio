@@ -120,6 +120,16 @@ The oldest conversations expire first. See [Files and storage](/reference/files)
 
 Each model call, including retries, can count against your plan or API quota. See [Agent mode](/ai/agent).
 
+## T-SQL analysis
+
+| What | Limit |
+| --- | --- |
+| Script analyzed while you type | 4 MiB. A larger script isn't analyzed. |
+| Findings per script | 500 |
+| Delay after the last edit | About 600 ms |
+
+See [T-SQL analysis](/editor/analysis).
+
 ## Autocompletion
 
 | What | Limit |

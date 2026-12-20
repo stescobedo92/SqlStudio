@@ -10,13 +10,16 @@ use std::{
     collections::VecDeque,
     sync::atomic::{AtomicU64, Ordering},
 };
+mod analysis;
 mod connections;
 mod find;
 mod format;
+mod gate;
 mod plan;
 mod safety;
 pub mod snippets;
 mod view;
+pub use analysis::{Checked, Lint, Skip};
 pub use find::Find;
 pub use plan::{PlanView, sample_has_no_plans};
 pub use safety::{Guarded, transaction_count};
@@ -176,6 +179,14 @@ pub enum Cmd {
     EditSnippet(usize),
     /// Delete, in the snippet picker. It asks first.
     DeleteSnippet(usize),
+    /// View → Problems (Ctrl+Shift+M): the T-SQL analysis of the current tab.
+    Problems,
+    /// Goes to the line of this finding of the Problems panel.
+    Problem(usize),
+    /// Turns an analysis rule on or off, by its index in `analysis::RULES`.
+    ToggleRule(usize),
+    /// Confirmation before a script with an UPDATE or DELETE without WHERE runs.
+    RunUnfiltered,
 }
 
 #[derive(Default)]
@@ -370,6 +381,8 @@ pub enum Output {
     Messages,
     Json(JsonView),
     Plan(PlanView),
+    /// The T-SQL analysis findings of the tab's editor.
+    Problems,
 }
 
 pub struct Document {
@@ -401,6 +414,8 @@ pub struct Document {
     pub statistics: bool,
     /// The last run's error with the SQL that ran, for Explain with assistant.
     pub failure: Option<crate::workbench::Failure>,
+    /// T-SQL analysis of the editor text.
+    pub problems: Checked,
 }
 
 impl Document {
@@ -426,6 +441,7 @@ impl Document {
             actual_plan: false,
             statistics: false,
             failure: None,
+            problems: Checked::default(),
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -753,6 +769,8 @@ pub struct Studio {
     pub recent: Vec<String>,
     /// The user's snippets and the placeholders of an inserted snippet.
     pub snippets: snippets::Snippets,
+    /// T-SQL analysis and the run gate, on a worker without a connection.
+    pub lint: Lint,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -816,6 +834,7 @@ impl Studio {
             palette: None,
             recent: Vec::new(),
             snippets: Default::default(),
+            lint: Lint::default(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -923,13 +942,28 @@ impl Studio {
         if batches.is_empty() {
             return;
         }
+        let origin = self.doc().editor.script_line();
+        self.start_run(origin, batches, entry, ctx);
+    }
+
+    /// The checks every editor run passes on the current tab, in order: the
+    /// run gate on SQL Server connections, then the Production guard. Each
+    /// hands on exactly the batches it checked.
+    fn start_run(
+        &mut self,
+        origin: usize,
+        batches: Vec<sql_studio::editor::Batch>,
+        entry: Option<sql_studio::history::queries::Entry>,
+        ctx: &mut Ctx<'_>,
+    ) {
+        if self.conn().driver.is_some() && self.conn().gates_run() {
+            return self.gate(origin, batches, entry, ctx);
+        }
         if self.conn().driver.is_some() && self.conn().guards_run() {
-            let origin = self.doc().editor.script_line();
             return self.guard(origin, batches, entry, ctx);
         }
         self.show_output = true;
         if self.conn().accepts() {
-            let origin = self.doc().editor.script_line();
             self.doc_mut().origin = origin;
         }
         self.conn_mut().run = entry;

@@ -1,3 +1,4 @@
+mod analysis;
 mod chrome;
 mod completion;
 mod palette;
@@ -394,6 +395,10 @@ impl Element for Surface {
         ctx: &mut EventContext,
         _: &AppContext,
     ) -> bool {
+        #[cfg(feature = "visual-test")]
+        if crate::visual::ignores_input() {
+            return false;
+        }
         let input = match e.raw_event() {
             Event::MouseMoved { position, .. } => {
                 let target = self.target(*position);

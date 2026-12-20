@@ -39,6 +39,9 @@ pub struct Preferences {
     pub limit_simple: bool,
     /// Record editor runs in the encrypted query history.
     pub save_history: bool,
+    /// Analysis rules turned off in the Problems panel. Saved only when not empty.
+    #[serde(skip_serializing_if = "crate::analysis::Rules::is_empty")]
+    pub disabled_rules: crate::analysis::Rules,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -48,6 +51,7 @@ impl Default for Preferences {
             preview_rows: 100,
             limit_simple: true,
             save_history: true,
+            disabled_rules: crate::analysis::Rules::default(),
         }
     }
 }
@@ -109,6 +113,7 @@ mod tests {
             preview_rows: 20,
             limit_simple: false,
             save_history: false,
+            ..Preferences::default()
         };
         settings.write(dir)?;
         assert_eq!(Preferences::read(dir), settings);
@@ -128,6 +133,21 @@ mod tests {
         fs::write(path, "{")?;
         assert_eq!(Preferences::read(dir), Preferences::default());
         assert_eq!(Preferences::read_saved(dir), None);
+        Ok(())
+    }
+
+    #[test]
+    fn analysis_rules_turned_off_are_saved_by_id() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let mut settings = Preferences::default();
+        settings.disabled_rules.toggle("SQL006");
+        settings.write(dir)?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join("settings.json"))?)?;
+        assert_eq!(json["disabled_rules"], serde_json::json!(["SQL006"]));
+        let read = Preferences::read(dir);
+        assert!(!read.disabled_rules.enabled("SQL006") && read.disabled_rules.enabled("SQL001"));
         Ok(())
     }
 }

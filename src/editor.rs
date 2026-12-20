@@ -13,6 +13,9 @@ pub struct Editor {
     pub left: usize,
     undo: Vec<Change>,
     redo: Vec<Change>,
+    /// Changes with every edit and is unique among all editors, so a result
+    /// computed for one text never applies to another.
+    revision: u64,
 }
 
 struct Change {
@@ -21,12 +24,23 @@ struct Change {
     after: String,
 }
 
+fn next_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Editor {
     pub fn new(text: &str) -> Self {
         Self {
             text: text.replace("\r\n", "\n").replace('\r', "\n"),
+            revision: next_revision(),
             ..Self::default()
         }
+    }
+
+    /// The text's version. An empty default editor has revision 0.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn selection(&self) -> Range<usize> {
@@ -112,6 +126,7 @@ impl Editor {
             self.redo.clear();
         }
         self.text.replace_range(range.clone(), text);
+        self.revision = next_revision();
         self.place(range.start + text.len(), false);
     }
 
@@ -129,6 +144,7 @@ impl Editor {
             };
             self.text
                 .replace_range(edit.start..edit.start + from.len(), to);
+            self.revision = next_revision();
             self.place(edit.start + to.len(), false);
             if redo {
                 self.undo.push(edit)

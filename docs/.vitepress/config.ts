@@ -44,6 +44,7 @@ const sections: Section[] = [
       ['editor/formatting', ['Format SQL', 'Formatear SQL']],
       ['editor/snippets', ['Snippets', 'Fragmentos']],
       ['editor/palette', ['Command palette', 'Paleta de comandos']],
+      ['editor/analysis', ['T-SQL analysis', 'Análisis de T-SQL']],
     ],
   },
   {

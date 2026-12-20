@@ -144,6 +144,32 @@ The dialog **Run on Production?** shows:
 
 When you confirm, SQL Studio runs exactly the batches it checked, never the editor's current text, so edits you make after pressing **F5** don't slip into the run. A confirmed run is recorded in the [query history](/run/history) like any other run; a cancelled one is not.
 
+## UPDATE or DELETE without WHERE
+
+A second check runs before every editor run on a SQL Server or Azure SQL connection, **whatever its environment tag**. It protects data on Development and Test connections too.
+
+When you press **F5** or **Ctrl+Enter**, or choose **Execute**, the [T-SQL analysis](/editor/analysis) worker reads exactly the batches about to run, the selection or the whole script. The worker only parses and has no database connection. If a batch holds an `UPDATE` or `DELETE` without `WHERE` (rule [SQL001](/editor/analysis#sql001-update-or-delete-without-where)), SQL Studio asks **Run without WHERE?** before anything runs:
+
+![The Run without WHERE? dialog naming the connection, then each statement with its line, such as This DELETE has no WHERE and changes every row of [#Customers], with Cancel and Run anyway](/screenshots/en/no-where-confirm.png)
+
+- Each statement appears with its line: **Line 3 · This DELETE has no WHERE and changes every row of [#Customers].** Up to three are listed, then **+N more**.
+- **Run anyway** continues. **Cancel** and **Esc** stop, and nothing runs. **Enter** does nothing.
+
+When the analysis can't read the script, it can't prove that no such statement is there, so it asks **Run without a check?** with the reason: a batch with a syntax error, or a worker that didn't start or answer.
+
+What counts as filtered follows the rule: a `WHERE` clause, `WHERE CURRENT OF`, `TOP (n)`, a table variable, a common table expression or an inner join in `FROM`. See [SQL001](/editor/analysis#sql001-update-or-delete-without-where) for examples. An `UPDATE` or `DELETE` inside the body of `CREATE PROCEDURE`, `CREATE FUNCTION` or `CREATE TRIGGER` doesn't ask, because creating the module changes no rows; the editor still marks it. Turning SQL001 off in the **Problems** panel hides its markers but never turns this check off.
+
+### One flow with the Production guard
+
+Both checks look at the same batches, in this order:
+
+1. SQL Studio splits the selection or script into batches at `GO` lines.
+2. The no-`WHERE` check reads them. If it finds nothing, or you choose **Run anyway**, the same batches continue.
+3. On a **Production** connection, the guard classifies those batches and asks **Run on Production?** unless they only read. An `UPDATE` or `DELETE` never only reads, so on Production such a script asks both questions: first about the missing `WHERE`, then about Production.
+4. The run executes exactly the batches both checks saw, never the editor's text at the time you answer.
+
+Each check applies whenever the run would start, including when it interrupts an autocompletion lookup and starts right after it. The SQLite sample has neither check: its scripts use SQLite syntax and its in-memory data is recreated on every connect.
+
 ## What the guard covers
 
 | Covered | Not covered, and why |

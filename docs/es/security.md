@@ -19,7 +19,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Historiales | Historiales de chats y de consultas cifrados con XChaCha20-Poly1305, con las claves en el almacén de credenciales |
 | Conexiones | Cifrado obligatorio; certificados validados salvo que confíes en uno para un inicio de sesión de SQL o de Windows; secretos enviados por una tubería privada y eliminados de los errores |
 | IA | Resultados en tu equipo por defecto; cada ejecución revisada; lecturas del Agente validadas; límites por tarea |
-| Ejecutar SQL | Protección de Producción, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
+| Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
 | Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar** y **CSV** |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
@@ -38,7 +38,7 @@ Si desmarcas **Guardar contraseña**, o el almacén de credenciales no está dis
 
 ### Ajustes
 
-`settings.json` solo guarda preferencias de la interfaz: idioma, tema, filas de la vista previa, **Limitar SELECT \* simple** y **Guardar historial de consultas**.
+`settings.json` solo guarda preferencias de la interfaz: idioma, tema, filas de la vista previa, **Limitar SELECT \* simple**, **Guardar historial de consultas** y las reglas del análisis que desactivaste.
 
 ### Historiales cifrados
 
@@ -122,6 +122,12 @@ La protección cuida tu propio trabajo frente a errores. No es una barrera de se
 :::
 
 Consulta [Protección de Producción](/es/run/production).
+
+### UPDATE o DELETE sin WHERE
+
+En toda conexión de SQL Server y Azure SQL, tenga la etiqueta que tenga, una ejecución del editor pasa primero por un proceso de análisis: un proceso controlador aparte que analiza con el analizador de T-SQL y no tiene conexión a ninguna base de datos. Si los lotes exactos que se van a ejecutar contienen un `UPDATE` o un `DELETE` sin `WHERE`, o si el proceso no puede leerlos, SQL Studio pregunta **¿Ejecutar sin WHERE?** o **¿Ejecutar sin comprobar?** antes de ejecutar nada. Solo **Ejecutar de todos modos** continúa, y la ejecución pasa entonces sin cambios a la protección de Producción, así que una ejecución en Producción con una instrucción así hace las dos preguntas y ejecuta exactamente los lotes que vieron las dos. Desactivar la regla en el panel **Problemas** nunca desactiva esta pregunta. Consulta [la comprobación de WHERE](/es/run/production#update-or-delete-without-where).
+
+El mismo proceso analiza el texto del editor mientras escribes. Solo analiza: nada de lo que lee llega al servidor. Consulta [Análisis de T-SQL](/es/editor/analysis).
 
 ### Transacciones
 

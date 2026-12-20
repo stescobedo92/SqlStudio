@@ -108,6 +108,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             ("JSON", "", Json),
             (t("Messages", "Mensajes"), "", Messages),
             ("Plan", "", Plan),
+            (t("Problems", "Problemas"), "Ctrl+Shift+M", Problems),
             (
                 t("Light theme", "Tema claro"),
                 mark(s.preferences.theme == Theme::Light),
@@ -620,6 +621,10 @@ impl Canvas<'_> {
         }
         if s.confirm == Some(Cmd::RunProduction) {
             self.production_prompt(s);
+            return;
+        }
+        if s.confirm == Some(Cmd::RunUnfiltered) {
+            self.unfiltered_prompt(s);
             return;
         }
         if let Some(cmd) = s.confirm

@@ -120,6 +120,16 @@ Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenam
 
 Cada llamada al modelo, incluidos los reintentos, puede contar para tu plan o tu cuota de API. Consulta [Modo Agente](/es/ai/agent).
 
+## Análisis de T-SQL
+
+| Qué | Límite |
+| --- | --- |
+| Script que se analiza mientras escribes | 4 MiB. Un script más grande no se analiza. |
+| Hallazgos por script | 500 |
+| Espera tras la última edición | Unos 600 ms |
+
+Consulta [Análisis de T-SQL](/es/editor/analysis).
+
 ## Autocompletado
 
 | Qué | Límite |

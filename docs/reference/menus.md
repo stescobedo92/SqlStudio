@@ -52,6 +52,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **JSON** | | Shows the current result set as JSON. |
 | **Messages** | | Shows server messages, errors and the run status. |
 | **Plan** | | Shows the **Plan** tab. |
+| **Problems** | Ctrl+Shift+M | Shows the [T-SQL analysis](/editor/analysis) findings of the tab, with a switch per rule. Again returns to the results. |
 | **Light theme** / **Dark theme** | | Switches the theme. Remembered between launches. |
 | **English** / **Español** | | Switches the interface language. SQL text, results and object names stay as they are. |
 

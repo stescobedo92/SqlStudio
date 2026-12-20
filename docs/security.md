@@ -19,7 +19,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Histories | Chat and query histories encrypted with XChaCha20-Poly1305, keys in the credential store |
 | Connections | Encryption required; certificates validated unless you trust one for a SQL or Windows sign-in; secrets passed over a private pipe and removed from errors |
 | AI | Results local by default; every run reviewed; agent reads validated; task limits |
-| Running SQL | Production guard, open-transaction tracking, estimated plans that never run |
+| Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
 | Exports | Formula-like cells neutralized in **Copy** and **CSV** |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
@@ -38,7 +38,7 @@ If you clear **Remember password**, or the credential store is unavailable, SQL 
 
 ### Settings
 
-`settings.json` holds interface preferences only: language, theme, preview rows, **Limit simple SELECT \*** and **Save query history**.
+`settings.json` holds interface preferences only: language, theme, preview rows, **Limit simple SELECT \***, **Save query history** and the analysis rules you turned off.
 
 ### Encrypted histories
 
@@ -122,6 +122,12 @@ The guard protects your own work from mistakes. It is not a security boundary: S
 :::
 
 See [Production guard](/run/production).
+
+### UPDATE or DELETE without WHERE
+
+On every SQL Server and Azure SQL connection, whatever its tag, an editor run first goes to an analysis worker: a separate driver process that parses with the T-SQL parser and has no database connection. If the exact batches about to run hold an `UPDATE` or `DELETE` without `WHERE`, or if the worker can't read them, SQL Studio asks **Run without WHERE?** or **Run without a check?** before anything runs. Only **Run anyway** continues, and the run then goes to the Production guard unchanged, so a Production run with such a statement asks both questions and executes exactly the batches both saw. Turning the rule off in the **Problems** panel never turns this question off. See [the no-WHERE check](/run/production#update-or-delete-without-where).
+
+The same worker analyzes the editor's text as you type. It only parses: nothing it reads reaches the server. See [T-SQL analysis](/editor/analysis).
 
 ### Transactions
 

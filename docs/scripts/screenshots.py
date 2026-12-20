@@ -51,6 +51,7 @@ SCENES = [
     "open-transaction", "transaction-dialog", "query-history",
     "object-menu", "script-as", "reports",
     "plan-estimated", "plan-actual", "plan-explain",
+    "analysis-markers", "problems-panel", "no-where-confirm",
     "ai-sign-in", "ai-ask", "ai-run-block", "ai-agent-task", "ai-approval", "ai-chat-history",
     "git-panel", "git-trust",
 ]

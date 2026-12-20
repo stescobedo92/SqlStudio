@@ -64,6 +64,12 @@ impl Canvas<'_> {
         let compact = m.w - x < 680.;
         let tiny = m.w - x < 540.;
         let mut tx = x + 4.;
+        let problems = s.problems().len();
+        let problems_title = if problems == 0 {
+            t("Problems", "Problemas").to_owned()
+        } else {
+            format!("{} {problems}", t("Problems", "Problemas"))
+        };
         for (title, icon, cmd, active) in [
             (
                 t("Results", "Resultados"),
@@ -79,12 +85,24 @@ impl Canvas<'_> {
                 matches!(doc.output, Output::Messages),
             ),
             ("Plan", "activity.svg", Cmd::Plan, doc.plan_view().is_some()),
+            (
+                problems_title.as_str(),
+                "triangle-alert.svg",
+                Cmd::Problems,
+                matches!(doc.output, Output::Problems),
+            ),
         ] {
             if cmd == Cmd::Json && doc.grid().is_none() {
                 continue;
             }
             let w = if matches!(cmd, Cmd::Json | Cmd::Plan) {
                 if tiny { 66. } else { 83. }
+            } else if cmd == Cmd::Problems {
+                if tiny {
+                    92.
+                } else {
+                    self.text_width(title, 13.5) + 44.
+                }
             } else if tiny {
                 80.
             } else if compact {
@@ -115,6 +133,9 @@ impl Canvas<'_> {
         }
         if let Some(view) = doc.plan_view() {
             return self.plan(s, view, tx);
+        }
+        if matches!(doc.output, Output::Problems) {
+            return self.problems_panel(s);
         }
         if doc.result.sets.len() > 1 {
             let n = doc.result.sets.len();

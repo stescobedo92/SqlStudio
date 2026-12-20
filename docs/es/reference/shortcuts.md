@@ -43,6 +43,7 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 | **Re Pág** / **Av Pág** | **Page Up** / **Page Down** | Mueve el cursor una pantalla arriba o abajo. Agrega **Mayús** para seleccionar. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Formatear SQL: la selección o todo el script |
 | **Ctrl+J** | **⌘J** | **Insertar fragmento…**: abre el selector de fragmentos |
+| **Ctrl+Shift+M** | **⌘⇧M** | Abre el panel **Problemas** del [análisis de T-SQL](/es/editor/analysis), o vuelve a los resultados |
 | Doble clic | Doble clic | Selecciona una palabra |
 | **Mayús** + rueda del ratón | **⇧** + desplazamiento | Desplazamiento horizontal |
 
@@ -186,7 +187,7 @@ Las revisiones como **¿Autorizar esta tarea?** y **¿Autorizar esta consulta?**
 | **Esc** | **Esc** | Cierra el diálogo sin cambios |
 
 ::: warning Las confirmaciones necesitan un clic
-**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Confirmar transacción**, **Revertir transacción**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
+**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Ejecutar de todos modos**, **Confirmar transacción**, **Revertir transacción**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
 :::
 
 ## Acciones del ratón con un modificador

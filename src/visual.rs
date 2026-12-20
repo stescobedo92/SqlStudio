@@ -29,6 +29,10 @@ const SAMPLE_PLAN: &str = r#"[{"actual":true,"xml":"<ShowPlanXML/>","statements"
     {"depth":2,"physical":"Constant Scan","logical":"Constant Scan","rows":30,"executions":1,"actualRows":30,"actualExecutions":1,"cost":0.05}
   ]}]}]"#;
 
+/// One finding per line: a table without schema and `= NULL`, NOLOCK and a
+/// leading `%`, YEAR() on a column, then an UPDATE without WHERE.
+const ANALYSIS_CHECK: &str = "SELECT Name FROM Customers WHERE City = NULL;\nSELECT Name FROM #c WITH (NOLOCK) WHERE Name LIKE '%ez';\nSELECT COUNT(*) FROM #o WHERE YEAR(OrderDate) = 2026;\n\nUPDATE #o SET Status = 'Archived';";
+
 fn capture(view: &Studio, ctx: &mut Ctx<'_>, name: &'static str) -> oneshot::Receiver<Result<()>> {
     let (done, result) = oneshot::channel();
     if let Some(window) = ctx.windows().platform_window(view.window) {
@@ -41,6 +45,14 @@ fn capture(view: &Studio, ctx: &mut Ctx<'_>, name: &'static str) -> oneshot::Rec
         ctx.notify();
     }
     result
+}
+
+/// The UI check and the documentation pass drive the window themselves. Keys
+/// and pointer moves from whoever uses the machine meanwhile would change their
+/// scenes, so the window ignores them.
+pub fn ignores_input() -> bool {
+    static CHECKING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CHECKING.get_or_init(|| std::env::args().any(|a| a == "--check-ui"))
 }
 
 fn press(s: &mut Studio, ctx: &mut Ctx<'_>, cmd: Cmd) {
@@ -1036,6 +1048,35 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             s.load_connections(ctx);
             ensure!(s.conn().scratch() && crate::ui::tree_len(s) == 0);
         }
+        "analysis-scratch" => {
+            // T-SQL analysis needs no server: the scratch editor gets it too.
+            ensure!(!s.conn().demo() && s.conn().driver.is_none());
+            s.insert(ANALYSIS_CHECK);
+            s.analyze_now(ctx);
+            ensure!(s.analysis_busy(), "the analysis did not start");
+        }
+        "problems" => {
+            let rules: Vec<_> = s.problems().iter().map(|f| f.rule.clone()).collect();
+            ensure!(
+                rules == ["SQL006", "SQL002", "SQL004", "SQL007", "SQL003", "SQL001"],
+                "{rules:?}"
+            );
+            s.handle_action(
+                &Input::Key(Keystroke {
+                    key: "m".into(),
+                    ctrl: true,
+                    shift: true,
+                    ..Default::default()
+                }),
+                ctx,
+            );
+            ensure!(matches!(s.doc().output, crate::studio::Output::Problems));
+            // SQL006 off: its finding leaves the list and the markers.
+            press(s, ctx, Cmd::ToggleRule(5));
+            ensure!(s.problems().len() == 5 && !s.preferences.disabled_rules.enabled("SQL006"));
+            press(s, ctx, Cmd::Problem(4));
+            ensure!(!s.grid_focus && s.doc().editor.location() == (4, 0));
+        }
         _ => unreachable!(),
     }
     Ok(())
@@ -1056,6 +1097,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                         .spawn(|s, _| {
                             s.pending.is_none()
                                 && !s.updating_vault
+                                && !s.gate_pending()
+                                && !s.analysis_busy()
                                 && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
                         })
                         .await?
@@ -1175,6 +1218,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "database-menu",
                 "delete-confirm",
                 "empty",
+                "analysis-scratch",
+                "problems",
             ] {
                 ui.spawn(move |s, ctx| scene(stage, s, ctx)).await??;
                 idle().await?;
@@ -1182,7 +1227,15 @@ pub fn start(ctx: &mut Ctx<'_>) {
                     .await?
                     .await??;
             }
-            ui.spawn(|s, ctx| press(s, ctx, Cmd::Sample)).await?;
+            ui.spawn(|s, ctx| {
+                // The sample takes over the scratch tab: leave it as it was.
+                s.doc_mut().editor = sql_studio::editor::Editor::default();
+                s.doc_mut().set_dirty(false);
+                s.doc_mut().output = crate::studio::Output::Table;
+                s.preferences.disabled_rules = Default::default();
+                press(s, ctx, Cmd::Sample)
+            })
+            .await?;
             idle().await?;
             ui.spawn(|s, ctx| -> Result<()> {
                 ensure!(s.conn().driver.is_some() && s.conn().demo());
@@ -1280,12 +1333,60 @@ pub fn start(ctx: &mut Ctx<'_>) {
                     })
                     .await??;
                     idle().await?;
-                    ui.spawn(|s, ctx| -> Result<()> {
+                    ui.spawn(|s, _| -> Result<()> {
                         ensure!(
                             s.conn().database == "tempdb"
                                 && s.conn().tabs.len() == 2
                                 && s.doc().editor.text.is_empty()
                         );
+                        Ok(())
+                    })
+                    .await??;
+                    if method == Auth::Windows {
+                        // The run gate, on a table of this session only.
+                        ui.spawn(|s, ctx| {
+                            s.insert("CREATE TABLE #gate (Id int NOT NULL PRIMARY KEY, Name nvarchar(20) NULL);\nINSERT INTO #gate VALUES (1, N'one'), (2, N'two');");
+                            execute(s, ctx);
+                        })
+                        .await?;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(s.doc().result.error.is_none(), "{:?}", s.doc().result.error);
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("DELETE FROM #gate;");
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.confirm == Some(Cmd::RunUnfiltered),
+                                "A DELETE without WHERE ran without asking"
+                            );
+                            press(s, ctx, Cmd::Dismiss);
+                            ensure!(s.gated().is_none() && !s.conn().busy);
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("SELECT COUNT(*) FROM #gate;");
+                            execute(s, ctx);
+                            Ok(())
+                        })
+                        .await??;
+                        idle().await?;
+                        ui.spawn(|s, ctx| -> Result<()> {
+                            ensure!(
+                                s.doc()
+                                    .grid()
+                                    .is_some_and(|g| g.rows[0][0].as_deref() == Some("2")),
+                                "The cancelled DELETE ran"
+                            );
+                            press(s, ctx, Cmd::SelectAll);
+                            s.insert("");
+                            Ok(())
+                        })
+                        .await??;
+                    }
+                    ui.spawn(|s, ctx| -> Result<()> {
                         press(s, ctx, Cmd::Tab(0));
                         press(s, ctx, Cmd::Disconnect);
                         press(s, ctx, Cmd::Confirm);
@@ -1342,6 +1443,13 @@ pub fn start(ctx: &mut Ctx<'_>) {
             Ok(())
         },
         |_, result: Result<()>, ctx| {
+            // The window exits with 0 either way: leave the reason beside the frames.
+            let marker = Path::new("target/frames").join("check-ui.error.txt");
+            let _ = match &result {
+                Ok(()) => std::fs::remove_file(&marker),
+                Err(e) => std::fs::create_dir_all("target/frames")
+                    .and_then(|()| std::fs::write(&marker, format!("{e:#}"))),
+            };
             ctx.terminate_app(TerminationMode::ForceTerminate, Some(result));
         },
     );
@@ -1467,6 +1575,11 @@ mod docs {
         "open-transaction",
         "transaction-dialog",
         "~rollback",
+        "~analysis-script",
+        "analysis-markers",
+        "problems-panel",
+        "no-where-confirm",
+        "~no-where-cancel",
         "environment-menu",
         "production-badge",
         "production-confirm",
@@ -1580,6 +1693,28 @@ ORDER BY Revenue DESC;";
         "BEGIN TRANSACTION;\nUPDATE #Orders SET Status = 'Shipped'\nWHERE Status = 'Delivered' AND OrderDate >= '2026-12-15';\nPRINT CONCAT(@@ROWCOUNT, ' pedidos marcados como enviados. Confirma o revierte.');",
     ];
 
+    /// Every analysis rule fires once. Analyzed only: the scenes never run it.
+    const ANALYSIS: [&str; 2] = [
+        "-- Monthly clean-up script, as a colleague left it\n",
+        "-- Script de limpieza mensual, tal como lo dejó un colega\n",
+    ];
+    const ANALYSIS_SQL: &str = "SELECT Name FROM Customers WHERE City = NULL;
+SELECT Name FROM #Customers WITH (NOLOCK) WHERE Name LIKE '%ez';
+SELECT COUNT(*) AS Orders FROM #Orders WHERE YEAR(OrderDate) = 2026;
+UPDATE #Orders SET Status = 'Archived';
+GO
+CREATE VIEW dbo.LateOrders AS SELECT * FROM dbo.Orders WHERE Status = 'Late';
+GO
+SET ROWCOUNT 500;
+DELETE FROM #Orders WHERE Status = 'Archived';";
+
+    /// Two statements without WHERE. The scene cancels, so neither runs.
+    const NO_WHERE: [&str; 2] = [
+        "-- Reset the test data before the demo\n",
+        "-- Restablecer los datos de prueba antes de la demostración\n",
+    ];
+    const NO_WHERE_SQL: &str = "UPDATE #Orders SET Status = 'Delivered';\nDELETE FROM #Customers;";
+
     /// Scripts of the Git fixture, which run on the SQLite sample.
     const REPO_FILES: [(&str, [&str; 2], &str); 4] = [
         (
@@ -1689,6 +1824,18 @@ ORDER BY Revenue DESC;";
             .map(|index| BlockId { turn, index })
             .find(|&id| matches!(s.doc().chat.code(id), Some((_, true))))
             .ok_or_else(|| anyhow!("No SQL block in turn {turn}"))
+    }
+
+    /// The transaction script comes back for the Production scenes, which run it.
+    fn transaction_tab(s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
+        let tab = s
+            .conn()
+            .tabs
+            .iter()
+            .position(|d| d.editor.text.starts_with("BEGIN TRANSACTION"))
+            .ok_or_else(|| anyhow!("No transaction script"))?;
+        press(s, ctx, Cmd::Tab(tab));
+        Ok(())
     }
 
     fn scene(
@@ -2196,6 +2343,47 @@ ORDER BY Revenue DESC;";
                     !s.conn().busy && s.conn().transactions == 0
                 }));
             }
+            "~analysis-script" => {
+                // Room for every line of the script.
+                s.split = 0.6;
+                new_script(
+                    s,
+                    ctx,
+                    &format!("{}{ANALYSIS_SQL}", pick(language, ANALYSIS)),
+                );
+                key(s, ctx, "home", true);
+                s.analyze_now(ctx);
+                return Ok(Wait::Until(|s| {
+                    !s.analysis_busy()
+                        && s.doc().problems.revision == s.doc().editor.revision()
+                        && s.problems().len() == 8
+                }));
+            }
+            "analysis-markers" => ensure!(
+                s.problems()
+                    .iter()
+                    .any(|f| f.rule == "SQL001" && f.line == 4),
+                "No marker for the UPDATE without WHERE"
+            ),
+            "problems-panel" => {
+                press(s, ctx, Cmd::Problems);
+                ensure!(matches!(s.doc().output, Output::Problems));
+            }
+            "no-where-confirm" => {
+                s.split = 0.45;
+                new_script(
+                    s,
+                    ctx,
+                    &format!("{}{NO_WHERE_SQL}", pick(language, NO_WHERE)),
+                );
+                execute(s, ctx);
+                return Ok(Wait::Until(|s| s.confirm == Some(Cmd::RunUnfiltered)));
+            }
+            "~no-where-cancel" => {
+                press(s, ctx, Cmd::Dismiss);
+                ensure!(s.gated().is_none() && !s.conn().busy && s.doc().grid().is_none());
+                transaction_tab(s, ctx)?;
+            }
             "environment-menu" => {
                 // The sample comes first, then the LocalDB server. Click past its name.
                 s.handle_action(&Input::Context(Cmd::Session(1), 285., tree_row(1)), ctx);
@@ -2374,6 +2562,8 @@ ORDER BY Revenue DESC;";
                 let idle = |s: &Studio| {
                     s.pending.is_none()
                         && !s.updating_vault
+                        && !s.gate_pending()
+                        && !s.analysis_busy()
                         && s.connections.iter().all(|c| c.opening.is_none() && !c.busy)
                 };
                 ensure!(
@@ -2411,7 +2601,13 @@ ORDER BY Revenue DESC;";
                     let path = Path::new("target/docs-frames")
                         .join(folder)
                         .join(format!("{stage}.png"));
-                    ui.spawn(move |s, ctx| shoot(s, ctx, path)).await?.await??;
+                    // The pointer of the machine that takes the pictures never shows in them.
+                    ui.spawn(move |s, ctx| {
+                        s.hover = Cmd::Nothing;
+                        shoot(s, ctx, path)
+                    })
+                    .await?
+                    .await??;
                 }
                 drop(temp);
                 Ok(())

@@ -73,6 +73,7 @@ impl Canvas<'_> {
         let mut lexer = Lexer::default();
         let total = e.text.matches('\n').count() + 1;
         let top = e.top.min(total.saturating_sub(m.lines));
+        let findings = s.problems();
         for (idx, text) in e.text.split('\n').enumerate().take(top + m.lines) {
             let start = offset;
             offset += text.len() + 1;
@@ -115,6 +116,7 @@ impl Canvas<'_> {
                 );
             }
             self.find_marks(s, text, start, y);
+            self.problem_marks(s, &findings, idx, text, y);
             let mut spans: Vec<(usize, usize, Kind)> = vec![];
             lexer.scan(text, |a, b, kind| {
                 let a = a.max(e.left);

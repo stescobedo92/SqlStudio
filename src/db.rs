@@ -119,6 +119,11 @@ pub enum Request {
     Transaction {
         action: &'static str,
     },
+    /// T-SQL analysis of the batches. Parses only, on a worker without a
+    /// connection. Never runs them.
+    Analyze {
+        batches: Vec<crate::editor::Batch>,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -235,6 +240,9 @@ pub struct Reply {
     /// The estimated plan, or the actual plans of an editor run.
     #[serde(default)]
     pub plans: Vec<crate::plan::Plan>,
+    /// T-SQL analysis findings.
+    #[serde(default)]
+    pub problems: Vec<crate::analysis::Problem>,
 }
 
 /// How an editor run executes. The flags travel with the Query request.
@@ -1005,6 +1013,43 @@ mod tests {
             text.starts_with("SELECT a0\nFROM t\n\nSELECT a1\n")
                 && text.ends_with("SELECT a4999\nFROM t")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn analysis_parses_on_a_worker_without_a_connection_and_runs_nothing() -> Result<()> {
+        let script = "SELECT 1;\nGO\n\nUPDATE dbo.Orders SET Status = 1;\nGO\nSELECT a FROM t\nWHERE b = NULL;";
+        let batches =
+            || crate::editor::batches(script).map_err(|line| anyhow::anyhow!("GO {line}"));
+        let parser = Bridge::open(Language::En.translator())?;
+        let reply = block_on(parser.send(Request::Analyze {
+            batches: batches()?,
+        }))?;
+        assert_eq!(reply.error, None);
+        let found = crate::analysis::locate(&batches()?, &reply.problems, 0);
+        let rules: Vec<_> = found.iter().map(|f| (f.rule.as_str(), f.line)).collect();
+        assert_eq!(rules, [("SQL001", 3), ("SQL006", 5), ("SQL002", 6)]);
+        assert_eq!(found[0].target.as_deref(), Some("[dbo].[Orders]"));
+        // A syntax error is one problem, at its line.
+        let broken = block_on(parser.send(Request::Analyze {
+            batches: texts(&["SELECT 1;\nSELEC 2 FROM t;"]),
+        }))?;
+        assert!(
+            matches!(broken.problems.as_slice(), [p] if p.rule == "SQL000" && p.line == 2),
+            "{:?}",
+            broken.problems
+        );
+        // Analyzing a session's script never runs it.
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let unfiltered = block_on(session.send(Request::Analyze {
+            batches: texts(&["DELETE FROM Orders;"]),
+        }))?;
+        assert_eq!(unfiltered.problems[0].rule, "SQL001");
+        let count = block_on(session.send(Request::Query {
+            batches: texts(&["SELECT COUNT(*) FROM Orders;"]),
+        }))?;
+        assert_eq!(count.sets[0].rows[0][0].as_deref(), Some("60"));
         Ok(())
     }
 

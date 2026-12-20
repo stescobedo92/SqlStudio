@@ -52,6 +52,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **JSON** | | Muestra el conjunto de resultados actual como JSON. |
 | **Mensajes** | | Muestra los mensajes del servidor, los errores y el estado de la ejecución. |
 | **Plan** | | Muestra la pestaña **Plan**. |
+| **Problemas** | Ctrl+Shift+M | Muestra los hallazgos del [análisis de T-SQL](/es/editor/analysis) de la pestaña, con un interruptor por regla. Otra vez vuelve a los resultados. |
 | **Tema claro** / **Tema oscuro** | | Cambia el tema. Se recuerda entre sesiones. |
 | **English** / **Español** | | Cambia el idioma de la interfaz. El texto SQL, los resultados y los nombres de objetos no cambian. |
 

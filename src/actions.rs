@@ -190,6 +190,10 @@ impl TypedActionView for Studio {
             self.refresh_find();
         }
         self.follow_snippet();
+        // T-SQL analysis follows the editor once typing pauses.
+        if edits {
+            self.analyze_soon(ctx);
+        }
         ctx.notify();
     }
 }
@@ -358,6 +362,12 @@ impl Studio {
         } else if y >= m.split {
             let t = self.t();
             let step = self.fonts.advance;
+            if matches!(self.doc().output, Output::Problems) {
+                let max = self.problems().len().saturating_sub(m.rows);
+                let d = self.doc_mut();
+                d.row = shifted(d.row, dy, max);
+                return;
+            }
             let d = self.doc_mut();
             if let Some(view) = d.plan_view() {
                 d.row = shifted(d.row, dy, view.rows.len().saturating_sub(m.plan_rows()));
@@ -736,6 +746,7 @@ impl Studio {
             (true, "h") if !k.shift => Cmd::Find(true),
             (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
             (true, "l") => Cmd::EstimatePlan,
+            (true, "m") if k.shift => Cmd::Problems,
             (true, "m") => Cmd::ActualPlan,
             (_, "f3") => Cmd::FindNext(!k.shift),
             _ => Cmd::Nothing,
@@ -834,6 +845,9 @@ impl Studio {
                 let closed = self.confirm.take();
                 if closed == Some(Cmd::RunProduction) {
                     self.drop_guarded();
+                }
+                if closed == Some(Cmd::RunUnfiltered) {
+                    self.drop_gate();
                 }
                 if closed == Some(Cmd::Tool(Work::TrustRepo)) {
                     self.desk.review = None;
@@ -1133,6 +1147,9 @@ impl Studio {
             EditSnippet(i) => self.edit_snippet(i),
             DeleteSnippet(i) if i < self.snippets.user.len() => self.confirm = Some(cmd),
             FormatSql => self.format_sql(ctx),
+            Problems => self.toggle_problems(ctx),
+            Problem(i) => self.go_to_problem(i),
+            ToggleRule(i) => self.toggle_rule(i),
             ToggleComment => {
                 let m = self.metrics();
                 self.grid_focus = false;
@@ -1158,6 +1175,7 @@ impl Studio {
             Cmd::Queries(Runs::Clear) => self.clear_queries(ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::RunProduction => self.run_guarded(ctx),
+            Cmd::RunUnfiltered => self.run_gated(ctx),
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::DeleteSnippet(i) => self.delete_snippet(i),
             Cmd::Disconnect => {

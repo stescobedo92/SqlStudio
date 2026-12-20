@@ -1,3 +1,4 @@
+pub mod analysis;
 pub mod completion;
 pub mod db;
 pub mod editor;

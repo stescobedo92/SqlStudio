@@ -144,6 +144,32 @@ El diálogo **¿Ejecutar en Producción?** muestra:
 
 Al confirmar, SQL Studio ejecuta exactamente los lotes que comprobó, nunca el texto actual del editor, así que los cambios que hagas después de pulsar **F5** no se cuelan en la ejecución. Una ejecución confirmada se registra en el [historial de consultas](/es/run/history) como cualquier otra; una cancelada, no.
 
+## UPDATE o DELETE sin WHERE {#update-or-delete-without-where}
+
+Una segunda comprobación actúa antes de cada ejecución del editor en una conexión de SQL Server o Azure SQL, **sea cual sea su etiqueta de entorno**. También protege los datos en las conexiones de Desarrollo y de Pruebas.
+
+Cuando pulsas **F5** o **Ctrl+Enter**, o eliges **Ejecutar**, el proceso del [análisis de T-SQL](/es/editor/analysis) lee exactamente los lotes que se van a ejecutar: la selección o todo el script. Ese proceso solo analiza y no tiene conexión a ninguna base de datos. Si un lote contiene un `UPDATE` o un `DELETE` sin `WHERE` (regla [SQL001](/es/editor/analysis#sql001-update-or-delete-without-where)), SQL Studio pregunta **¿Ejecutar sin WHERE?** antes de ejecutar nada:
+
+![El diálogo ¿Ejecutar sin WHERE? con el nombre de la conexión y, debajo, cada instrucción con su línea, como Este DELETE no tiene WHERE y cambia todas las filas de [#Customers], con los botones Cancelar y Ejecutar de todos modos](/screenshots/es/no-where-confirm.png)
+
+- Cada instrucción aparece con su línea: **Línea 3 · Este DELETE no tiene WHERE y cambia todas las filas de [#Customers].** Se listan hasta tres y después **+N más**.
+- **Ejecutar de todos modos** continúa. **Cancelar** y **Esc** detienen la ejecución y no se ejecuta nada. **Intro** no hace nada.
+
+Cuando el análisis no puede leer el script, no puede demostrar que no haya una instrucción así, de modo que pregunta **¿Ejecutar sin comprobar?** con el motivo: un lote con un error de sintaxis, o un proceso de análisis que no se inició o no respondió.
+
+Lo que cuenta como filtrado sigue la regla: una cláusula `WHERE`, `WHERE CURRENT OF`, `TOP (n)`, una variable de tabla, una expresión de tabla común o una combinación interna en `FROM`. Consulta los ejemplos de [SQL001](/es/editor/analysis#sql001-update-or-delete-without-where). Un `UPDATE` o `DELETE` dentro del cuerpo de `CREATE PROCEDURE`, `CREATE FUNCTION` o `CREATE TRIGGER` no pregunta, porque crear el módulo no cambia ninguna fila; el editor lo sigue marcando. Desactivar SQL001 en el panel **Problemas** oculta sus marcas, pero nunca desactiva esta comprobación.
+
+### Un solo flujo con la protección de Producción {#one-flow-with-the-production-guard}
+
+Las dos comprobaciones miran los mismos lotes, en este orden:
+
+1. SQL Studio divide la selección o el script en lotes por las líneas `GO`.
+2. La comprobación de `WHERE` los lee. Si no encuentra nada, o si eliges **Ejecutar de todos modos**, los mismos lotes continúan.
+3. En una conexión de **Producción**, la protección clasifica esos lotes y pregunta **¿Ejecutar en Producción?** salvo que solo lean. Un `UPDATE` o un `DELETE` nunca solo lee, así que en Producción un script así hace las dos preguntas: primero sobre el `WHERE` que falta y después sobre Producción.
+4. La ejecución usa exactamente los lotes que vieron las dos comprobaciones, nunca el texto que tenga el editor cuando respondes.
+
+Cada comprobación se aplica siempre que la ejecución fuera a empezar, también cuando interrumpe una consulta de columnas del autocompletado y empieza justo después. El ejemplo SQLite no tiene ninguna de las dos comprobaciones: sus scripts usan sintaxis SQLite y sus datos en memoria se vuelven a crear en cada conexión.
+
 ## Qué cubre la protección
 
 | Cubierto | No cubierto, y por qué |

@@ -74,7 +74,8 @@ impl AssetProvider for Icons {
             "table-2",
             "terminal",
             "unplug",
-            "x"
+            "x",
+            "triangle-alert"
         )))
     }
 }

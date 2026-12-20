@@ -41,6 +41,7 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 | **Page Up** / **Page Down** | **Page Up** / **Page Down** | Move the cursor one screen up or down. Add **Shift** to select. |
 | **Ctrl+Shift+F** | **⌘⇧F** | Format SQL: the selection, or the whole script |
 | **Ctrl+J** | **⌘J** | **Insert snippet…**: open the snippet picker |
+| **Ctrl+Shift+M** | **⌘⇧M** | Open the **Problems** panel of the [T-SQL analysis](/editor/analysis), or return to the results |
 | Double-click | Double-click | Select a word |
 | **Shift** + mouse wheel | **⇧** + scroll | Scroll horizontally |
 
@@ -184,7 +185,7 @@ Reviews such as **Allow this task?** and **Allow this query?** are confirmed wit
 | **Esc** | **Esc** | Close the dialog without changes |
 
 ::: warning Confirmations need a click
-**Enter** never confirms a confirmation dialog. **Run on Production**, **Commit**, **Roll back**, **Delete**, **Trust**, **Clear all** and **Roll back and exit** run only when you click them. **Esc** closes such a dialog without doing anything.
+**Enter** never confirms a confirmation dialog. **Run on Production**, **Run anyway**, **Commit**, **Roll back**, **Delete**, **Trust**, **Clear all** and **Roll back and exit** run only when you click them. **Esc** closes such a dialog without doing anything.
 :::
 
 ## Mouse actions with a keyboard modifier

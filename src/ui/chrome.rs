@@ -240,8 +240,11 @@ impl Canvas<'_> {
                 }),
             _ => None,
         };
+        // Analysis and grid editing name what their controls do.
+        let feature_hint = super::analysis::hint(s);
         let hint = match s.hover {
             Cmd::PlanRow(_) => row_hint.as_deref(),
+            _ if feature_hint.is_some() => feature_hint.as_deref(),
             Cmd::Tool(Tool::Prompt(Dialog::Filter)) => Some(t("Filter objects", "Filtrar objetos")),
             Cmd::Tool(Tool::Prompt(Dialog::Database)) => {
                 Some(crate::workbench::create_title(conn.azure, t))
@@ -374,6 +377,7 @@ impl Canvas<'_> {
             16.,
         );
         let sx = self.session_badges(s, 33., bottom + 3.);
+        let sx = self.problem_badge(s, sx, bottom + 3.);
         self.text(
             r(sx, bottom + 4., (m.w - 552. - sx).max(95.), 20.),
             status,

@@ -225,7 +225,10 @@ impl Studio {
         ctx.spawn(task, move |s, reply, ctx| {
             s.parsing = false;
             match reply {
-                Ok(reply) => s.apply_format(target, reply),
+                Ok(reply) => {
+                    s.apply_format(target, reply);
+                    s.analyze_soon(ctx);
+                }
                 Err(e) => {
                     s.parser = None;
                     s.say(e.to_string(), true);

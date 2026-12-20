@@ -17,6 +17,7 @@ if (args is ["--check-auth"])
     ReadQuery.Check();
     ProductionGuard.Check();
     Formatter.Check();
+    Analyzer.Check();
     await Scripting.CheckColumns();
     ShowplanCheck.Check();
     PlanReader.Check();
@@ -95,6 +96,8 @@ sealed class Reply
     public List<Formatted> Formatted { get; } = [];
     // Execution plans: the estimated plan, or the actual plans of an editor run.
     public List<Plan> Plans { get; } = [];
+    // T-SQL analysis findings. Nothing runs to produce them.
+    public List<Problem> Problems { get; } = [];
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -282,6 +285,10 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                         current.Error = $"{T("Syntax error", "Error de sintaxis")} · {T("line", "línea")} {row}\n" +
                             (problem ?? T("Invalid SQL.", "SQL no válido."));
                     }
+                    break;
+                case "analyze":
+                    // Parses only, like classify and format, on a worker without a connection.
+                    current.Problems.AddRange(await OnLargeStack(() => Analyzer.Analyze(request.Batches ?? [])));
                     break;
                 case "transaction" when db is SqlConnection server && request.Action is "commit" or "rollback":
                     // Fixed statements only, and only from an explicit button in the app.
