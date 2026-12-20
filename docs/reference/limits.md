@@ -116,6 +116,8 @@ The oldest conversations expire first. See [Files and storage](/reference/files)
 | Object, index and operator names | 512 characters |
 | Misestimate warning | Estimated and actual rows differ by a factor of 10 or more |
 | Plan summary sent with **Explain** | 16 KiB, marked when it is cut |
+| Baselines for **Compare with baseline** | One at a time, in memory only, without its XML |
+
 
 ## AI assistant
 

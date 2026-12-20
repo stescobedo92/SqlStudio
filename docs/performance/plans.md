@@ -198,6 +198,7 @@ The buttons at the right of the **Plan** tab act on the plan of the selected row
 | **Explain** | Opens the AI chat with this plan attached. See [Explain a plan with the assistant](/performance/explain). |
 | **Copy XML** (or **Ctrl+C**) | Copies the plan's showplan XML. |
 | **Save .sqlplan** | Saves the XML as a `.sqlplan` file (the default name is `ExecutionPlan.sqlplan`). SQL Server Management Studio opens these files as graphical plans. |
+| **Pin as baseline**, **Compare with baseline**, **×** | Keep this plan in memory, compare a later plan with it side by side, and clear it. Nothing runs. See [Compare plans](/performance/compare-plans). |
 
 SQL Studio reads plan XML with a parser that refuses DTDs and external entities. It keeps up to 256 plans per run, 8 MiB per plan and 32 MiB in all. A larger plan shows a **Plan** row with **plan too large to show (over 8 MiB, or 32 MiB in all)** and has no XML to copy. A plan with more than 2,000 statements or 20,000 operators shows **only the first statements and operators**.
 
@@ -343,6 +344,7 @@ WHERE o.OrderDate = '2026-11-30';
 
 ## Next steps
 
+- Check whether a change helped with [Compare plans](/performance/compare-plans).
 - Measure reads and CPU time with [I/O and time statistics](/performance/statistics).
 - [Explain a plan with the assistant](/performance/explain).
 - Follow the [Tune a slow query](/tutorials/tune-query) tutorial.

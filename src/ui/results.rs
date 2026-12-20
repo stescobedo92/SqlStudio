@@ -381,9 +381,7 @@ impl Canvas<'_> {
         let (x, y) = (m.x, m.split);
         let plans = &doc.result.plans;
         if !plans.is_empty() {
-            let labels = m.w - tabs_end > 420.;
-            let mut right = m.w - 6.;
-            for (icon, label, cmd, width) in [
+            let mut buttons = vec![
                 (
                     "download.svg",
                     t("Save .sqlplan", "Guardar .sqlplan"),
@@ -397,7 +395,49 @@ impl Canvas<'_> {
                     Cmd::Tool(Tool::ExplainPlan),
                     96.,
                 ),
-            ] {
+            ];
+            // Compare with baseline: pin this plan, compare a later one, clear it.
+            if view.compare.is_some() {
+                buttons.push((
+                    "activity.svg",
+                    t("Back to plan", "Volver al plan"),
+                    Cmd::Plan,
+                    128.,
+                ));
+            } else {
+                if s.baseline.is_some() {
+                    buttons.push((
+                        "rows-3.svg",
+                        t("Compare with baseline", "Comparar con la referencia"),
+                        Cmd::PlanCompare,
+                        0.,
+                    ));
+                }
+                buttons.push((
+                    "save.svg",
+                    t("Pin as baseline", "Fijar como referencia"),
+                    Cmd::PlanPin,
+                    0.,
+                ));
+            }
+            if s.baseline.is_some() {
+                buttons.push((
+                    "x.svg",
+                    t("Clear baseline", "Quitar referencia"),
+                    Cmd::PlanClearBaseline,
+                    32.,
+                ));
+            }
+            // The baseline buttons are as wide as their labels need.
+            for button in &mut buttons {
+                if matches!(button.2, Cmd::PlanPin | Cmd::PlanCompare | Cmd::Plan) {
+                    button.3 = f32::max(button.3, self.text_width(button.1, 14.) + 42.);
+                }
+            }
+            let needed: f32 = buttons.iter().map(|b| b.3 + 4.).sum();
+            let labels = m.w - tabs_end > needed.max(420.);
+            let mut right = m.w - 6.;
+            for (icon, label, cmd, width) in buttons {
                 let w = if labels { width } else { 32. };
                 right -= w;
                 if right < tabs_end {
@@ -406,9 +446,13 @@ impl Canvas<'_> {
                 self.tool(
                     r(right, y + 4., w, 28.),
                     icon,
-                    if labels { label } else { "" },
+                    if labels && cmd != Cmd::PlanClearBaseline {
+                        label
+                    } else {
+                        ""
+                    },
                     cmd,
-                    if cmd == Cmd::Tool(Tool::ExplainPlan) {
+                    if matches!(cmd, Cmd::Tool(Tool::ExplainPlan) | Cmd::PlanCompare) {
                         BLUE
                     } else {
                         DIM
@@ -416,6 +460,9 @@ impl Canvas<'_> {
                 );
                 right -= 4.;
             }
+        }
+        if let Some(comparison) = &view.compare {
+            return self.plan_compare(s, view, comparison);
         }
         if view.rows.is_empty() {
             let note = if s.conn().demo() {

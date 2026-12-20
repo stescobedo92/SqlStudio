@@ -812,6 +812,74 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Results);
             ensure!(s.desk.panel.is_none() && s.doc().grid().is_some());
         }
+        "plan-compare" => {
+            use sql_studio::plan::compare::{Change, Flag};
+            // Pin the sample plan, then compare a changed plan with it. Nothing runs.
+            press(s, ctx, Cmd::Plan);
+            press(s, ctx, Cmd::PlanPin);
+            ensure!(
+                s.baseline
+                    .as_ref()
+                    .is_some_and(|b| b.actual && b.plans[0].xml.is_none())
+            );
+            let mut plans: Vec<sql_studio::plan::Plan> = serde_json::from_str(SAMPLE_PLAN)?;
+            let statement = &mut plans[0].statements[0];
+            statement.cost = Some(0.85);
+            statement.conversions.clear();
+            statement.missing.clear();
+            let ops = &mut statement.operators;
+            ops[0].cost = 0.85;
+            ops[0].spill = false;
+            ops[1].physical = "Index Seek".into();
+            ops[1].logical = "Index Seek".into();
+            ops[1].index = Some("[IX_CustomerId]".into());
+            ops[1].rows = 120.;
+            ops[1].actual_rows = Some(118.);
+            ops[1].cost = 0.3;
+            ops[1].conversion = false;
+            s.doc_mut().result.plans = plans;
+            // The Query menu and the palette offer all three baseline actions,
+            // so a results bar too narrow for its toolbar never hides them.
+            let query = crate::ui::items(s, Menu::Query);
+            for cmd in [Cmd::PlanPin, Cmd::PlanCompare, Cmd::PlanClearBaseline] {
+                ensure!(
+                    query.iter().any(|item| item.2 == cmd),
+                    "{cmd:?} not in the Query menu"
+                );
+            }
+            press(s, ctx, Cmd::Plan);
+            press(s, ctx, Cmd::PlanCompare);
+            let view = s
+                .doc()
+                .plan_view()
+                .ok_or_else(|| anyhow::anyhow!("No plan view"))?;
+            let c = view
+                .compare
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No comparison"))?;
+            ensure!(
+                c.rows[2].change == Change::Changed
+                    && c.rows[2].after.as_deref() == Some("Index Seek")
+            );
+            ensure!(c.rows[0].removed == [Flag::ImplicitConversion, Flag::MissingIndex]);
+            ensure!(c.rows[1].removed.contains(&Flag::Spill));
+            ensure!(c.before.cost == Some(2.41) && c.after.cost == Some(0.85));
+            ensure!(!s.conn().busy && s.conn().run.is_none());
+        }
+        "plan-compare-cleared" => {
+            press(s, ctx, Cmd::PlanClearBaseline);
+            ensure!(s.baseline.is_none());
+            ensure!(s.doc().plan_view().is_some_and(|v| v.compare.is_none()));
+            // Without a baseline only Pin stays available.
+            let query = crate::ui::items(s, Menu::Query);
+            ensure!(query.iter().any(|item| item.2 == Cmd::PlanPin));
+            ensure!(
+                !query
+                    .iter()
+                    .any(|item| matches!(item.2, Cmd::PlanCompare | Cmd::PlanClearBaseline))
+            );
+            press(s, ctx, Cmd::Results);
+        }
         "query-history" => {
             use crate::queries::Act;
             // Only the two editor runs are recorded: not the sample's automatic
@@ -1529,6 +1597,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "plan-explain",
                 "plan-explain-es",
                 "plan-closed",
+                "plan-compare",
+                "plan-compare-cleared",
                 "query-history",
                 "query-history-es",
                 "query-history-open",
@@ -1975,6 +2045,11 @@ mod docs {
         "plan-actual",
         "plan-explain",
         "~plan-explain-close",
+        "~compare-baseline",
+        "plan-baseline",
+        "~compare-run",
+        "plan-compare",
+        "~compare-close",
         "reports",
         "messages",
         "open-transaction",
@@ -2175,6 +2250,21 @@ JOIN #Customers AS c ON c.Id = o.CustomerId
 WHERE o.OrderDate >= @since AND o.Status = @status
 GROUP BY c.Name, c.City
 ORDER BY Revenue DESC;";
+
+    /// The same report with a varchar status and the date known when it compiles.
+    const PLAN_FIX: [&str; 2] = [
+        "-- The same report: a varchar status and OPTION (RECOMPILE)\n",
+        "-- El mismo informe: estado varchar y OPTION (RECOMPILE)\n",
+    ];
+    const PLAN_FIX_SQL: &str =
+        "DECLARE @since date = '2026-12-01', @status varchar(12) = 'Returned';
+SELECT c.Name, c.City, COUNT(*) AS Orders, SUM(o.Total) AS Revenue
+FROM #Orders AS o
+JOIN #Customers AS c ON c.Id = o.CustomerId
+WHERE o.OrderDate >= @since AND o.Status = @status
+GROUP BY c.Name, c.City
+ORDER BY Revenue DESC
+OPTION (RECOMPILE);";
 
     /// Eight lines per order, 400,000 in all, for Export all rows. Session only.
     const EXPORT_SETUP: &str = "CREATE TABLE #OrderLines (OrderId int NOT NULL, Line int NOT NULL,
@@ -2886,6 +2976,67 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                 press(s, ctx, Cmd::ToggleTree);
                 ensure!(s.show_tree);
                 s.desk.width = 348.;
+            }
+            "~compare-baseline" => {
+                // The query above again, now with I/O and time statistics too.
+                press(s, ctx, Cmd::ToggleTree);
+                press(s, ctx, Cmd::Statistics);
+                ensure!(s.doc().statistics && s.doc().actual_plan);
+                execute(s, ctx);
+            }
+            "plan-baseline" => {
+                ensure!(
+                    s.doc().result.error.is_none() && s.doc().result.plans.iter().any(|p| p.actual),
+                    "No actual plan: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::Plan);
+                press(s, ctx, Cmd::PlanPin);
+                ensure!(
+                    s.baseline
+                        .as_ref()
+                        .is_some_and(|b| b.actual && b.statistics.logical_reads.is_some()),
+                    "The baseline has no statistics"
+                );
+            }
+            "~compare-run" => {
+                new_script(
+                    s,
+                    ctx,
+                    &format!("{}{PLAN_FIX_SQL}", pick(language, PLAN_FIX)),
+                );
+                press(s, ctx, Cmd::ActualPlan);
+                press(s, ctx, Cmd::Statistics);
+                execute(s, ctx);
+            }
+            "plan-compare" => {
+                use sql_studio::plan::compare::Change;
+                ensure!(
+                    s.doc().result.error.is_none() && s.doc().result.plans.iter().any(|p| p.actual),
+                    "The fixed query failed: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::Plan);
+                press(s, ctx, Cmd::PlanCompare);
+                let c = s
+                    .doc()
+                    .plan_view()
+                    .and_then(|v| v.compare.as_ref())
+                    .ok_or_else(|| anyhow!("No comparison"))?;
+                ensure!(
+                    c.rows.iter().any(|r| r.change != Change::Same
+                        || !r.added.is_empty()
+                        || !r.removed.is_empty()),
+                    "The plans did not differ"
+                );
+                ensure!(c.after.logical_reads.is_some() && !s.conn().busy);
+            }
+            "~compare-close" => {
+                press(s, ctx, Cmd::PlanClearBaseline);
+                press(s, ctx, Cmd::Close(s.conn().active));
+                press(s, ctx, Cmd::Confirm);
+                press(s, ctx, Cmd::ToggleTree);
+                ensure!(s.show_tree && s.baseline.is_none());
             }
             "reports" => {
                 press(s, ctx, Cmd::Folder(13));

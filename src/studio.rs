@@ -27,7 +27,7 @@ pub use analysis::{Checked, Lint, Skip};
 pub use chart::ChartState;
 pub use edit::{Applying, Editing};
 pub use find::Find;
-pub use plan::{PlanView, sample_has_no_plans};
+pub use plan::{COMPARE_SUMMARY, PlanView, sample_has_no_plans};
 pub use safety::{Guarded, transaction_count};
 pub use view::GridView;
 use warpui::{AppContext, Element, Entity, View, ViewContext, WindowId};
@@ -230,6 +230,12 @@ pub enum Cmd {
     ChartPoint(usize),
     /// Connection → Compare schemas… and its dialog.
     Compare(compare::Act),
+    /// Plan → Pin as baseline: the current plan, kept in memory only.
+    PlanPin,
+    /// Plan → Compare with baseline. Runs nothing.
+    PlanCompare,
+    /// Plan → Clear baseline.
+    PlanClearBaseline,
     /// Query → Export all rows… (Ctrl+Shift+E): format, file, then an editor run.
     ExportAll,
     /// A format in the Export all rows dialog.
@@ -843,6 +849,8 @@ pub struct Studio {
     pub compare: Option<Box<compare::Compare>>,
     /// The format chosen last in Export all rows, for this session.
     pub export_format: sql_studio::db::ExportFormat,
+    /// The plan pinned for Compare with baseline. Memory only, never saved.
+    pub baseline: Option<sql_studio::plan::compare::Baseline>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -910,6 +918,7 @@ impl Studio {
             applying: None,
             compare: None,
             export_format: Default::default(),
+            baseline: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]

@@ -116,6 +116,8 @@ Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenam
 | Nombres de objetos, índices y operadores | 512 caracteres |
 | Advertencia de estimación errónea | Las filas estimadas y las reales difieren en un factor de 10 o más |
 | Resumen del plan enviado con **Explicar** | 16 KiB, marcado cuando se recorta |
+| Referencias para **Comparar con la referencia** | Una a la vez, solo en memoria, sin su XML |
+
 
 ## Asistente de IA
 

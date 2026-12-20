@@ -74,6 +74,7 @@ const sections: Section[] = [
     title: ['Performance', 'Rendimiento'],
     items: [
       ['performance/plans', ['Execution plans', 'Planes de ejecución']],
+      ['performance/compare-plans', ['Compare plans', 'Comparar planes']],
       ['performance/statistics', ['I/O and time statistics', 'Estadísticas de E/S y tiempo']],
       ['performance/explain', ['Explain a plan', 'Explicar un plan']],
     ],

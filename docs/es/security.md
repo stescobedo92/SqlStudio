@@ -19,7 +19,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Historiales | Historiales de chats y de consultas cifrados con XChaCha20-Poly1305, con las claves en el almacén de credenciales |
 | Conexiones | Cifrado obligatorio; certificados validados salvo que confíes en uno para un inicio de sesión de SQL o de Windows; secretos enviados por una tubería privada y eliminados de los errores |
 | IA | Resultados en tu equipo por defecto; cada ejecución revisada; lecturas del Agente validadas; límites por tarea |
-| Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
+| Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada, comparación de planes que nunca ejecuta nada |
 | Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
 | Comparación de esquemas | Consultas fijas al catálogo con los nombres como parámetros; el script de sincronización solo se abre en una pestaña y nunca se ejecuta; eliminaciones y pérdida de datos comentadas hasta que las incluyas |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
@@ -152,6 +152,10 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 - Un **plan estimado** (**Ctrl+L**) nunca ejecuta tu SQL. SQL Studio analiza antes cada lote y rechaza un script que cambie `SHOWPLAN_ALL`, `SHOWPLAN_TEXT`, `SHOWPLAN_XML`, `STATISTICS XML`, `STATISTICS PROFILE`, `NOEXEC`, `PARSEONLY` o `FMTONLY`, esté donde esté. Activa y desactiva `SHOWPLAN_XML` con sus propios comandos, también después de un error o de **Esc**, y cierra la sesión si no puede desactivarlo. Consulta [Planes de ejecución](/es/performance/plans#why-an-estimated-plan-runs-nothing).
 - Los **planes reales** y las **Estadísticas de E/S y tiempo** envuelven una ejecución normal en instrucciones `SET` fijas y cierran la sesión si no se pueden desactivar.
 - El XML de los planes se lee con un analizador que rechaza las DTD y las entidades externas, dentro de unos límites de tamaño (8 MiB por plan, 32 MiB por ejecución).
+- **Comparar con la referencia** trabaja con planes que ya están en memoria y no envía nada. La referencia se conserva solo en memoria, sin su XML, y nunca se guarda. Consulta [Comparar planes](/es/performance/compare-plans).
+
+### Terminar sesiones {#ending-sessions}
+
 
 ### Lo que nunca se ejecuta solo
 

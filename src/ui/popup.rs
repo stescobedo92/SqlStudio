@@ -148,6 +148,38 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 },
                 ActualPlan,
             ),
+            // The Plan tab's baseline buttons, also here and in the command
+            // palette: a narrow results bar drops toolbar buttons it can't fit.
+            (
+                t("Pin plan as baseline", "Fijar plan como referencia"),
+                "",
+                if s.doc().result.plans.is_empty() {
+                    Nothing
+                } else {
+                    PlanPin
+                },
+            ),
+            (
+                t(
+                    "Compare plan with baseline",
+                    "Comparar plan con la referencia",
+                ),
+                "",
+                if s.baseline.is_some() && !s.doc().result.plans.is_empty() {
+                    PlanCompare
+                } else {
+                    Nothing
+                },
+            ),
+            (
+                t("Clear plan baseline", "Quitar la referencia del plan"),
+                "",
+                if s.baseline.is_some() {
+                    PlanClearBaseline
+                } else {
+                    Nothing
+                },
+            ),
             (
                 t("I/O and time statistics", "Estadísticas de E/S y tiempo"),
                 mark(s.doc().statistics),

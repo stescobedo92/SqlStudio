@@ -50,7 +50,7 @@ SCENES = [
     "results-sets", "messages", "grid-sort-filter", "grid-summary", "json-view",
     "open-transaction", "transaction-dialog", "query-history",
     "object-menu", "script-as", "reports",
-    "plan-estimated", "plan-actual", "plan-explain",
+    "plan-estimated", "plan-actual", "plan-explain", "plan-baseline", "plan-compare",
     "analysis-markers", "problems-panel", "no-where-confirm",
     "grid-edit", "grid-pending-changes", "grid-edit-conflict",
     "chart-bar", "chart-options", "chart-line",

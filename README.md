@@ -287,6 +287,8 @@ The **Plan** tab beside **Messages** shows each statement and its operators as i
 
 **Explain** in the **Plan** tab opens the tab's AI chat with *Explain this execution plan and suggest improvements* in the message box and the plan as a visible attachment. Nothing is sent until you press **Send**, and you can edit the question or click the attachment to remove it. The provider receives a text summary of up to 16 KiB, marked when it is cut: statement text, operators, object and index names, estimated rows, costs, warnings and missing index suggestions. Actual row counts and parameter values, including compiled and runtime values, stay out unless you select the sharing option in the task approval. SQL in the reply goes through the usual **Run** review.
 
+**Pin as baseline** in the **Plan** tab keeps the current plan in memory. After another plan, **Compare with baseline** shows both side by side, statement by statement, with operators aligned by their place in the tree and their physical operator. Changed, added and removed operators are marked, estimated and actual rows, cost shares and subtree costs show before → after with the change in percent, and warnings that appeared or went away are named. A summary compares the total estimated cost and, when the runs had **I/O and time statistics** on, the elapsed time and logical reads. Comparing never runs anything, and the baseline is never saved.
+
 ### Copy query results as JSON
 
 Select **JSON** beside **Results** to view the loaded rows as an array of objects. Choose **Copy JSON** or press **Ctrl+C** (**⌘C** on Mac) with the JSON pane focused. Scroll with the wheel or arrow keys. Use **Shift + wheel** for long lines. The result-set arrows also work in JSON view.
@@ -327,7 +329,7 @@ cargo test --locked --all-targets
 | Grid editing | [Pending changes and statements](src/edit.rs), [the edit flow](src/studio/edit.rs), [the driver's metadata checks and transaction](driver/Edits.cs) and [the edit bar](src/ui/edit.rs) |
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 | Export all rows | [Export runs](src/studio/export.rs), [the dialog](src/ui/export.rs), [the driver's CSV, Excel and JSON writers](driver/Export.cs) and [its export of each result set](driver/ExportRun.cs) |
-| Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
+| Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs), [plan comparison](src/plan/compare.rs) with [its view](src/ui/compare.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
 
 ### Optional verification
 

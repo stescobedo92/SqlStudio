@@ -5,6 +5,8 @@
 use crate::preferences::Translate;
 use serde::Deserialize;
 
+pub mod compare;
+
 /// One showplan document: a batch of an estimated plan, or a statement of an actual one.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]

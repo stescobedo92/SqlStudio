@@ -230,6 +230,9 @@ impl Canvas<'_> {
         let ready = d.status.label(t, d.result.affected);
         // A Plan row names its warnings, also when the pane is too narrow for them.
         let row_hint = match s.hover {
+            Cmd::PlanRow(i) if let Some(c) = d.plan_view().and_then(|v| v.compare.as_ref()) => {
+                c.rows.get(i).map(|row| super::plan_compare::hint(row, t))
+            }
             Cmd::PlanRow(i) => d
                 .plan_view()
                 .and_then(|v| v.rows.get(i))
@@ -290,6 +293,18 @@ impl Canvas<'_> {
             Cmd::SavePlan => Some(t(
                 "Save the selected plan as a .sqlplan file",
                 "Guardar el plan seleccionado como archivo .sqlplan",
+            )),
+            Cmd::PlanPin => Some(t(
+                "Keep this plan in memory to compare a later plan with it",
+                "Guardar este plan en memoria para comparar con él uno posterior",
+            )),
+            Cmd::PlanCompare => Some(t(
+                "Compare the current plan with the baseline, side by side. Runs nothing",
+                "Comparar el plan actual con la referencia, lado a lado. No ejecuta nada",
+            )),
+            Cmd::PlanClearBaseline => Some(t(
+                "Clear the baseline from memory",
+                "Quitar la referencia de la memoria",
             )),
             Cmd::PlanIndex(_) => Some(t(
                 "Insert this index in a new tab. SQL Studio never runs it",

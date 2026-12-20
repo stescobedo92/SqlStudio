@@ -65,6 +65,9 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **Cancel execution** | Esc | Requests cancellation. A second **Esc** while cancelling closes the session. |
 | **Display estimated plan** | Ctrl+L | Asks SQL Server for the plan of the selection or the whole script without running it. |
 | **Include actual plan** | Ctrl+M | Toggles, for this tab, whether runs return their actual plans. Checked while on. |
+| **Pin plan as baseline** | | Keeps this tab's plan in memory as the baseline, like **Pin as baseline** in the **Plan** tab. Available while the tab has a plan. See [Compare plans](/performance/compare-plans). |
+| **Compare plan with baseline** | | Compares this tab's plan with the baseline. Runs nothing. Available once a baseline is pinned. |
+| **Clear plan baseline** | | Forgets the baseline. |
 | **I/O and time statistics** | | Toggles, for this tab, `SET STATISTICS IO, TIME` around each run. Reports appear in **Messages**. |
 | **Limit simple SELECT \*** | | When checked (the default), a standalone SQL Server `SELECT * FROM schema.object` fetches at most 1,001 rows. |
 | **Copy results** | | Copies the current table, the JSON or the messages, as shown. |

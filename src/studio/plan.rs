@@ -4,6 +4,7 @@
 //! history does not record it. An actual plan is an ordinary run.
 use super::*;
 use sql_studio::db::RunOptions;
+use sql_studio::plan::compare::{Baseline, Comparison, compare};
 use sql_studio::plan::{self, Row};
 use warpui::clipboard::ClipboardContent;
 use warpui::platform::SaveFilePickerConfiguration;
@@ -13,13 +14,27 @@ use warpui::platform::SaveFilePickerConfiguration;
 pub struct PlanView {
     pub rows: Vec<Row>,
     pub selected: usize,
+    /// Compare with baseline: shown instead of the rows while set.
+    pub compare: Option<Comparison>,
 }
+
+/// Lines the comparison's summary takes above its rows.
+pub const COMPARE_SUMMARY: usize = 2;
 
 impl PlanView {
     pub fn new(plans: &[plan::Plan], t: Translate) -> Self {
         Self {
             rows: plan::rows(plans, t),
             selected: 0,
+            compare: None,
+        }
+    }
+
+    /// Lines to scroll through: the plan's rows, or the comparison's.
+    pub fn len(&self) -> usize {
+        match &self.compare {
+            Some(c) => c.rows.len() + COMPARE_SUMMARY,
+            None => self.rows.len(),
         }
     }
 
@@ -173,8 +188,10 @@ impl Studio {
             for d in &mut c.tabs {
                 if let Output::Plan(view) = &mut d.output {
                     let selected = view.selected;
+                    let comparing = view.compare.take();
                     *view = PlanView::new(&d.result.plans, t);
-                    view.selected = selected.min(view.rows.len().saturating_sub(1));
+                    view.compare = comparing;
+                    view.selected = selected.min(view.len().saturating_sub(1));
                 }
             }
         }
@@ -182,7 +199,7 @@ impl Studio {
 
     pub fn select_plan_row(&mut self, row: usize) {
         if let Output::Plan(view) = &mut self.doc_mut().output
-            && row < view.rows.len()
+            && row < view.len()
         {
             view.selected = row;
         }
@@ -222,6 +239,67 @@ impl Studio {
             ctx.clipboard().write(ClipboardContent::plain_text(xml));
             self.doc_mut().status = Status::Copied;
         }
+    }
+
+    /// Plan → Pin as baseline: keeps the current plan in memory for Compare.
+    pub fn pin_plan(&mut self) {
+        let t = self.t();
+        let d = self.doc();
+        if d.result.plans.is_empty() {
+            return;
+        }
+        let baseline = Baseline::new(&d.result.plans, &d.result.messages, d.name.clone());
+        let message = if baseline.actual {
+            t(
+                "Actual plan pinned as the baseline. Change the query, run it again, then choose Compare with baseline.",
+                "Plan real fijado como referencia. Cambia la consulta, vuelve a ejecutarla y elige Comparar con la referencia.",
+            )
+        } else {
+            t(
+                "Estimated plan pinned as the baseline. Change the query, get its plan again, then choose Compare with baseline.",
+                "Plan estimado fijado como referencia. Cambia la consulta, vuelve a obtener su plan y elige Comparar con la referencia.",
+            )
+        };
+        self.baseline = Some(baseline);
+        self.notice = Some((message.into(), false));
+    }
+
+    /// Plan → Compare with baseline. It only reads plans already in memory.
+    pub fn compare_plan(&mut self) {
+        let t = self.t();
+        let Some(baseline) = &self.baseline else {
+            return;
+        };
+        let d = self.doc();
+        if d.result.plans.is_empty() {
+            return;
+        }
+        let comparison = compare(baseline, &d.result.plans, &d.result.messages);
+        let d = self.doc_mut();
+        if !matches!(d.output, Output::Plan(_)) {
+            d.show_plan(t);
+        }
+        if let Output::Plan(view) = &mut d.output {
+            view.compare = Some(comparison);
+            view.selected = 0;
+        }
+        d.reset_scroll();
+        self.grid_focus = true;
+    }
+
+    /// Plan → Clear baseline. Every comparison on screen closes with it.
+    pub fn clear_baseline(&mut self) {
+        let t = self.t();
+        self.baseline = None;
+        for c in &mut self.connections {
+            for d in &mut c.tabs {
+                if let Output::Plan(view) = &mut d.output {
+                    view.compare = None;
+                    view.selected = 0;
+                }
+            }
+        }
+        self.notice = Some((t("Baseline cleared", "Referencia eliminada").into(), false));
     }
 
     /// Save as .sqlplan, through the same save dialog as CSV exports.

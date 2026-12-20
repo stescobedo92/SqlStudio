@@ -19,7 +19,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Histories | Chat and query histories encrypted with XChaCha20-Poly1305, keys in the credential store |
 | Connections | Encryption required; certificates validated unless you trust one for a SQL or Windows sign-in; secrets passed over a private pipe and removed from errors |
 | AI | Results local by default; every run reviewed; agent reads validated; task limits |
-| Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run |
+| Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run, plan comparison that never runs |
 | Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
 | Schema compare | Fixed catalog queries with names as parameters; the sync script only opens in a tab and never runs; drops and data loss commented out until you include them |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
@@ -152,6 +152,10 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 - An **estimated plan** (**Ctrl+L**) never runs your SQL. SQL Studio parses every batch first and refuses a script that changes `SHOWPLAN_ALL`, `SHOWPLAN_TEXT`, `SHOWPLAN_XML`, `STATISTICS XML`, `STATISTICS PROFILE`, `NOEXEC`, `PARSEONLY` or `FMTONLY`, anywhere. It turns `SHOWPLAN_XML` on and off in its own commands, also after an error or **Esc**, and closes the session if it cannot turn it off. See [Execution plans](/performance/plans#why-an-estimated-plan-runs-nothing).
 - **Actual plans** and **I/O and time statistics** wrap a normal run in fixed `SET` statements and close the session if they cannot be turned off.
 - Plan XML is read with a parser that refuses DTDs and external entities, within size limits (8 MiB per plan, 32 MiB per run).
+- **Compare with baseline** works on plans already in memory and sends nothing. The baseline is kept in memory only, without its XML, and never saved. See [Compare plans](/performance/compare-plans).
+
+### Ending sessions {#ending-sessions}
+
 
 ### Things that never run by themselves
 

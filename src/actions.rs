@@ -392,7 +392,7 @@ impl Studio {
             }
             let d = self.doc_mut();
             if let Some(view) = d.plan_view() {
-                d.row = shifted(d.row, dy, view.rows.len().saturating_sub(m.plan_rows()));
+                d.row = shifted(d.row, dy, view.len().saturating_sub(m.plan_rows()));
             } else if let Some(json) = d.json() {
                 if shift || dx.abs() > dy.abs() {
                     let cols = ((m.right - m.x - 40.) / step).max(1.) as usize;
@@ -762,7 +762,7 @@ impl Studio {
             && let Some(view) = self.doc().plan_view()
         {
             let page = m.plan_rows();
-            let max = view.rows.len().saturating_sub(page);
+            let max = view.len().saturating_sub(page);
             let doc = self.doc_mut();
             match key {
                 "up" => doc.row = doc.row.saturating_sub(1),
@@ -1221,6 +1221,9 @@ impl Studio {
             PlanRow(row) => self.select_plan_row(row),
             PlanIndex(row) => self.insert_plan_index(row),
             CopyPlan => self.copy_plan(ctx),
+            PlanPin => self.pin_plan(),
+            PlanCompare => self.compare_plan(),
+            PlanClearBaseline => self.clear_baseline(),
             SavePlan => self.save_plan(ctx),
             Palette => self.open_palette(crate::palette::Mode::Everything, ctx),
             PaletteItem(i) => self.palette_accept(i, ctx),

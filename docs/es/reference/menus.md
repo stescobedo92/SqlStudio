@@ -65,6 +65,9 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Cancelar ejecución** | Esc | Pide cancelar la ejecución. Un segundo **Esc** mientras se cancela cierra la sesión. |
 | **Mostrar plan estimado** | Ctrl+L | Le pide a SQL Server el plan de la selección o de todo el script sin ejecutarlo. |
 | **Incluir plan real** | Ctrl+M | Activa o desactiva, para esta pestaña, que las ejecuciones devuelvan su plan real. Marcado mientras está activo. |
+| **Fijar plan como referencia** | | Guarda en memoria el plan de esta pestaña como referencia, igual que **Fijar como referencia** en la pestaña **Plan**. Disponible mientras la pestaña tiene un plan. Consulta [Comparar planes](/es/performance/compare-plans). |
+| **Comparar plan con la referencia** | | Compara el plan de esta pestaña con la referencia. No ejecuta nada. Disponible una vez fijada una referencia. |
+| **Quitar la referencia del plan** | | Olvida la referencia. |
 | **Estadísticas de E/S y tiempo** | | Activa o desactiva, para esta pestaña, `SET STATISTICS IO, TIME` alrededor de cada ejecución. Los informes aparecen en **Mensajes**. |
 | **Limitar SELECT \* simple** | | Si está marcado (es lo predeterminado), un `SELECT * FROM esquema.objeto` aislado en SQL Server trae como máximo 1001 filas. |
 | **Copiar resultados** | | Copia la tabla actual, el JSON o los mensajes, según lo que se muestre. |

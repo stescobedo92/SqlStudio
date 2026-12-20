@@ -6,6 +6,8 @@ mod completion;
 mod edit;
 mod export;
 mod palette;
+// Plan → Compare with baseline. Compare schemas lives in `compare`.
+mod plan_compare;
 pub(crate) use edit::cell_cols;
 use palette::*;
 use sql_studio::preferences::{Language, Theme, Translate};

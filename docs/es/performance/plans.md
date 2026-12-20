@@ -198,6 +198,7 @@ Los botones a la derecha de la pestaña **Plan** actúan sobre el plan de la fil
 | **Explicar** | Abre el chat de IA con este plan adjunto. Consulta [Explicar un plan con el asistente](/es/performance/explain). |
 | **Copiar XML** (o **Ctrl+C**) | Copia el XML de showplan del plan. |
 | **Guardar .sqlplan** | Guarda el XML como archivo `.sqlplan` (el nombre predeterminado es `PlanDeEjecucion.sqlplan`). SQL Server Management Studio abre estos archivos como planes gráficos. |
+| **Fijar como referencia**, **Comparar con la referencia**, **×** | Conservan este plan en memoria, comparan con él un plan posterior lado a lado y lo quitan. No se ejecuta nada. Consulta [Comparar planes](/es/performance/compare-plans). |
 
 SQL Studio lee el XML de los planes con un analizador que rechaza DTD y entidades externas. Conserva hasta 256 planes por ejecución, 8 MiB por plan y 32 MiB en total. Un plan más grande muestra una fila **Plan** con **plan demasiado grande para mostrarlo (más de 8 MiB, o 32 MiB en total)** y no tiene XML que copiar. Un plan con más de 2000 instrucciones o 20 000 operadores muestra **solo las primeras instrucciones y operadores**.
 
@@ -343,6 +344,7 @@ WHERE o.OrderDate = '2026-11-30';
 
 ## Próximos pasos
 
+- Comprueba si un cambio ayudó con [Comparar planes](/es/performance/compare-plans).
 - Mide lecturas y tiempo de CPU con [Estadísticas de E/S y tiempo](/es/performance/statistics).
 - [Explica un plan con el asistente](/es/performance/explain).
 - Sigue el tutorial [Optimizar una consulta lenta](/es/tutorials/tune-query).
