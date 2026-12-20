@@ -87,9 +87,11 @@ struct Fonts {
 }
 impl Fonts {
     fn load(ctx: &mut AppContext) -> Result<Self> {
+        // A font error ends the app before it opens, so it reads the saved language here.
+        let language = sql_studio::preferences::Preferences::saved().map(|p| p.language);
         Cache::handle(ctx).update(ctx, |cache, _| {
             let (mono, ui) = {
-                let mut find = sql_studio::fonts::finder(cache)?;
+                let mut find = sql_studio::fonts::finder(cache, language)?;
                 let mono = find(sql_studio::fonts::MONO)?;
                 let ui = find(&[
                     "Segoe UI",

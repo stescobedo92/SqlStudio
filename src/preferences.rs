@@ -64,10 +64,19 @@ impl Preferences {
     }
 
     fn read(dir: &Path) -> Self {
+        Self::read_saved(dir).unwrap_or_default()
+    }
+
+    /// The saved settings, or none before the first save or when the file
+    /// cannot be read.
+    pub fn saved() -> Option<Self> {
+        Self::directories().and_then(|d| Self::read_saved(d.config_dir()))
+    }
+
+    fn read_saved(dir: &Path) -> Option<Self> {
         fs::read(dir.join("settings.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
     }
 
     pub fn save(self) -> Result<()> {
@@ -93,6 +102,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
         assert_eq!(Preferences::read(dir).language, Language::En);
+        assert_eq!(Preferences::read_saved(dir), None, "nothing saved yet");
         let settings = Preferences {
             language: Language::Es,
             theme: Theme::Dark,
@@ -102,6 +112,7 @@ mod tests {
         };
         settings.write(dir)?;
         assert_eq!(Preferences::read(dir), settings);
+        assert_eq!(Preferences::read_saved(dir), Some(settings));
         let path = dir.join("settings.json");
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
         assert_eq!(
@@ -116,6 +127,7 @@ mod tests {
         assert_eq!(Preferences::read(dir), Preferences::default());
         fs::write(path, "{")?;
         assert_eq!(Preferences::read(dir), Preferences::default());
+        assert_eq!(Preferences::read_saved(dir), None);
         Ok(())
     }
 }

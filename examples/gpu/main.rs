@@ -161,7 +161,7 @@ fn main() -> TerminationResult {
         );
 
         let font = Cache::handle(ctx).update(ctx, |cache, _| {
-            sql_studio::fonts::finder(cache)?(sql_studio::fonts::MONO)
+            sql_studio::fonts::finder(cache, None)?(sql_studio::fonts::MONO)
         });
         let font = match font {
             Ok(font) => font,

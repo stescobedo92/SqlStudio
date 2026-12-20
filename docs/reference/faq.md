@@ -53,6 +53,8 @@ Open **Apple menu → About This Mac**. An Apple chip (M1 or later) needs `macos
 
 SQL Studio uses `fc-list` from fontconfig to find fonts, and needs a monospace font from this list: Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono or Courier New. For the interface it prefers Segoe UI, Helvetica Neue, Noto Sans, Liberation Sans, Ubuntu, DejaVu Sans or Arial, and falls back to the monospace font.
 
+When it finds none, SQL Studio exits and, started from a terminal, prints *Install one of these fonts on the system:* with the list, or *SQL Studio needs fontconfig (fc-list).* It writes them in the language of your saved settings, or in English and Spanish before you change any setting.
+
 On Ubuntu 24.04, which the Linux build targets:
 
 ```sh

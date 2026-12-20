@@ -39,16 +39,16 @@ fn main() {
         "packages.lock.json",
     ] {
         println!("cargo:rerun-if-changed=driver/{file}");
-        inputs.write(&fs::read(format!("driver/{file}")).expect("archivo del controlador"));
+        inputs.write(&fs::read(format!("driver/{file}")).expect("read the SQL driver sources"));
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR de Cargo"));
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let target = out
         .ancestors()
         .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
         .and_then(std::path::Path::parent)
-        .expect("directorio de perfil de Cargo");
-    // Cargo y Clippy pueden usar distintos OUT_DIR para el mismo perfil.
-    // En Windows la DLL está bloqueada mientras el cliente tiene sesiones abiertas.
+        .expect("find the Cargo profile directory");
+    // Cargo and Clippy may use different OUT_DIRs for the same profile.
+    // On Windows the DLL stays locked while a client has open sessions.
     let destination = target.join("driver");
     println!(
         "cargo:rustc-env=SQL_STUDIO_TEST_DRIVER={}",
@@ -74,7 +74,7 @@ fn main() {
         ])
         .arg(&destination)
         .status()
-        .expect("Instala el SDK de .NET 10 o superior para compilar el controlador SQL");
-    assert!(status.success(), "Falló la publicación del controlador SQL");
-    fs::write(stamp, version).expect("guardar versión del controlador");
+        .expect("Install the .NET 10 SDK or later to build the SQL driver");
+    assert!(status.success(), "Publishing the SQL driver failed");
+    fs::write(stamp, version).expect("record the SQL driver version");
 }

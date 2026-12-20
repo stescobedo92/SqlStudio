@@ -53,6 +53,8 @@ Abre **menú Apple → Acerca de este Mac**. Un chip de Apple (M1 o posterior) n
 
 SQL Studio usa `fc-list` de fontconfig para encontrar las fuentes y necesita una fuente monoespaciada de esta lista: Consolas, Menlo, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono o Courier New. Para la interfaz prefiere Segoe UI, Helvetica Neue, Noto Sans, Liberation Sans, Ubuntu, DejaVu Sans o Arial, y si no hay ninguna usa la monoespaciada.
 
+Si no encuentra ninguna, SQL Studio se cierra y, si lo abriste desde una terminal, escribe *Instala una de estas tipografías en el sistema:* con la lista, o *SQL Studio necesita fontconfig (fc-list).* Usa el idioma de tus ajustes guardados, o inglés y español si todavía no cambiaste ningún ajuste.
+
 En Ubuntu 24.04, la distribución para la que se compila la versión de Linux:
 
 ```sh
