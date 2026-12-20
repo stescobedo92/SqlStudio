@@ -1210,6 +1210,18 @@ fn add_foreign_key_sql(t: &Table, f: &ForeignKey) -> String {
     )
 }
 
+/// `text` as `--` comment lines. Names, notes and connection labels can hold
+/// line breaks, and any of them would end a `--` comment early and leave the
+/// rest of the line as live SQL. So every line gets its own `--`, whichever
+/// break it uses: CR, LF, CR LF, NEL or a Unicode line or paragraph separator.
+pub(crate) fn comment(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
+        .map(|line| format!("-- {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// A table's whole script, for the diff of one object.
 fn table_script(t: &Table) -> String {
     let name = qualified(&t.schema, &t.name);
@@ -1217,7 +1229,7 @@ fn table_script(t: &Table) -> String {
     for index in &t.indexes {
         parts.push(
             index_sql(&name, index)
-                .unwrap_or_else(|| format!("-- {} INDEX {}", index.kind, q(&index.name))),
+                .unwrap_or_else(|| comment(&format!("{} INDEX {}", index.kind, q(&index.name)))),
         );
     }
     parts.extend(t.foreign_keys.iter().map(|f| add_foreign_key_sql(t, f)));
@@ -1468,13 +1480,15 @@ impl Writer {
         self.statements += 1;
         if let Some(reason) = &loss {
             self.data_loss += 1;
-            self.body.push_str(&format!(
-                "-- {} {reason}\n",
+            self.body.push_str(&comment(&format!(
+                "{} {reason}",
                 t("WARNING: data loss.", "ADVERTENCIA: pérdida de datos.")
-            ));
+            )));
+            self.body.push('\n');
         }
         if let Some(note) = note {
-            self.body.push_str(&format!("-- {note}\n"));
+            self.body.push_str(&comment(&note));
+            self.body.push('\n');
         }
         if (drop || loss.is_some()) && !self.include {
             self.commented += 1;
@@ -1485,11 +1499,8 @@ impl Writer {
                     "Comentado. Marca Incluir eliminaciones para generarlo.",
                 )
             ));
-            for line in sql.lines() {
-                self.body.push_str("-- ");
-                self.body.push_str(line);
-                self.body.push('\n');
-            }
+            self.body.push_str(&comment(sql));
+            self.body.push('\n');
             self.body.push_str("-- GO\n\n");
         } else {
             self.body.push_str(sql);
@@ -1499,7 +1510,8 @@ impl Writer {
 
     /// A comment about something the script leaves to the user.
     fn note(&mut self, text: &str) {
-        self.body.push_str(&format!("-- {text}\n\n"));
+        self.body.push_str(&comment(text));
+        self.body.push_str("\n\n");
     }
 }
 
@@ -2060,14 +2072,18 @@ pub fn sync_script(
         .to_owned(),
     ];
     if !options.source.is_empty() {
-        header.push(format!("-- {} {}", t("Source:", "Origen:"), options.source));
+        header.push(comment(&format!(
+            "{} {}",
+            t("Source:", "Origen:"),
+            options.source
+        )));
     }
     if !options.target.is_empty() {
-        header.push(format!(
-            "-- {} {}",
+        header.push(comment(&format!(
+            "{} {}",
             t("Target:", "Destino:"),
             options.target
-        ));
+        )));
     }
     header.push(
         t(
@@ -2083,14 +2099,14 @@ pub fn sync_script(
         )
         .to_owned()
     } else {
-        format!(
+        comment(&format!(
             "{} {}.",
             t(
-                "-- then run it on the target connection:",
-                "-- y ejecútalo en la conexión de destino:"
+                "then run it on the target connection:",
+                "y ejecútalo en la conexión de destino:"
             ),
             options.target
-        )
+        ))
     });
     header.push(
         t(
@@ -2749,6 +2765,41 @@ mod tests {
         );
         assert!(script.text.contains("[c]]d] nvarchar(100) NOT NULL"));
         assert!(!script.text.contains("[x];"));
+    }
+
+    /// A name or note inside a `--` comment can't end the comment early: every
+    /// line of commented text gets its own `--`, whatever line break it uses.
+    #[test]
+    fn line_breaks_in_names_never_escape_a_comment() {
+        for brk in ["\n", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let payload = format!("x]{brk}DROP DATABASE prod --");
+            let mut gone = orders("dbo");
+            gone.name = payload.clone();
+            gone.foreign_keys.clear();
+            let source_table = customers("dbo");
+            let mut target_table = customers("dbo");
+            target_table
+                .columns
+                .push(column(&payload, "varchar", 10, true));
+            let source = model("dbo", vec![source_table], vec![]);
+            let target = model("dbo", vec![target_table, gone], vec![]);
+            let options = Options {
+                source: format!("dev{brk}DROP DATABASE prod --"),
+                target: format!("prod{brk}DROP DATABASE prod --"),
+                ..Options::default()
+            };
+            let script = sync_script(&source, &target, &Mapping::default(), &options, t());
+            let breaks = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+            for line in script.text.split(breaks) {
+                if line.contains("DROP DATABASE prod") {
+                    assert!(
+                        line.trim_start().starts_with("--"),
+                        "break {brk:?} let a line out of its comment: {line:?}\n{}",
+                        script.text
+                    );
+                }
+            }
+        }
     }
 
     #[test]
