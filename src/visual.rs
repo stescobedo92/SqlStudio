@@ -126,6 +126,131 @@ fn compare_fixture() -> (sql_studio::compare::Model, sql_studio::compare::Model)
 /// Every sale with its quantity: ten customers, ten cities and sixty days.
 const CHART_CHECK: &str = "SELECT s.Customer, s.City, s.OrderDate, o.Quantity, s.Total\nFROM Sales AS s JOIN Orders AS o ON o.Id = s.OrderID;";
 
+/// Fictitious sessions for the Activity Monitor's pictures and checks. They
+/// go through the same code as a driver reply, never through a real server,
+/// so no real login, host or program ever appears.
+fn sample_activity() -> sql_studio::activity::Snapshot {
+    use sql_studio::activity::{Session, Snapshot};
+    let session =
+        |id: i32, who: (&str, &str, &str), database: &str, state: (&str, &str), sql: &str| {
+            Session {
+                id,
+                login: who.0.into(),
+                host: who.1.into(),
+                program: who.2.into(),
+                database: database.into(),
+                status: state.0.into(),
+                command: state.1.into(),
+                user_process: true,
+                login_time: format!("2026-12-18T08:{:02}:11.000", id % 60),
+                sql: sql.into(),
+                ..Default::default()
+            }
+        };
+    let reporting = ("app_reporting", "app-server-01", "SalesApp");
+    let etl = ("etl_loader", "etl-server-02", "Nightly ETL");
+    let api = ("sales_api", "api-server-03", "Sales API");
+    let bi = ("report_reader", "bi-server-01", "Power BI");
+    Snapshot {
+        spid: 58,
+        sessions: vec![
+            Session {
+                wait_type: "LCK_M_U".into(),
+                wait_ms: 48_210,
+                blocked_by: 61,
+                cpu_ms: 15,
+                reads: 120,
+                elapsed_ms: Some(48_230),
+                open_transactions: 1,
+                ..session(
+                    64,
+                    etl,
+                    "Sales",
+                    ("suspended", "UPDATE"),
+                    "UPDATE dbo.Orders\nSET Total = Total * 1.16\nWHERE OrderDate < '2026-12-01';",
+                )
+            },
+            Session {
+                wait_type: "LCK_M_S".into(),
+                wait_ms: 31_400,
+                blocked_by: 64,
+                cpu_ms: 4,
+                reads: 36,
+                elapsed_ms: Some(31_420),
+                ..session(
+                    67,
+                    reporting,
+                    "Sales",
+                    ("suspended", "SELECT"),
+                    "SELECT Id, Total FROM dbo.Orders WHERE CustomerId = @customer;",
+                )
+            },
+            Session {
+                wait_type: "LCK_M_S".into(),
+                wait_ms: 12_050,
+                blocked_by: 64,
+                cpu_ms: 2,
+                reads: 18,
+                elapsed_ms: Some(12_060),
+                ..session(
+                    70,
+                    reporting,
+                    "Sales",
+                    ("suspended", "SELECT"),
+                    "SELECT Status, COUNT(*) FROM dbo.Orders GROUP BY Status;",
+                )
+            },
+            Session {
+                cpu_ms: 2_380,
+                reads: 184_220,
+                elapsed_ms: Some(2_410),
+                ..session(
+                    72,
+                    api,
+                    "Sales",
+                    ("running", "SELECT"),
+                    "SELECT c.Name, SUM(o.Total) AS Revenue\nFROM dbo.Orders AS o JOIN dbo.Customers AS c ON c.Id = o.CustomerId\nGROUP BY c.Name;",
+                )
+            },
+            Session {
+                cpu_ms: 31,
+                reads: 410,
+                open_transactions: 1,
+                ..session(
+                    61,
+                    reporting,
+                    "Sales",
+                    ("sleeping", ""),
+                    "BEGIN TRANSACTION;\nUPDATE dbo.Orders SET Status = 'Shipped' WHERE Id = 4096;",
+                )
+            },
+            Session {
+                cpu_ms: 905,
+                reads: 22_480,
+                ..session(
+                    75,
+                    etl,
+                    "Staging",
+                    ("sleeping", ""),
+                    "EXEC staging.LoadDailyOrders @day = '2026-12-18';",
+                )
+            },
+            Session {
+                cpu_ms: 140,
+                reads: 9_870,
+                ..session(
+                    80,
+                    bi,
+                    "Sales",
+                    ("sleeping", ""),
+                    "SELECT * FROM reporting.MonthlyRevenue;",
+                )
+            },
+        ],
+        ..Default::default()
+    }
+}
+
 fn capture(view: &Studio, ctx: &mut Ctx<'_>, name: &'static str) -> oneshot::Receiver<Result<()>> {
     let (done, result) = oneshot::channel();
     if let Some(window) = ctx.windows().platform_window(view.window) {
@@ -1424,6 +1549,122 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             let _ = std::fs::remove_file(folder.join("Sales.csv"));
             execute(s, ctx);
         }
+        "activity-sample" => {
+            let tabs = s.conn().tabs.len();
+            s.handle_action(
+                &Input::Key(Keystroke {
+                    key: "a".into(),
+                    ctrl: true,
+                    shift: true,
+                    ..Default::default()
+                }),
+                ctx,
+            );
+            ensure!(s.conn().tabs.len() == tabs && s.conn().monitor_tab().is_none());
+            ensure!(
+                s.notice
+                    .as_ref()
+                    .is_some_and(|(n, error)| *error && n.contains("needs SQL Server"))
+            );
+        }
+        "activity-monitor" => {
+            use crate::studio::monitor::View;
+            // A paused monitor never refreshes: its rows are the fictitious ones.
+            let ticket = s.add_monitor(true, ctx);
+            let mut snapshot = sample_activity();
+            snapshot.sessions.push(sql_studio::activity::Session {
+                id: 12,
+                login: "sa".into(),
+                database: "master".into(),
+                status: "background".into(),
+                command: "TASK MANAGER".into(),
+                ..Default::default()
+            });
+            s.monitor_loaded(
+                ticket,
+                View::Sessions,
+                sql_studio::db::Reply {
+                    connected: true,
+                    monitor: Some(snapshot),
+                    ..Default::default()
+                },
+            );
+            let m = s
+                .doc()
+                .monitor
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("No monitor"))?;
+            ensure!(m.paused && m.len() == 8 && m.refreshed.is_some());
+            ensure!(s.doc().tab_label() == "Activity Monitor" && !s.conn().busy);
+        }
+        "activity-blocking" => {
+            use crate::studio::monitor::{Mon, View};
+            press(s, ctx, Cmd::Monitor(Mon::View(View::Blocking)));
+            let m = s.doc().monitor.as_ref().unwrap();
+            let tree: Vec<_> = m.tree().iter().map(|n| (n.id, n.depth)).collect();
+            ensure!(tree == [(61, 0), (64, 1), (67, 2), (70, 2)], "{tree:?}");
+            // The tab has no editor: editor commands do nothing on it.
+            let find = s.find.is_some();
+            press(s, ctx, Cmd::Snippets);
+            press(s, ctx, Cmd::Find(false));
+            s.handle_action(&Input::Text("x".into()), ctx);
+            ensure!(s.palette.is_none() && s.find.is_some() == find);
+            ensure!(s.doc().editor.text.is_empty() && !s.doc().dirty);
+            press(s, ctx, Cmd::Monitor(Mon::Row(0)));
+        }
+        "activity-kill" => {
+            use crate::studio::monitor::Mon;
+            press(s, ctx, Cmd::Monitor(Mon::Kill));
+            ensure!(s.confirm == Some(Cmd::Monitor(Mon::Kill)));
+            let m = s.doc().monitor.as_ref().unwrap();
+            ensure!(
+                m.kill
+                    .as_ref()
+                    .is_some_and(|k| k.id == 61 && k.login == "app_reporting")
+            );
+            ensure!(!s.conn().busy, "nothing is sent before the confirmation");
+        }
+        "activity-refused" => {
+            use crate::studio::monitor::{Mon, View};
+            press(s, ctx, Cmd::Dismiss);
+            press(s, ctx, Cmd::Monitor(Mon::View(View::Sessions)));
+            press(s, ctx, Cmd::Monitor(Mon::Row(7)));
+            ensure!(
+                s.doc()
+                    .monitor
+                    .as_ref()
+                    .is_some_and(|m| m.session().is_some_and(|x| x.id == 12))
+            );
+            press(s, ctx, Cmd::Monitor(Mon::Kill));
+            ensure!(s.confirm.is_none());
+            ensure!(
+                s.notice
+                    .as_ref()
+                    .is_some_and(|(n, error)| *error && n.contains("System sessions"))
+            );
+        }
+        "activity-open-sql" => {
+            use crate::studio::monitor::Mon;
+            press(s, ctx, Cmd::Monitor(Mon::Row(0)));
+            let tabs = s.conn().tabs.len();
+            press(s, ctx, Cmd::Monitor(Mon::OpenSql));
+            ensure!(s.conn().tabs.len() == tabs + 1);
+            ensure!(
+                s.doc()
+                    .editor
+                    .text
+                    .starts_with("UPDATE dbo.Orders\nSET Total")
+            );
+            // Inserted, never run.
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty() && s.conn().run.is_none());
+            press(s, ctx, Cmd::Close(s.conn().active));
+            let monitor = s
+                .conn()
+                .monitor_tab()
+                .ok_or_else(|| anyhow::anyhow!("No monitor tab"))?;
+            press(s, ctx, Cmd::Close(monitor));
+            ensure!(s.conn().monitor_tab().is_none());
+        }
         "connection-menu" => {
             ensure!(
                 !std::env::current_dir()?
@@ -1635,6 +1876,12 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "export-dialog",
                 "export-run",
                 "export-done",
+                "activity-sample",
+                "activity-monitor",
+                "activity-blocking",
+                "activity-kill",
+                "activity-refused",
+                "activity-open-sql",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1933,7 +2180,8 @@ pub fn start(ctx: &mut Ctx<'_>) {
 /// above and a temporary Git repository. Profiles stay in the UI test's
 /// sandbox. Frames go to `target/docs-frames/<language>/<scene>.png`.
 mod docs {
-    use super::{execute, press};
+    use super::{execute, press, sample_activity};
+    use crate::studio::monitor::{Mon, View};
     use crate::{
         actions::Input,
         catalog::{Destination, Report},
@@ -1946,7 +2194,7 @@ mod docs {
     };
     use anyhow::{Result, anyhow, bail, ensure};
     use futures::channel::oneshot;
-    use sql_studio::db::{Activity, Auth, ChatMessage, ExportFormat, ExportTarget, Request};
+    use sql_studio::db::{Activity, Auth, ChatMessage, ExportFormat, ExportTarget, Reply, Request};
     use sql_studio::editor::Editor;
     use sql_studio::history::{Change, new_id};
     use sql_studio::plan::Warning;
@@ -2088,6 +2336,12 @@ mod docs {
         "~palette-guard",
         "~palette-guard-cancel",
         "query-history",
+        "~activity-open",
+        "activity-monitor",
+        "activity-blocking",
+        "activity-kill-confirm",
+        "activity-kill-production",
+        "~activity-close",
         "~to-sample",
         "git-trust",
         "~git-trusted",
@@ -3433,6 +3687,68 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
             "query-history" => {
                 press(s, ctx, Cmd::Queries(Act::Toggle));
                 ensure!(s.queries.open && s.queries.entries.len() >= 5);
+            }
+            "~activity-open" => {
+                press(s, ctx, Cmd::Dismiss);
+                press(s, ctx, Cmd::ToggleTree);
+                press(s, ctx, Cmd::Monitor(Mon::Open));
+                // Paused at once: the pictures never show the sessions of the
+                // machine that takes them, only the fictitious ones below.
+                press(s, ctx, Cmd::Monitor(Mon::Pause));
+                let m = s
+                    .doc()
+                    .monitor
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("No monitor"))?;
+                ensure!(m.paused && !m.loading && m.snapshot.is_none());
+            }
+            "activity-monitor" => {
+                let ticket = s
+                    .doc()
+                    .monitor
+                    .as_ref()
+                    .map(|m| m.ticket)
+                    .ok_or_else(|| anyhow!("No monitor"))?;
+                // The same path as a driver reply, with made-up sessions.
+                s.monitor_loaded(
+                    ticket,
+                    View::Sessions,
+                    Reply {
+                        connected: true,
+                        monitor: Some(sample_activity()),
+                        ..Default::default()
+                    },
+                );
+                press(s, ctx, Cmd::Monitor(Mon::Row(3)));
+                let m = s.doc().monitor.as_ref().unwrap();
+                ensure!(m.len() == 7 && m.session().is_some_and(|x| x.login == "sales_api"));
+            }
+            "activity-blocking" => {
+                press(s, ctx, Cmd::Monitor(Mon::View(View::Blocking)));
+                press(s, ctx, Cmd::Monitor(Mon::Row(0)));
+                let m = s.doc().monitor.as_ref().unwrap();
+                ensure!(m.session().is_some_and(|x| x.id == 61) && m.tree().len() == 4);
+            }
+            "activity-kill-confirm" => {
+                press(s, ctx, Cmd::Monitor(Mon::Kill));
+                ensure!(s.confirm == Some(Cmd::Monitor(Mon::Kill)) && !s.conn().busy);
+            }
+            "activity-kill-production" => {
+                // Production asks once more. Nothing has been sent.
+                press(s, ctx, Cmd::Confirm);
+                ensure!(s.conn().production());
+                ensure!(s.confirm == Some(Cmd::Monitor(Mon::KillProduction)) && !s.conn().busy);
+            }
+            "~activity-close" => {
+                press(s, ctx, Cmd::Dismiss);
+                ensure!(s.confirm.is_none() && !s.conn().busy);
+                let tab = s
+                    .conn()
+                    .monitor_tab()
+                    .ok_or_else(|| anyhow!("No monitor tab"))?;
+                press(s, ctx, Cmd::Close(tab));
+                press(s, ctx, Cmd::ToggleTree);
+                ensure!(s.conn().monitor_tab().is_none() && s.show_tree);
             }
             "~to-sample" => {
                 press(s, ctx, Cmd::Dismiss);

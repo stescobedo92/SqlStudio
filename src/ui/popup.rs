@@ -1,4 +1,5 @@
 use super::*;
+use crate::studio::monitor::Mon;
 use sql_studio::db::Auth;
 
 /// The quit shortcut beside File → Exit. Windows and Linux desktops close the
@@ -484,6 +485,15 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 "",
                 Compare(crate::studio::compare::Act::Open),
             ),
+            (
+                t("Live Activity Monitor", "Monitor de actividad en vivo"),
+                "Ctrl+Shift+A",
+                if s.conn().driver.is_some() && !s.conn().demo() {
+                    Monitor(Mon::Open)
+                } else {
+                    Nothing
+                },
+            ),
             (t("Open local sample", "Abrir ejemplo local"), "", Sample),
         ],
         Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
@@ -712,6 +722,10 @@ impl Canvas<'_> {
         }
         if s.confirm == Some(Cmd::ExportAll) {
             self.export_prompt(s);
+            return;
+        }
+        if let Some(Cmd::Monitor(act @ (Mon::Kill | Mon::KillProduction))) = s.confirm {
+            self.kill_prompt(s, act == Mon::KillProduction);
             return;
         }
         if let Some(cmd) = s.confirm

@@ -105,6 +105,7 @@ Right-click a connected server, **Databases** or a database to choose **New Quer
 - Right-click an object and pick **Script Table as** or **Script View as**. Choose the desired action and send the generated script to a new tab, the clipboard or a file. Review it before execution. SQL Server Management Objects produces the schema scripts. Table alterations and DML are templates. Replace placeholders and review the conditions, especially the `WHERE 1 = 0` guard on updates and deletes.
 - Filter names with the funnel button. Inspect object details, running requests, stored procedures, functions, synonyms, external resources, Query Store, files and database permissions from the explorer. The diagram reports list saved diagrams and foreign keys. XEvent reports read existing sessions, targets and recent ring-buffer events on demand. Run a report again to refresh it. Available data depends on server capabilities and permissions.
 - **Connection → Compare schemas…** compares two SQL Server databases, or two schemas such as `dev` and `test` of one database. It reads each side with fixed, read-only catalog queries whose database and schema names travel as parameters, one connection at a time, and lists tables, views, functions, procedures and triggers as only in source, only in target or different, with a diff of each object's script. Columns compare by type, length, precision, scale, nullability, identity, computed definition and default, along with keys, indexes, foreign keys and checks; module definitions ignore spacing and keyword case. **Open sync script** opens, in a new tab of the target connection, a script in dependency order that would make the target match the source: `CREATE` for missing objects, `CREATE OR ALTER` for modules, column changes and constraint rebuilds, with bracket-quoted names. It never runs. Its header asks you to review it, back up the target and run it on the target connection, and `DROP TABLE`, `DROP COLUMN`, narrowing type changes and other drops stay commented out with a data-loss warning unless you tick **Include drops and changes that lose data**. Running it goes through the T-SQL analysis and the Production guard like any script.
+- **Connection → Live Activity Monitor** (**Ctrl+Shift+A**) opens a tab that refreshes every 2, 5 or 10 seconds while it is on screen, with each session's login, host, program, database, status, command, wait, blocker, CPU, reads, elapsed time and SQL. **Blocking** draws the chains from the head blocker, and **Top queries** lists Query Store's top queries by CPU, duration or reads. SQL Studio's own session is never listed, the queries are fixed, read-only DMV SQL, and a refresh waits while the connection runs a query. **Open SQL in new tab** never runs the SQL. **Kill session…** names the session first, asks again on **Production**, refuses SQL Studio's own and system sessions, and builds `KILL` only from a whole number the driver checks.
 
 ## Work with Git
 
@@ -213,6 +214,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
 | Ctrl+Shift+E | Export all rows of the selection or the whole script to CSV, Excel or JSON |
+| Ctrl+Shift+A | Open the Live Activity Monitor of the current connection |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
 | F2 / Insert / Delete | While editing rows in the grid: edit a cell, add a row, mark a row for deletion |
 | Ctrl+Shift+Enter | Apply the pending grid changes in one transaction |
@@ -330,6 +332,7 @@ cargo test --locked --all-targets
 | Results | [Grid](src/ui/results.rs), [JSON view](src/json_view.rs) and [CSV export](src/actions/files.rs) |
 | Export all rows | [Export runs](src/studio/export.rs), [the dialog](src/ui/export.rs), [the driver's CSV, Excel and JSON writers](driver/Export.cs) and [its export of each result set](driver/ExportRun.cs) |
 | Execution plans | [Plan rows, warnings and the assistant summary](src/plan.rs), [plan commands](src/studio/plan.rs), [plan comparison](src/plan/compare.rs) with [its view](src/ui/compare.rs) and [the driver's plan checks and XML reader](driver/Plans.cs) |
+| Activity Monitor | [Sessions, blocking chains and kill rules](src/activity.rs), [the monitor tab](src/studio/monitor.rs) with [its view](src/ui/monitor.rs) and [the driver's DMV queries and KILL](driver/Activity.cs) |
 
 ### Optional verification
 

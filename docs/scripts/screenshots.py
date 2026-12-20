@@ -56,6 +56,7 @@ SCENES = [
     "chart-bar", "chart-options", "chart-line",
     "schema-compare", "schema-compare-diff", "schema-sync-script",
     "export-dialog", "export-progress", "export-done",
+    "activity-monitor", "activity-blocking", "activity-kill-confirm", "activity-kill-production",
     "ai-sign-in", "ai-ask", "ai-run-block", "ai-agent-task", "ai-approval", "ai-chat-history",
     "git-panel", "git-trust",
 ]

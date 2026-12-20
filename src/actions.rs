@@ -368,6 +368,9 @@ impl Studio {
                 let chat = &mut self.doc_mut().chat;
                 chat.scroll = shifted(chat.scroll.min(max), -dy, max);
             }
+        } else if x >= m.x && self.doc().monitor.is_some() {
+            let page = ((m.end - ui::TOP - 160.) / ui::ROW).max(1.) as usize;
+            self.monitor_scroll(dy, page);
         } else if x < m.x {
             self.tree_top = shifted(
                 self.tree_top,
@@ -500,6 +503,8 @@ impl Studio {
             }
             e.replace(text, false);
             e.reveal(1, m.field_chars);
+        } else if self.doc().monitor.is_some() {
+            // Typing on the Activity Monitor's tab edits nothing.
         } else {
             let doc = self.doc_mut();
             let clean = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -582,6 +587,12 @@ impl Studio {
         if self.grid_focus && self.form.is_none() && self.doc().plan_view().is_some() {
             if cmd == Cmd::Copy {
                 self.copy_plan(ctx);
+            }
+            return;
+        }
+        if self.form.is_none() && self.doc().monitor.is_some() {
+            if cmd == Cmd::Copy {
+                self.monitor_action(crate::studio::monitor::Mon::Copy, ctx);
             }
             return;
         }
@@ -809,6 +820,7 @@ impl Studio {
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
             (true, "f") if k.shift => Cmd::FormatSql,
             (true, "e") if k.shift => Cmd::ExportAll,
+            (true, "a") if k.shift => Cmd::Monitor(crate::studio::monitor::Mon::Open),
             (true, "f") => Cmd::Find(false),
             (true, "h") if !k.shift => Cmd::Find(true),
             (true, "g") => Cmd::Tool(Work::Prompt(Dialog::GoToLine)),
@@ -820,6 +832,12 @@ impl Studio {
         };
         if cmd != Cmd::Nothing {
             self.command(cmd, ctx);
+            return;
+        }
+        // The Activity Monitor's tab has no editor: keys move through its list.
+        if self.doc().monitor.is_some() {
+            let page = ((m.end - ui::TOP - 160.) / ui::ROW).max(1.) as usize;
+            self.monitor_key(key, page);
             return;
         }
         if self.find_focused() {
@@ -877,6 +895,27 @@ impl Studio {
         use Cmd::*;
         let menu = self.menu.take();
         let t = self.t();
+        // The Activity Monitor's tab has no editor, so editor commands do nothing there.
+        if self.doc().monitor.is_some()
+            && matches!(
+                cmd,
+                Find(_)
+                    | FindNext(_)
+                    | Snippets
+                    | SaveSnippet
+                    | Suggest
+                    | FormatSql
+                    | ToggleComment
+                    | EstimatePlan
+                    | ActualPlan
+                    | Statistics
+                    | ExportAll
+                    | Save
+                    | Tool(Work::Prompt(Dialog::GoToLine))
+            )
+        {
+            return;
+        }
         match cmd {
             Tool(tool) => self.tool(tool, ctx),
             Report(report) => self.report(report, ctx),
@@ -1062,6 +1101,10 @@ impl Studio {
                 self.inspect(i, ctx)
             }
             Object(i) => self.open_object(i, ctx),
+            // F5 on the Activity Monitor refreshes it. It has no SQL of its own.
+            Run if self.doc().monitor.is_some() => {
+                self.monitor_action(crate::studio::monitor::Mon::Refresh, ctx)
+            }
             Run => self.run(ctx),
             Suggest => self.complete(Trigger::Manual, ctx),
             Complete(i) => self.accept_completion(i),
@@ -1267,6 +1310,7 @@ impl Studio {
                 self.grid_focus = true;
             }
             ExportAll => self.export_all(),
+            Monitor(act) => self.monitor_action(act, ctx),
             ExportFormat(format) if self.confirm == Some(ExportAll) => {
                 // A click on a format keeps the dialog open.
                 self.export_format = format;
@@ -1301,6 +1345,10 @@ impl Studio {
             Cmd::Remove => self.remove_connection(ctx),
             Cmd::DeleteSnippet(i) => self.delete_snippet(i),
             Cmd::ExportAll => self.choose_export_file(ctx),
+            Cmd::Monitor(crate::studio::monitor::Mon::Kill) => self.kill_confirmed(false, ctx),
+            Cmd::Monitor(crate::studio::monitor::Mon::KillProduction) => {
+                self.kill_confirmed(true, ctx)
+            }
             Cmd::Disconnect => {
                 self.conn_mut().disconnect();
                 self.restore_next(ctx);

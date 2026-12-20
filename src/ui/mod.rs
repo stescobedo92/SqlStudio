@@ -15,6 +15,7 @@ mod explorer;
 mod find;
 mod guard;
 mod history;
+mod monitor;
 mod picker;
 mod popup;
 mod query;

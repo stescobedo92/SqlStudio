@@ -27,6 +27,7 @@ impl Canvas<'_> {
                 self.rect(r(tx, TOP + 32., 184., 3.), tone);
             }
             let icon = match tab.preview_object().map(|object| object.kind.as_str()) {
+                _ if tab.monitor.is_some() => "activity.svg",
                 Some("table") => "table-2.svg",
                 Some("view") => "panels-top-left.svg",
                 _ => "file-code.svg",
@@ -63,6 +64,9 @@ impl Canvas<'_> {
                 Cmd::OpenMenu(Menu::Tabs),
                 DIM,
             );
+        }
+        if let Some(monitor) = &d.monitor {
+            return self.monitor(s, monitor);
         }
         self.hit(r(x, TOP + 35., m.w - x, m.split - TOP - 35.), Cmd::Editor);
         self.rect(r(x, TOP + 35., 48., m.split - TOP - 35.), GUTTER);

@@ -92,6 +92,10 @@ En el ejemplo SQLite, este informe lista las tablas y vistas del ejemplo con el 
 
 ### Monitor de actividad
 
+::: tip Un monitor que se actualiza solo
+Para ver sesiones que se actualizan cada pocos segundos, sesiones inactivas que mantienen transacciones y cadenas de bloqueo dibujadas como un árbol, usa **Conexión → Monitor de actividad en vivo** (**Ctrl+Shift+A**). Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
+:::
+
 Lista hasta 1000 solicitudes en curso en el servidor, salvo la que usa SQL Studio para preguntar, ordenadas por tiempo transcurrido:
 
 | Columna | Significado |

@@ -92,6 +92,10 @@ On the SQLite sample, this report lists the sample's tables and views with their
 
 ### Activity Monitor
 
+::: tip A monitor that refreshes itself
+For sessions that refresh every few seconds, sleeping sessions that hold transactions and blocking chains drawn as a tree, use **Connection → Live Activity Monitor** (**Ctrl+Shift+A**). See [Live Activity Monitor](/explore/activity-monitor).
+:::
+
 Lists up to 1,000 requests running on the server, except the one SQL Studio uses to ask, ordered by elapsed time:
 
 | Column | Meaning |

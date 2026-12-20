@@ -138,6 +138,20 @@ pub enum Request {
         database: String,
         schema: Option<String>,
     },
+    /// The live Activity Monitor: `sessions` or Query Store's `top` queries,
+    /// sorted by `cpu`, `duration` or `reads`. Fixed, read-only SQL.
+    Monitor {
+        view: &'static str,
+        sort: &'static str,
+    },
+    /// Ends one user session after the user's confirmation. `session` is a
+    /// JSON number the driver range-checks; `login` and `since` must still
+    /// match that session, so a reused session id is never ended.
+    Kill {
+        session: i32,
+        login: String,
+        since: String,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -269,6 +283,9 @@ pub struct Reply {
     /// Export all rows: progress in partial replies, then the files written.
     #[serde(default)]
     pub exported: Option<Exported>,
+    /// The Activity Monitor's sessions or top queries.
+    #[serde(default)]
+    pub monitor: Option<crate::activity::Snapshot>,
 }
 
 /// The file formats of Query → Export all rows.
@@ -1593,6 +1610,210 @@ mod tests {
             "\"Id\",\"Name\"\r\n\"1\",\"Ana\"\r\n\"2\",\"'=Luis\"\r\n"
         );
         script(&session, "DROP TABLE #keyed;")?;
+        Ok(())
+    }
+
+    /// A raw request line, as a client other than the app could write it.
+    fn raw(session: &Bridge, line: &str) -> Result<Reply> {
+        session
+            .input
+            .lock()
+            .unwrap()
+            .write_all(format!("{line}\n").as_bytes())?;
+        let mut response = String::new();
+        session.output.lock().unwrap().read_line(&mut response)?;
+        Ok(serde_json::from_str(&response)?)
+    }
+
+    #[test]
+    fn kill_sends_the_session_as_a_json_number() -> Result<()> {
+        let request = Request::Kill {
+            session: 64,
+            login: "etl_loader".into(),
+            since: "2026-12-18T09:00:00.000".into(),
+        };
+        let json = serde_json::to_value(&request)?;
+        assert_eq!(json["op"], "kill");
+        assert!(json["session"].is_i64() && json["session"] == 64);
+        // The sample has no sessions: monitor and kill explain that SQL Server is needed.
+        let session = Bridge::open(Language::En.translator())?;
+        block_on(session.send(Request::demo()))?;
+        let reply = block_on(session.send(request))?;
+        assert!(reply.error.is_some_and(|e| e.contains("needs SQL Server")));
+        Ok(())
+    }
+
+    fn monitor(session: &Bridge) -> Result<crate::activity::Snapshot> {
+        let reply = block_on(session.send(Request::Monitor {
+            view: "sessions",
+            sort: "cpu",
+        }))?;
+        ensure!(reply.error.is_none(), "{:?}", reply.error);
+        reply.monitor.context("no snapshot")
+    }
+
+    fn spid(session: &Bridge) -> Result<i32> {
+        Ok(script(session, "SELECT @@SPID;")?.sets[0].rows[0][0]
+            .as_deref()
+            .context("no spid")?
+            .parse()?)
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_monitor_reports_a_real_blocking_pair() -> Result<()> {
+        let holder = local_server()?;
+        let waiter = local_server()?;
+        let watcher = local_server()?;
+        let (holder_id, waiter_id, own) = (spid(&holder)?, spid(&waiter)?, spid(&watcher)?);
+        // An application lock in a transaction: no table, temporary or not.
+        let resource = format!("sqlstudio-monitor-{}", std::process::id());
+        let lock = format!(
+            "BEGIN TRANSACTION;\nDECLARE @result int;\nEXEC @result = sys.sp_getapplock @Resource = N'{resource}', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;\nSELECT @result AS result;"
+        );
+        let held = script(&holder, &lock)?;
+        assert_eq!(held.sets[0].rows[0][0].as_deref(), Some("0"), "{held:?}");
+        let blocked = waiter.send(Request::Query {
+            batches: vec![lock.as_str().into()],
+        });
+        let mut found = None;
+        for _ in 0..50 {
+            let snapshot = monitor(&watcher)?;
+            if snapshot
+                .sessions
+                .iter()
+                .any(|s| s.id == waiter_id && s.blocked_by == holder_id)
+            {
+                found = Some(snapshot);
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let snapshot = found.context("the monitor never showed the blocked session")?;
+        assert_eq!(snapshot.spid, own);
+        assert!(!snapshot.limited);
+        // SQL Studio's own session is never listed.
+        assert!(snapshot.sessions.iter().all(|s| s.id != own));
+        let waiting = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == waiter_id)
+            .unwrap();
+        assert!(waiting.wait_type.starts_with("LCK_M_X"), "{waiting:?}");
+        assert!(waiting.sql.contains("sp_getapplock"), "{:?}", waiting.sql);
+        assert!(waiting.sql.contains(&resource));
+        let head = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == holder_id)
+            .unwrap();
+        assert_eq!(head.open_transactions, 1);
+        // A sleeping session shows the last batch its client sent: here the
+        // @@TRANCOUNT probe SQL Studio sends after each query.
+        assert!(
+            head.user_process && head.sql.contains("@@TRANCOUNT"),
+            "{head:?}"
+        );
+        let tree = crate::activity::blocking_tree(&snapshot.sessions);
+        assert_eq!(
+            tree.iter().map(|n| (n.id, n.depth)).collect::<Vec<_>>(),
+            [(holder_id, 0), (waiter_id, 1)]
+        );
+        // The monitor holds no transaction of its own.
+        assert_eq!(script(&watcher, "SELECT 1;")?.transactions, Some(0));
+        // Release the lock: the waiter gets it, then both roll back.
+        assert_eq!(script(&holder, "ROLLBACK;")?.transactions, Some(0));
+        let granted = block_on(blocked)?;
+        // 1: granted after waiting for the incompatible lock to be released.
+        assert_eq!(
+            granted.sets[0].rows[0][0].as_deref(),
+            Some("1"),
+            "{granted:?}"
+        );
+        assert_eq!(script(&waiter, "ROLLBACK;")?.transactions, Some(0));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_kill_takes_only_a_checked_whole_number() -> Result<()> {
+        let watcher = local_server()?;
+        let victim = local_server()?;
+        let (own, victim_id) = (spid(&watcher)?, spid(&victim)?);
+        let kill = |session: i32, login: &str, since: &str| {
+            block_on(watcher.send(Request::Kill {
+                session,
+                login: login.into(),
+                since: since.into(),
+            }))
+        };
+        let snapshot = monitor(&watcher)?;
+        let target = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == victim_id)
+            .unwrap()
+            .clone();
+        assert!(
+            kill(own, "", "")?
+                .error
+                .is_some_and(|e| e.contains("its own session"))
+        );
+        for system in [1, 50] {
+            assert!(
+                kill(system, "", "")?
+                    .error
+                    .is_some_and(|e| e.contains("whole number"))
+            );
+        }
+        // The session id alone is not enough: the login time must still match.
+        let stale = kill(victim_id, &target.login, "2001-01-01T00:00:00.000")?;
+        assert!(
+            stale
+                .error
+                .is_some_and(|e| e.contains("another connection"))
+        );
+        // Text never reaches KILL: a string, a fraction or a statement is refused.
+        for line in [
+            r#"{"op":"kill","language":"en","session":"57"}"#,
+            r#"{"op":"kill","language":"en","session":"57; SHUTDOWN WITH NOWAIT"}"#,
+            r#"{"op":"kill","language":"en","session":57.5}"#,
+            r#"{"op":"kill","language":"en","session":[57]}"#,
+        ] {
+            let reply = raw(&watcher, line)?;
+            assert!(
+                reply.error.is_some_and(|e| e.contains("whole number")),
+                "{line}"
+            );
+        }
+        let login_time = |session: &Bridge| -> Result<String> {
+            let reply = script(
+                session,
+                "SELECT CONVERT(varchar(23), login_time, 126) FROM sys.dm_exec_sessions WHERE session_id = @@SPID;",
+            )?;
+            Ok(reply.sets[0].rows[0][0].clone().unwrap_or_default())
+        };
+        assert_eq!(
+            login_time(&victim)?,
+            target.login_time,
+            "nothing was ended yet"
+        );
+        let ended = kill(victim_id, &target.login, &target.login_time)?;
+        assert!(ended.error.is_none(), "{:?}", ended.error);
+        assert!(
+            ended
+                .messages
+                .iter()
+                .any(|m| m == &format!("Session {victim_id} ended."))
+        );
+        // SqlClient reconnects a broken idle connection on its own: the
+        // session that answers now is a new one.
+        let after = script(&victim, "SELECT 1;")?;
+        assert!(
+            after.error.is_some() || login_time(&victim)? != target.login_time,
+            "the session was not ended"
+        );
+        assert!(script(&watcher, "SELECT 1;")?.error.is_none());
         Ok(())
     }
 

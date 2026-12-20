@@ -20,6 +20,7 @@ if (args is ["--check-auth"])
     Analyzer.Check();
     Edits.Check();
     ExportSink.Check();
+    KillTarget.Check();
     await Scripting.CheckColumns();
     ShowplanCheck.Check();
     PlanReader.Check();
@@ -67,7 +68,8 @@ record Request(string Op, string? Auth, string? Server, string? Database, string
                bool Progress = false, bool LimitSimple = true, string? Schema = null, string? Name = null, string? Action = null,
                string? Provider = null, string? Model = null, string? Key = null, ChatMessage[]? Messages = null,
                string? Context = null, bool Write = false, bool Agent = false, bool Share = false,
-               bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null, ExportTarget? Export = null);
+               bool ActualPlan = false, bool Statistics = false, EditChange[]? Changes = null, ExportTarget? Export = null,
+               string? View = null, string? Sort = null, JsonElement? Session = null, string? Login = null, string? Since = null);
 record Batch(string Text, int Count, int Line);
 record DbObject(string Schema, string Name, string Kind);
 record Grid(string[] Columns, List<string?[]> Rows, List<string> Kinds, bool Truncated);
@@ -108,6 +110,8 @@ sealed class Reply
     public SchemaModel.Model? Model { get; set; }
     // Export all rows: progress while the run lasts, then the files written.
     public Exported? Exported { get; set; }
+    // The live Activity Monitor's sessions or top queries.
+    public MonitorSnapshot? Monitor { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -313,6 +317,16 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                         await end.ExecuteNonQueryAsync(token);
                     }
                     break;
+                case "monitor" when db is SqlConnection server:
+                    await Monitor(server, request, token);
+                    break;
+                case "kill" when db is SqlConnection server:
+                    // Only after the app's confirmation, and its Production check on Production.
+                    await Kill(server, request, token);
+                    break;
+                case "monitor" or "kill" when db is SqliteConnection:
+                    throw new InvalidOperationException(T("The Activity Monitor needs SQL Server. The SQLite sample has no sessions to watch.",
+                        "El monitor de actividad requiere SQL Server. El ejemplo SQLite no tiene sesiones que observar."));
                 case "plan" when db is SqlConnection server:
                     await EstimatedPlan(server, request.Batches ?? [], batch => (firstLine, running) = (batch.Line, batch.Text), token);
                     break;

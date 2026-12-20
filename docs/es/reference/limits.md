@@ -31,6 +31,9 @@ SQL Studio pone un tope a todo lo que lee, guarda o envía, para que un resultad
 | Activar `SHOWPLAN_XML`, `STATISTICS XML` o `STATISTICS IO, TIME` | 15 segundos |
 | Volver a desactivarlos | 5 segundos. Si falla, SQL Studio cierra la sesión en lugar de dejarla en ese modo. |
 | Leer `@@TRANCOUNT` después de una ejecución | 5 segundos |
+| Una actualización del monitor de actividad en vivo: sus sesiones o su comprobación de permisos | 10 segundos |
+| Una actualización de las consultas principales del monitor de actividad en vivo | 30 segundos |
+| **Terminar sesión…**: la comprobación de la sesión y luego `KILL` | 10 segundos y luego 30 segundos |
 | `CREATE DATABASE` desde **Nueva base de datos** | 180 segundos |
 | Abrir una conexión con autenticación de Windows o de SQL Server | 15 segundos |
 | Abrir una conexión con Microsoft Entra ID o Azure SQL | 120 segundos, para dejar tiempo al inicio de sesión y a la MFA |
@@ -118,6 +121,17 @@ Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenam
 | Resumen del plan enviado con **Explicar** | 16 KiB, marcado cuando se recorta |
 | Referencias para **Comparar con la referencia** | Una a la vez, solo en memoria, sin su XML |
 
+## Monitor de actividad en vivo
+
+| Qué | Límite |
+| --- | --- |
+| Intervalo de actualización | 2, 5 o 10 segundos. 5 de forma predeterminada. |
+| Sesiones por actualización | 500 |
+| Texto SQL por sesión o consulta | Los primeros 65 536 caracteres |
+| Consultas principales | 50, de las últimas 24 horas |
+| Identificadores de sesión que admite **Terminar sesión…** | De 51 a 32 767, nunca la propia sesión de SQL Studio ni una sesión del sistema |
+
+Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
 
 ## Asistente de IA
 

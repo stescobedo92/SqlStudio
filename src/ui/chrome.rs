@@ -294,6 +294,18 @@ impl Canvas<'_> {
                 "Save the selected plan as a .sqlplan file",
                 "Guardar el plan seleccionado como archivo .sqlplan",
             )),
+            Cmd::Monitor(crate::studio::monitor::Mon::Kill) => Some(t(
+                "End the selected session. SQL Studio asks first",
+                "Terminar la sesión seleccionada. SQL Studio pregunta antes",
+            )),
+            Cmd::Monitor(crate::studio::monitor::Mon::OpenSql) => Some(t(
+                "Insert this SQL in a new tab. SQL Studio never runs it",
+                "Insertar este SQL en una pestaña nueva. SQL Studio nunca lo ejecuta",
+            )),
+            Cmd::Monitor(crate::studio::monitor::Mon::Pause) => Some(t(
+                "Pause or resume the automatic refresh",
+                "Pausar o reanudar la actualización automática",
+            )),
             Cmd::PlanPin => Some(t(
                 "Keep this plan in memory to compare a later plan with it",
                 "Guardar este plan en memoria para comparar con él uno posterior",

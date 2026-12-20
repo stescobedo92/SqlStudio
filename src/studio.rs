@@ -19,6 +19,7 @@ pub mod export;
 mod find;
 mod format;
 mod gate;
+pub mod monitor;
 mod plan;
 mod safety;
 pub mod snippets;
@@ -240,6 +241,8 @@ pub enum Cmd {
     ExportAll,
     /// A format in the Export all rows dialog.
     ExportFormat(sql_studio::db::ExportFormat),
+    /// Connection → Live Activity Monitor (Ctrl+Shift+A) and its controls.
+    Monitor(monitor::Mon),
 }
 
 #[derive(Default)]
@@ -481,6 +484,8 @@ pub struct Document {
     pub export: Option<export::Pending>,
     /// The export of the last run: rows written so far, or its files.
     pub exporting: Option<export::Progress>,
+    /// Set for the Activity Monitor's tab, which has no editor of its own.
+    pub monitor: Option<Box<monitor::Monitor>>,
 }
 
 impl Document {
@@ -512,6 +517,7 @@ impl Document {
             chart: ChartState::default(),
             export: None,
             exporting: None,
+            monitor: None,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {

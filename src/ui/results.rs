@@ -57,6 +57,10 @@ impl Canvas<'_> {
         }
         let t = s.t();
         let doc = s.doc();
+        // The Activity Monitor's tab draws its own list here.
+        if doc.monitor.is_some() {
+            return;
+        }
         let x = m.x;
         let y = m.split;
         self.rect(r(x, y, m.w - x, m.end - y), SURFACE);

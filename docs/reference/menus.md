@@ -45,7 +45,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **AI chat** | | Shows or hides the AI chat panel on the right. Checked while open. |
 | **Git repository** | | Shows or hides the Git panel on the right. Checked while open. |
 | **Object Explorer Details** | | Opens a report of the database's objects in a new tab. |
-| **Activity Monitor** | | Opens a report of the server's running requests. Not available on the SQLite sample. |
+| **Activity Monitor** | | Opens a report of the server's running requests. Not available on the SQLite sample. For a view that refreshes by itself, use **Connection → Live Activity Monitor**. |
 | **Object Explorer** | F8 | Shows or hides the tree on the left. |
 | **Results pane** | Ctrl+R | Shows or hides the pane under the editor. |
 | **Results** | | Shows the grid of the current result set. |
@@ -105,6 +105,7 @@ The last five items are available only while a repository is open and no Git ope
 | **Disconnect** / **Reconnect** | **Disconnect** ends the session and keeps the profile and tabs. While disconnected, the item reads **Reconnect**. |
 | **Delete connection…** | Asks for confirmation, then removes the saved profile, its saved SQL password and its tabs. The server is not touched. |
 | **Compare schemas…** | Compares two SQL Server databases or schemas and opens a sync script in a new tab, without running it. See [Compare schemas](/explore/schema-compare). |
+| **Live Activity Monitor** | **Ctrl+Shift+A**. Opens a tab that refreshes the server's sessions, blocking chains and top queries. Not available on the SQLite sample. See [Live Activity Monitor](/explore/activity-monitor). |
 | **Open local sample** | Opens the **Local sample (SQLite)** connection, adding it back if you deleted it. |
 
 ## Help

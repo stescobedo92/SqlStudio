@@ -31,6 +31,9 @@ SQL Studio bounds everything it reads, keeps or sends, so a huge result, plan or
 | Turning `SHOWPLAN_XML`, `STATISTICS XML` or `STATISTICS IO, TIME` on | 15 seconds |
 | Turning them off again | 5 seconds. If that fails, SQL Studio closes the session instead of leaving it in that mode. |
 | Reading `@@TRANCOUNT` after a run | 5 seconds |
+| A refresh of the Live Activity Monitor: its sessions, or its permission check | 10 seconds |
+| A refresh of the Live Activity Monitor's top queries | 30 seconds |
+| **Kill session…**: the check of the session, then `KILL` | 10 seconds, then 30 seconds |
 | `CREATE DATABASE` from **New Database** | 180 seconds |
 | Opening a connection with Windows or SQL Server authentication | 15 seconds |
 | Opening a connection with Microsoft Entra ID or Azure SQL | 120 seconds, to leave time for sign-in and MFA |
@@ -118,6 +121,17 @@ The oldest conversations expire first. See [Files and storage](/reference/files)
 | Plan summary sent with **Explain** | 16 KiB, marked when it is cut |
 | Baselines for **Compare with baseline** | One at a time, in memory only, without its XML |
 
+## Live Activity Monitor
+
+| What | Limit |
+| --- | --- |
+| Refresh interval | 2, 5 or 10 seconds. 5 by default. |
+| Sessions per refresh | 500 |
+| SQL text per session or query | The first 65,536 characters |
+| Top queries | 50, over the last 24 hours |
+| Session ids **Kill session…** accepts | 51 to 32,767, never SQL Studio's own session or a system session |
+
+See [Live Activity Monitor](/explore/activity-monitor).
 
 ## AI assistant
 

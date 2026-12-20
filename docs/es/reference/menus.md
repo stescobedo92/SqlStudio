@@ -45,7 +45,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Chat de IA** | | Muestra u oculta el panel del chat de IA a la derecha. Marcado mientras está abierto. |
 | **Repositorio Git** | | Muestra u oculta el panel de Git a la derecha. Marcado mientras está abierto. |
 | **Detalles de objetos** | | Abre en una pestaña nueva un informe de los objetos de la base de datos. |
-| **Monitor de actividad** | | Abre un informe de las solicitudes en ejecución del servidor. No está disponible en el ejemplo SQLite. |
+| **Monitor de actividad** | | Abre un informe de las solicitudes en ejecución del servidor. No está disponible en el ejemplo SQLite. Para una vista que se actualiza sola, usa **Conexión → Monitor de actividad en vivo**. |
 | **Explorador de objetos** | F8 | Muestra u oculta el árbol de la izquierda. |
 | **Panel de resultados** | Ctrl+R | Muestra u oculta el panel bajo el editor. |
 | **Resultados** | | Muestra la cuadrícula del conjunto de resultados actual. |
@@ -105,6 +105,7 @@ Los cinco últimos elementos solo están disponibles con un repositorio abierto 
 | **Desconectar** / **Reconectar** | **Desconectar** cierra la sesión y conserva el perfil y las pestañas. Sin conexión, el elemento dice **Reconectar**. |
 | **Eliminar conexión…** | Pide confirmación y luego borra el perfil guardado, su contraseña SQL guardada y sus pestañas. No toca el servidor. |
 | **Comparar esquemas…** | Compara dos bases de datos o esquemas de SQL Server y abre un script de sincronización en una pestaña nueva, sin ejecutarlo. Consulta [Comparar esquemas](/es/explore/schema-compare). |
+| **Monitor de actividad en vivo** | **Ctrl+Shift+A**. Abre una pestaña que actualiza las sesiones, las cadenas de bloqueo y las consultas principales del servidor. No está disponible en el ejemplo SQLite. Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor). |
 | **Abrir ejemplo local** | Abre la conexión **Ejemplo local (SQLite)** y la vuelve a agregar si la habías eliminado. |
 
 ## Ayuda

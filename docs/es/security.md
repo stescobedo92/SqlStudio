@@ -22,6 +22,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada, comparación de planes que nunca ejecuta nada |
 | Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
 | Comparación de esquemas | Consultas fijas al catálogo con los nombres como parámetros; el script de sincronización solo se abre en una pestaña y nunca se ejecuta; eliminaciones y pérdida de datos comentadas hasta que las incluyas |
+| Terminar sesiones | Dos confirmaciones en Producción; nunca la propia sesión de SQL Studio ni una sesión del sistema; `KILL` construido solo a partir de un número entero comprobado |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
 | Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar**, **CSV**, **Copiar datos del gráfico** y **Exportar todas las filas**; el texto de Excel nunca es una fórmula; archivos escritos en un archivo temporal oculto y movidos a su lugar solo si todo sale bien |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
@@ -156,6 +157,11 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 
 ### Terminar sesiones {#ending-sessions}
 
+El [monitor de actividad en vivo](/es/explore/activity-monitor) lee las sesiones con consultas fijas de DMV, de solo lectura y con parámetros, nunca mantiene una transacción y nunca muestra la propia sesión de SQL Studio. Sus actualizaciones solo se ejecutan mientras su pestaña está en pantalla y ceden el paso a tus propias consultas. **Terminar sesión…** es la única acción que cambia algo:
+
+- Pregunta antes, con el identificador de la sesión, el inicio de sesión, el equipo, el programa, la base de datos, el estado y las transacciones abiertas. En una conexión de **Producción** vuelve a preguntar, con el distintivo de Producción, el servidor y la base de datos.
+- Rechaza la propia sesión de SQL Studio y las sesiones del sistema (identificador 50 o menor, o que no son un proceso de usuario), en la aplicación y otra vez en el controlador.
+- `KILL` no admite parámetros, así que es la única instrucción que SQL Studio construye a partir de un valor. El controlador la construye solo a partir de un número JSON que contenga un entero de 51 a 32 767, y rechaza textos, fracciones y exponentes. Antes de `KILL`, comprueba con parámetros que la sesión siga siendo una sesión de usuario con el inicio de sesión y la hora de inicio de sesión que confirmaste, para no terminar nunca un identificador de sesión que reutilizó una conexión nueva.
 
 ### Lo que nunca se ejecuta solo
 
@@ -169,6 +175,7 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 - Un gráfico solo lee las filas que la cuadrícula ya cargó y nunca consulta el servidor.
 - **Comparar esquemas** lee los dos lados con consultas `SELECT` fijas sobre las vistas de catálogo. Los nombres de la base de datos y del esquema viajan como parámetros, nunca como texto SQL, y no se lee una conexión ocupada o con una transacción abierta.
 - El **script de sincronización** de esquemas se abre como texto en una pestaña nueva de la conexión de destino y nunca se ejecuta solo. `DROP TABLE`, `DROP COLUMN`, los cambios que reducen un tipo y cualquier otra eliminación quedan comentados, con una advertencia en cada cambio que puede perder datos, salvo que marques **Incluir eliminaciones y cambios con pérdida de datos**. Cuando ejecutas el script, pasa por el análisis de T-SQL y la protección de Producción como cualquier otro script. Consulta [Comparar esquemas](/es/explore/schema-compare).
+- **Abrir SQL en pestaña nueva** en el monitor de actividad en vivo inserta el SQL de una sesión como texto.
 
 ## Confianza en Git {#git-trust}
 

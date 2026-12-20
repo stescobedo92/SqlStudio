@@ -182,6 +182,17 @@ See [Command palette](/editor/palette).
 | **Ctrl+C** | **⌘C** | **Copy SQL** of the selected entry (or the selected search text) |
 | **Esc** | **Esc** | Close the dialog |
 
+## Live Activity Monitor
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **Ctrl+Shift+A** | **⌘⇧A** | Open **Connection → Live Activity Monitor**, or switch to its tab |
+| **Up** / **Down**, **Page Up** / **Page Down**, **Home** / **End** | Same keys | Select a session or query |
+| **F5** | **F5** | Refresh now, and resume a paused monitor |
+| **Ctrl+C** | **⌘C** | **Copy SQL** of the selected row |
+
+Typing on the monitor's tab edits nothing. See [Live Activity Monitor](/explore/activity-monitor).
+
 ## AI chat
 
 | Shortcut | macOS | Action |

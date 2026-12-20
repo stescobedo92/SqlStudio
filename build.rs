@@ -40,6 +40,7 @@ fn main() {
         "Edits.cs",
         "Export.cs",
         "ExportRun.cs",
+        "Activity.cs",
         "SqlBridge.csproj",
         "packages.lock.json",
     ] {

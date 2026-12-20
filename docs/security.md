@@ -22,6 +22,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run, plan comparison that never runs |
 | Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
 | Schema compare | Fixed catalog queries with names as parameters; the sync script only opens in a tab and never runs; drops and data loss commented out until you include them |
+| Ending sessions | Two confirmations on Production; never SQL Studio's own or a system session; `KILL` built only from a checked whole number |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
 | Exports | Formula-like cells neutralized in **Copy**, **CSV**, **Copy chart data** and **Export all rows**; Excel text never a formula; files written to a hidden temporary file and moved into place only on success |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
@@ -156,6 +157,11 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 
 ### Ending sessions {#ending-sessions}
 
+The [Live Activity Monitor](/explore/activity-monitor) reads sessions with fixed, read-only DMV queries with parameters, never holds a transaction, and never lists SQL Studio's own session. Its refreshes run only while its tab is on screen and make way for your own queries. **Kill session…** is the one action that changes anything:
+
+- It asks first, naming the session id, login, host, program, database, status and open transactions. On a **Production** connection it asks a second time, with the Production badge, the server and the database.
+- It refuses SQL Studio's own session and system sessions (id 50 or lower, or not a user process), in the app and again in the driver.
+- `KILL` cannot take a parameter, so it is the only statement SQL Studio builds from a value. The driver builds it only from a JSON number holding a whole number from 51 to 32,767, and refuses text, fractions and exponents. Before `KILL`, it checks with parameters that the session is still a user session with the login and login time you confirmed, so a session id a new connection reused is never ended.
 
 ### Things that never run by themselves
 
@@ -169,6 +175,7 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 - A chart reads only the rows the grid already loaded and never queries the server.
 - **Compare schemas** reads both sides with fixed `SELECT` queries on the catalog views. The database and schema names travel as parameters, never as SQL text, and a connection that is busy or has an open transaction is not read.
 - The schema **sync script** opens as text in a new tab of the target connection and never runs by itself. `DROP TABLE`, `DROP COLUMN`, narrowing type changes and every other drop are commented out, with a warning for each change that can lose data, unless you tick **Include drops and changes that lose data**. When you run the script, it goes through the T-SQL analysis and the Production guard like any other script. See [Compare schemas](/explore/schema-compare).
+- **Open SQL in new tab** in the Live Activity Monitor inserts a session's SQL as text.
 
 ## Git trust {#git-trust}
 

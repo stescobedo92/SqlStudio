@@ -184,6 +184,17 @@ Consulta [Paleta de comandos](/es/editor/palette).
 | **Ctrl+C** | **⌘C** | **Copiar SQL** de la entrada seleccionada (o el texto seleccionado de la búsqueda) |
 | **Esc** | **Esc** | Cierra el diálogo |
 
+## Monitor de actividad en vivo
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **Ctrl+Shift+A** | **⌘⇧A** | Abre **Conexión → Monitor de actividad en vivo**, o pasa a su pestaña |
+| **Arriba** / **Abajo**, **Re Pág** / **Av Pág**, **Inicio** / **Fin** | Las mismas teclas | Seleccionan una sesión o una consulta |
+| **F5** | **F5** | Actualiza ahora y reanuda un monitor en pausa |
+| **Ctrl+C** | **⌘C** | **Copiar SQL** de la fila seleccionada |
+
+Escribir en la pestaña del monitor no edita nada. Consulta [Monitor de actividad en vivo](/es/explore/activity-monitor).
+
 ## Chat de IA
 
 | Atajo | macOS | Acción |

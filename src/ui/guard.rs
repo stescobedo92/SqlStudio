@@ -77,7 +77,7 @@ impl Canvas<'_> {
         x
     }
 
-    fn danger(&mut self, a: Area, title: &str, cmd: Cmd) {
+    pub(super) fn danger(&mut self, a: Area, title: &str, cmd: Cmd) {
         self.round(
             a,
             if self.hot(cmd) {
@@ -97,7 +97,7 @@ impl Canvas<'_> {
         self.hit(a, cmd);
     }
 
-    fn dialog(&mut self, h: f32) -> (f32, f32, f32) {
+    pub(super) fn dialog(&mut self, h: f32) -> (f32, f32, f32) {
         let w = (self.m.w - 24.).min(500.);
         let x = ((self.m.w - w) / 2.).round();
         let y = ((self.m.h - h) / 2.).round();
