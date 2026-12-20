@@ -202,6 +202,26 @@ fn write(dir: &Path, profiles: &[&Profile]) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// A saved password is found again only if this key keeps its exact text.
+    /// The expected value comes from Python's hashlib over the same bytes, so a
+    /// hashing crate update that changed it would strand every saved password.
+    #[test]
+    fn saved_password_keys_keep_their_exact_text() {
+        let profile = Profile {
+            auth: Auth::Sql,
+            server: "sql.example.test".into(),
+            database: "Ventas".into(),
+            user: "lector".into(),
+            trust: true,
+            remember_password: true,
+            environment: Environment::None,
+        };
+        assert_eq!(
+            profile.credential_key(),
+            "47f09e6cd00d81d86876ef444e5d7543db7eee57fd9fe5f79b938bee291ef3d3"
+        );
+    }
+
     #[test]
     fn round_trip_profiles_and_delete_last_including_sample() -> Result<()> {
         let temp = tempfile::tempdir()?;

@@ -254,6 +254,47 @@ fn update_archive<T: Serialize + serde::de::DeserializeOwned>(
 mod tests {
     use super::*;
 
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Saved chats belong to a connection by this hash. The expected value comes
+    /// from Python's hashlib, so a hashing crate update can't silently orphan them.
+    #[test]
+    fn chat_scopes_keep_their_exact_bytes() {
+        let profile = Profile {
+            auth: crate::db::Auth::Sql,
+            server: "sql.example.test".into(),
+            user: "lector".into(),
+            ..Profile::demo()
+        };
+        assert_eq!(
+            scope(&profile, "Ventas").to_vec(),
+            hex("639ebb8fae1ee0a8be329db8f2522f579eb536a005c04043f6abf190be65ffe1")
+        );
+    }
+
+    /// Archives written by earlier versions must open after a cipher crate
+    /// update. The ciphertext comes from PyCryptodome's XChaCha20-Poly1305, an
+    /// independent implementation, for a fixed key, nonce and archive text.
+    #[test]
+    fn archives_from_earlier_versions_still_open() {
+        let key = hex("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
+        let nonce = hex("404142434445464748494a4b4c4d4e4f5051525354555657");
+        let text = br#"[{"title":"Pregunta sensible","sql":"SELECT 1"}]"#;
+        let sealed = hex(concat!(
+            "aa7751803284983fd928558384cbfa205c33134e7621f29fa3d8996960792fbb",
+            "71503247093eda317490b5695fb12307e53f451896a312119f94a0538160b5c7"
+        ));
+        let cipher = XChaCha20Poly1305::new_from_slice(&key).unwrap();
+        let nonce = XNonce::from_slice(&nonce);
+        assert_eq!(cipher.decrypt(nonce, sealed.as_slice()).unwrap(), text);
+        assert_eq!(cipher.encrypt(nonce, text.as_slice()).unwrap(), sealed);
+    }
+
     fn save(id: u8, updated: i64) -> Change {
         Change::Save(Session {
             id: [id; 16],
