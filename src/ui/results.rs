@@ -245,6 +245,7 @@ impl Canvas<'_> {
                 Cmd::CopyGrid,
                 DIM,
             );
+            let mut right = m.w - 44.;
             if let Some(line) = s.error_target() {
                 let label = format!("{} {}", t("Go to line", "Ir a la línea"), line + 1);
                 let w = if tiny { 34. } else { 182. };
@@ -254,6 +255,24 @@ impl Canvas<'_> {
                         "chevron-right.svg",
                         if tiny { "" } else { &label },
                         Cmd::GoToError,
+                        BLUE,
+                    );
+                    right -= w + 6.;
+                }
+            }
+            // A failed run's error can go to the assistant, which sends nothing yet.
+            if s.explainable().is_some() {
+                let w = if tiny || compact { 34. } else { 214. };
+                if right - w > tx + 100. {
+                    self.tool(
+                        r(right - w, y + 4., w, 28.),
+                        "sparkles.svg",
+                        if tiny || compact {
+                            ""
+                        } else {
+                            t("Explain with assistant", "Explicar con el asistente")
+                        },
+                        Cmd::Tool(Tool::ExplainError),
                         BLUE,
                     );
                 }

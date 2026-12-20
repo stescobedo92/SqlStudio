@@ -129,6 +129,7 @@ El botón de copiar, a la derecha de **Mensajes**, copia todo su contenido.
 - La barra de estado se vuelve roja y muestra **Error en la operación**.
 - **Mensajes** se abre con el error. Un error de SQL Server empieza por `SQL Server`, el número de error y, cuando se conoce, la línea, seguidos del mensaje del servidor.
 - Cuando SQL Studio puede situar el error en una línea de tu script, **Mensajes** ofrece **Ir a la línea**. Consulta [Ir a la línea de un error de SQL Server](/es/editor/find-replace#ir-a-la-linea-de-un-error-de-sql-server).
+- **Explicar con el asistente** abre el chat de IA con el error y el SQL ejecutado adjuntos. No se envía nada hasta que pulsas **Enviar**. Consulta [Explicar un error](/es/ai/explain-error).
 - SQL Studio no envía los lotes posteriores al que falló. Los conjuntos de resultados que llegaron antes del error siguen disponibles en **Resultados**.
 
 ## Una operación por conexión

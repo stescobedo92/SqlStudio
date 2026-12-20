@@ -129,6 +129,7 @@ The copy button at the right of **Messages** copies all of it.
 - The status bar turns red and shows **Operation failed**.
 - **Messages** opens with the error. A SQL Server error starts with `SQL Server`, the error number and, when known, the line, followed by the server's message.
 - When SQL Studio can map the error to a line of your script, **Messages** offers **Go to line**. See [Go to line from a SQL Server error](/editor/find-replace#go-to-line-from-a-sql-server-error).
+- **Explain with assistant** opens the AI chat with the error and the SQL that ran attached. Nothing is sent until you press **Send**. See [Explain an error](/ai/explain-error).
 - SQL Studio doesn't send the batches after the failing one. Result sets that arrived before the error stay available under **Results**.
 
 ## One operation per connection

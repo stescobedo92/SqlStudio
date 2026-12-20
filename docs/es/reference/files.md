@@ -159,7 +159,7 @@ Si el almacén está bloqueado o no está disponible, SQL Studio sigue funcionan
 Las preguntas y respuestas de IA completadas, guardadas por conexión y base de datos. Consulta [Configurar el asistente](/es/ai/) y [Controlar el acceso a tus datos](/es/ai/privacy).
 
 - **Contenido:** de cada conversación, la pregunta inicial, los intercambios, el proveedor, el modelo, el modo y la hora. Las conversaciones se agrupan por un hash del método de inicio de sesión, el servidor, el usuario y la base de datos.
-- **Excluido:** los adjuntos de SQL y de planes, las cuadrículas de resultados, las autorizaciones, las credenciales de la cuenta y los ajustes de API.
+- **Excluido:** los adjuntos de SQL, de planes y de errores, las cuadrículas de resultados, las autorizaciones, las credenciales de la cuenta y los ajustes de API.
 - **Límites:** 50 conversaciones y 8 MiB de texto en total; 100 intercambios y 1 MiB por conversación. Las entradas más antiguas caducan primero.
 - **Cifrado:** XChaCha20-Poly1305 con un nonce aleatorio nuevo en cada escritura, usando la clave `chat-history-v1`. Las escrituras van a un archivo temporal que sustituye el archivo de una vez. `chat-history.lock` ordena el acceso entre ventanas y procesos.
 

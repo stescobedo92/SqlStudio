@@ -32,7 +32,7 @@ A lo que recibe cada proveedor se le aplican sus propios términos y políticas 
 | Tu mensaje | Hasta 96 000 bytes. |
 | Conversación reciente | Hasta cinco intercambios anteriores (preguntas y respuestas) del chat de esta pestaña. Los más antiguos se descartan primero para no pasar de unos 96 000 caracteres. Un chat que empezó en otra base de datos no se arrastra. |
 | Dialecto | `SQL Server` o `SQLite`. |
-| Adjunto, si elegiste uno | La pestaña actual o la selección (hasta 32 KiB), o un resumen del plan de ejecución (hasta 16 KiB). |
+| Adjunto, si elegiste uno | La pestaña actual o la selección (hasta 32 KiB), un resumen del plan de ejecución (hasta 16 KiB) o el error de una ejecución con el SQL ejecutado (hasta 8 KiB de error y 16 KiB de SQL). |
 
 Lo demás que se envía depende del modo.
 
@@ -87,6 +87,10 @@ En los dos casos, el seguimiento lleva tu pregunta original, el SQL y una vista 
 
 **Explicar** en la pestaña **Plan** adjunta un resumen en texto del plan, nunca su XML. Los recuentos reales de filas y los valores de los parámetros (compilados y en ejecución) se retienen salvo que marques la opción de compartir en la autorización de la tarea, que entonces dice **Enviar 5 filas × 6 columnas por resultado, conteos y parámetros del plan**. Consulta [Explicar un plan](/es/performance/explain#what-the-provider-receives).
 
+## Errores
+
+**Explicar con el asistente** en **Mensajes** adjunta el error tal como lo muestra **Mensajes** y el SQL ejecutado: el lote que falló cuando SQL Server indica su línea y, si no, la selección o el script completo. Nunca las filas de la ejecución ni sus demás mensajes. Consulta [Explicar un error](/es/ai/explain-error#que-recibe-el-proveedor).
+
 ## Qué puede deducir aun así el modelo {#what-the-model-can-still-infer}
 
 Retener los valores no deja ciego al modelo. Incluso sin compartir, puede saber:
@@ -127,7 +131,7 @@ Cargar un chat nunca envía un prompt ni ejecuta SQL. Un chat restaurado no trae
 
 | Se guarda | Nunca se guarda |
 | --- | --- |
-| Tus preguntas y las respuestas del asistente, como texto | Los adjuntos de SQL y de planes |
+| Tus preguntas y las respuestas del asistente, como texto | Los adjuntos de SQL, de planes y de errores |
 | El proveedor, el modelo y el modo | Las cuadrículas de resultados y las vistas previas |
 | La hora del último cambio | Los pasos de **Actividad** |
 | A qué conexión y base de datos pertenece el chat, como un hash SHA-256 del método de inicio de sesión, el servidor, el usuario y la base de datos | Las autorizaciones |

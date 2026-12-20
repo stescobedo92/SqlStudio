@@ -146,4 +146,5 @@ A model ID can have up to 128 characters, without spaces. For ChatGPT and Claude
 
 - Ask questions and run reviewed SQL in [Ask mode](/ai/ask).
 - Let the assistant query your database in [Agent tasks](/ai/agent).
+- Ask why a run failed with [Explain an error](/ai/explain-error).
 - Read [Privacy](/ai/privacy) before you share results.

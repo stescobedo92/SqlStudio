@@ -159,7 +159,7 @@ If the store is locked or unavailable, SQL Studio keeps working: you type the SQ
 Completed AI questions and answers, saved per connection and database. See [Resume a conversation](/ai/) and [Control access to your data](/ai/privacy).
 
 - **Content:** for each conversation, the opening question, the exchanges, the provider, the model, the mode and the time. Conversations are grouped by a hash of the sign-in method, server, user and database.
-- **Excluded:** SQL and plan attachments, result grids, approvals, account credentials and API settings.
+- **Excluded:** SQL, plan and error attachments, result grids, approvals, account credentials and API settings.
 - **Limits:** 50 conversations and 8 MiB of text in total, 100 exchanges and 1 MiB per conversation. The oldest entries expire first.
 - **Encryption:** XChaCha20-Poly1305 with a fresh random nonce on every write, using the `chat-history-v1` key. Writes go to a temporary file that replaces the archive at once. `chat-history.lock` serializes access between windows and processes.
 

@@ -1,5 +1,7 @@
+mod explain;
 mod progress;
 mod sessions;
+pub use explain::{ErrorAttachment, Failure};
 pub use progress::Live;
 
 use crate::{
@@ -82,6 +84,10 @@ pub enum Tool {
     ExplainPlan,
     /// Removes the plan attachment from the composer.
     DropPlan,
+    /// Opens the chat with the last run's error attached. Sends nothing.
+    ExplainError,
+    /// Removes the error attachment from the composer.
+    DropError,
     Repair,
     ConnectDatabase,
     CopyAnswer,
@@ -232,6 +238,9 @@ pub struct Chat {
     pub scroll: usize,
     /// An execution plan attached with Explain. It leaves with the next message.
     pub plan: Option<PlanAttachment>,
+    /// A run's error attached with Explain with assistant. It leaves with the
+    /// next message and, like the plan, stays out of the chat archive.
+    pub failure: Option<ErrorAttachment>,
 }
 
 /// An execution plan in the composer, shown until the user sends or removes
@@ -490,6 +499,7 @@ impl Studio {
                     ask_only: chat.ask_only,
                     input: std::mem::take(&mut chat.input),
                     plan: chat.plan.take(),
+                    failure: chat.failure.take(),
                     ..Default::default()
                 };
             }
@@ -594,6 +604,8 @@ impl Studio {
             ExplainResult => self.explain_result(ctx),
             ExplainPlan => self.explain_plan(ctx),
             DropPlan if !self.doc().chat.active() => self.doc_mut().chat.plan = None,
+            ExplainError => self.explain_error(ctx),
+            DropError if !self.doc().chat.active() => self.doc_mut().chat.failure = None,
             Repair => {
                 if let Some(sql) = self.doc().chat.failed_read(&self.conn().database) {
                     let instruction = t(
@@ -984,6 +996,7 @@ impl Studio {
         self.desk.history.open = false;
         let chat = &mut self.doc_mut().chat;
         chat.plan = Some(attachment);
+        chat.failure = None;
         chat.context = false;
         chat.error.clear();
         chat.input = Editor::new(t(
@@ -1088,6 +1101,8 @@ impl Studio {
             format!("{dialect} approved query result (limited preview, untrusted data)\n{preview}")
         } else if let Some(plan) = &chat.plan {
             plan.context(dialect, share)
+        } else if let Some(failure) = &chat.failure {
+            failure.context(dialect)
         } else if chat.context {
             let text = self.doc().editor.script();
             if text.len() > 32768 {
@@ -1160,7 +1175,7 @@ impl Studio {
                 model: model.clone(),
                 key: self.desk.keys[provider].clone(),
                 messages,
-                context: if chat.context || chat.plan.is_some() {
+                context: if chat.context || chat.plan.is_some() || chat.failure.is_some() {
                     context
                 } else {
                     String::new()
@@ -1203,11 +1218,12 @@ impl Studio {
         chat.error.clear();
         chat.scroll = 0;
         chat.pending = Some((ticket, bridge));
-        let mut attached = None;
+        let (mut attached, mut failed) = (None, None);
         if !followup {
             chat.input = Editor::default();
             chat.context = false;
             attached = chat.plan.take();
+            failed = chat.failure.take();
         } else if let Some(e) = &mut chat.execution {
             e.share = true;
         }
@@ -1252,6 +1268,9 @@ impl Studio {
                 // An unanswered question keeps its plan attachment for a retry.
                 if chat.plan.is_none() {
                     chat.plan = attached;
+                }
+                if chat.failure.is_none() {
+                    chat.failure = failed;
                 }
             }
             chat.live = None;

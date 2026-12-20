@@ -949,7 +949,7 @@ impl Canvas<'_> {
             }
         }
         let check = r(x, y + 40., 15., 15.);
-        let attached = chat.context || chat.plan.is_some();
+        let attached = chat.context || chat.plan.is_some() || chat.failure.is_some();
         self.round(check, if attached { PRIMARY } else { BORDER }, 3.);
         if attached {
             self.icon(x + 1., y + 41., "check.svg", WHITE, 13.);
@@ -984,6 +984,40 @@ impl Canvas<'_> {
                     t(
                         "Actual counts and parameters go only if you share results.",
                         "Conteos reales y parámetros: solo si compartes resultados.",
+                    ),
+                    DIM,
+                    12.,
+                    false,
+                );
+            }
+        } else if let Some(failure) = &chat.failure {
+            // The error and the SQL that ran, until sent or removed.
+            self.icon(x + 23., y + 39., "terminal.svg", RED, 15.);
+            self.text(
+                r(x + 44., y + 37., w - 45., 21.),
+                format!(
+                    "{} · {} · {:.1} KiB",
+                    failure.header(),
+                    failure.tab,
+                    failure.bytes as f32 / 1024.
+                ),
+                INK,
+                13.,
+                false,
+            );
+            if !chat.active() {
+                self.hit(r(x, y + 34., w, 26.), Cmd::Tool(Tool::DropError));
+            }
+            if chat.error.is_empty()
+                && chat.live.is_none()
+                && !chat.running()
+                && chat.last().is_none()
+            {
+                self.text(
+                    r(x, y + 6., w, 20.),
+                    t(
+                        "The error and the SQL that ran go with your message.",
+                        "El error y el SQL ejecutado van con tu mensaje.",
                     ),
                     DIM,
                     12.,

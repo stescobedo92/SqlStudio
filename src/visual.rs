@@ -969,6 +969,49 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             s.handle_action(&Input::Key(plain("escape")), ctx);
             ensure!(s.palette.is_none());
         }
+        "explain-error-run" => {
+            press(s, ctx, Cmd::New);
+            s.handle_action(&Input::Text("SELECT Nope FROM Sales;".into()), ctx);
+            execute(s, ctx);
+        }
+        "explain-error" => {
+            use crate::workbench::{AccountState, Panel, Tool};
+            let failure = s
+                .explainable()
+                .ok_or_else(|| anyhow::anyhow!("No failure"))?;
+            ensure!(failure.sql == "SELECT Nope FROM Sales;" && !failure.batch);
+            ensure!(matches!(s.doc().output, crate::studio::Output::Messages));
+            // Claude is signed out here: the panel shows how to sign in.
+            press(s, ctx, Cmd::Tool(Tool::Agent(1)));
+            press(s, ctx, Cmd::Tool(Tool::ExplainError));
+            let chat = &s.doc().chat;
+            ensure!(s.desk.panel == Some(Panel::Chat));
+            ensure!(s.desk.accounts[1].state == AccountState::SignedOut);
+            ensure!(chat.input.text == "Explain this error and how to fix it");
+            ensure!(
+                chat.failure
+                    .as_ref()
+                    .is_some_and(|f| f.sql.contains("Nope"))
+            );
+            // Nothing was sent.
+            ensure!(!chat.active() && chat.turns.is_empty());
+        }
+        "explain-error-ready" => {
+            use crate::workbench::Tool;
+            // Ollama needs no sign-in. The attachment stays with the new provider.
+            press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+            let chat = &s.doc().chat;
+            ensure!(chat.failure.is_some() && !chat.active() && chat.turns.is_empty());
+            ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+        }
+        "explain-error-closed" => {
+            use crate::workbench::{Panel, Tool};
+            press(s, ctx, Cmd::Tool(Tool::DropError));
+            ensure!(s.doc().chat.failure.is_none());
+            s.doc_mut().chat.input = Default::default();
+            press(s, ctx, Cmd::Tool(Tool::Toggle(Panel::Chat)));
+            ensure!(s.desk.panel.is_none());
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -1124,6 +1167,10 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "snippet-mine",
                 "snippet-delete",
                 "snippet-deleted",
+                "explain-error-run",
+                "explain-error",
+                "explain-error-ready",
+                "explain-error-closed",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1407,6 +1454,9 @@ mod docs {
         "snippet-save",
         "~snippet-close",
         "error-go-to-line",
+        "explain-error-messages",
+        "explain-error",
+        "~explain-error-close",
         "plan-estimated",
         "~plan-run",
         "plan-actual",
@@ -2038,6 +2088,37 @@ ORDER BY Revenue DESC;";
                 return Ok(Wait::Until(|s| {
                     !s.conn().busy && s.error_target() == Some(4)
                 }));
+            }
+            "explain-error-messages" => {
+                let failure = s
+                    .explainable()
+                    .ok_or_else(|| anyhow!("No error to explain"))?;
+                ensure!(failure.sql == MISTAKE && failure.error.contains("Cty"));
+            }
+            "explain-error" => {
+                s.desk.width = 400.;
+                press(s, ctx, Cmd::Tool(Tool::Agent(2)));
+                let turns = s.doc().chat.turns.len();
+                press(s, ctx, Cmd::Tool(Tool::ExplainError));
+                let chat = &s.doc().chat;
+                ensure!(s.desk.panel == Some(Panel::Chat) && s.desk.composing);
+                ensure!(chat.failure.as_ref().is_some_and(|f| f.sql == MISTAKE));
+                ensure!(
+                    chat.input.text
+                        == t(
+                            "Explain this error and how to fix it",
+                            "Explica este error y cómo corregirlo"
+                        )
+                );
+                // Nothing is sent until the user presses Send.
+                ensure!(!chat.active() && chat.turns.len() == turns);
+            }
+            "~explain-error-close" => {
+                press(s, ctx, Cmd::Tool(Tool::DropError));
+                ensure!(s.doc().chat.failure.is_none());
+                s.doc_mut().chat.input = Editor::default();
+                press(s, ctx, Cmd::Tool(Tool::ClosePanel));
+                s.desk.width = 348.;
             }
             "plan-estimated" => {
                 // F8 hides Object Explorer, so the Plan columns fit.

@@ -79,6 +79,7 @@ const sections: Section[] = [
       ['ai/', ['Set up the assistant', 'Configurar el asistente']],
       ['ai/ask', ['Ask mode', 'Modo Preguntar']],
       ['ai/agent', ['Agent mode', 'Modo Agente']],
+      ['ai/explain-error', ['Explain an error', 'Explicar un error']],
       ['ai/privacy', ['Control access to your data', 'Controlar el acceso a tus datos']],
     ],
   },

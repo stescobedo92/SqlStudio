@@ -114,6 +114,7 @@ The oldest conversations expire first. See [Files and storage](/reference/files)
 | Recent exchanges sent with a new question | 5, within about 96,000 characters |
 | Message you send | 96,000 bytes |
 | SQL attached with **Attach current tab** or **Attach selection** | 32 KiB |
+| Error attached with **Explain with assistant** | 8 KiB of error and 16 KiB of SQL, each marked when it is cut |
 | **Send preview** follow-up | 32 KiB of question, SQL and preview |
 | Model ID in **Settings** | 128 bytes, no spaces |
 

@@ -32,7 +32,7 @@ Each vendor's own terms and data policies apply to what it receives. SQL Studio 
 | Your message | Up to 96,000 bytes. |
 | Recent conversation | Up to five earlier exchanges (questions and answers) of this tab's chat. Older ones are dropped first to stay within about 96,000 characters. A chat that started in another database is not carried over. |
 | Dialect | `SQL Server` or `SQLite`. |
-| Attachment, if you chose one | The current tab or the selection (up to 32 KiB), or an execution plan summary (up to 16 KiB). |
+| Attachment, if you chose one | The current tab or the selection (up to 32 KiB), an execution plan summary (up to 16 KiB), or a run's error with the SQL that ran (up to 8 KiB of error and 16 KiB of SQL). |
 
 What else is sent depends on the mode.
 
@@ -87,6 +87,10 @@ Either way, the follow-up contains your original question, the SQL and a preview
 
 **Explain** in the **Plan** tab attaches a text summary of the plan, never its XML. Actual row counts and parameter values (compiled and runtime) are withheld unless you check the sharing option in the task approval, which then reads **Share 5 rows × 6 columns per result, plan row counts and parameters**. See [Explain a plan](/performance/explain#what-the-provider-receives).
 
+## Errors
+
+**Explain with assistant** in **Messages** attaches the error exactly as **Messages** shows it and the SQL that ran: the failing batch when SQL Server names its line, otherwise the selection or the whole script. Never the run's rows or its other messages. See [Explain an error](/ai/explain-error#what-the-provider-receives).
+
 ## What the model can still infer
 
 Withholding values does not make the model blind. Even without sharing, it can learn:
@@ -127,7 +131,7 @@ Loading a chat never sends a prompt or runs SQL. A restored chat carries no appr
 
 | Saved | Never saved |
 | --- | --- |
-| Your questions and the assistant's answers, as text | SQL attachments and plan attachments |
+| Your questions and the assistant's answers, as text | SQL, plan and error attachments |
 | The provider, model and mode | Result grids and previews |
 | The time of the last change | Activity steps |
 | Which connection and database the chat belongs to, as a SHA-256 hash of the sign-in method, server, user and database | Approvals |

@@ -114,6 +114,7 @@ Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenam
 | Intercambios recientes enviados con una pregunta nueva | 5, dentro de unos 96 000 caracteres |
 | Mensaje que envías | 96 000 bytes |
 | SQL adjunto con **Adjuntar pestaña** o **Adjuntar selección** | 32 KiB |
+| Error adjunto con **Explicar con el asistente** | 8 KiB de error y 16 KiB de SQL, cada uno marcado cuando se recorta |
 | Seguimiento con **Enviar vista previa** | 32 KiB entre pregunta, SQL y vista previa |
 | ID del modelo en **Ajustes** | 128 bytes, sin espacios |
 

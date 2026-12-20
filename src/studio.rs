@@ -399,6 +399,8 @@ pub struct Document {
     pub actual_plan: bool,
     /// Query → I/O and time statistics, for this tab's runs.
     pub statistics: bool,
+    /// The last run's error with the SQL that ran, for Explain with assistant.
+    pub failure: Option<crate::workbench::Failure>,
 }
 
 impl Document {
@@ -423,6 +425,7 @@ impl Document {
             origin: 0,
             actual_plan: false,
             statistics: false,
+            failure: None,
         }
     }
     pub fn grid(&self) -> Option<&Grid> {
@@ -981,6 +984,14 @@ impl Studio {
         };
         let query =
             creating || matches!(request, Request::Query { .. } | Request::AgentQuery { .. });
+        // The batches of an editor run, a preview or an estimated plan, for an
+        // error that Explain with assistant may attach.
+        let ran: Option<Vec<(usize, String)>> = match &request {
+            Request::Query { batches } | Request::Plan { batches } => {
+                Some(batches.iter().map(|b| (b.line, b.text.clone())).collect())
+            }
+            _ => None,
+        };
         let t = self.t();
         let options = self.connections[i].run_options(tab, self.preferences.limit_simple);
         let session = &mut self.connections[i];
@@ -1016,6 +1027,7 @@ impl Studio {
             session.tabs[tab].status = Status::Executing;
             session.tabs[tab].result = Reply::default();
             session.tabs[tab].output = Output::Table;
+            session.tabs[tab].failure = None;
         }
         if query {
             ctx.spawn(preview, move |s, reply, ctx| {
@@ -1132,6 +1144,9 @@ impl Studio {
                 } else {
                     Output::Table
                 };
+                d.failure = ran
+                    .as_deref()
+                    .and_then(|ran| crate::workbench::Failure::from_reply(&reply, ran));
                 d.result = reply;
                 d.set = 0;
                 d.reset_grid();

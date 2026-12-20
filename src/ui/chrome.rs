@@ -269,6 +269,13 @@ impl Canvas<'_> {
             Cmd::Tool(Tool::DropPlan) => {
                 Some(t("Remove the plan attachment", "Quitar el plan adjunto"))
             }
+            Cmd::Tool(Tool::ExplainError) => Some(t(
+                "Open the AI chat with this error and its SQL attached. Nothing is sent until you press Send",
+                "Abrir el chat de IA con este error y su SQL adjuntos. No se envía nada hasta pulsar Enviar",
+            )),
+            Cmd::Tool(Tool::DropError) => {
+                Some(t("Remove the error attachment", "Quitar el error adjunto"))
+            }
             Cmd::CopyPlan => Some(t(
                 "Copy the selected plan's XML",
                 "Copiar el XML del plan seleccionado",

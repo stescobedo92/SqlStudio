@@ -46,6 +46,7 @@ SCENES = [
     "format-before", "format-after", "completion-tables", "completion-columns",
     "palette", "palette-objects",
     "snippets-picker", "snippet-placeholders", "snippet-save",
+    "explain-error-messages", "explain-error",
     "results-sets", "messages", "grid-sort-filter", "grid-summary", "json-view",
     "open-transaction", "transaction-dialog", "query-history",
     "object-menu", "script-as", "reports",
@@ -59,6 +60,8 @@ SCENES = [
 CROPS = {
     # The Messages pane and the status bar with the open transaction badge.
     "open-transaction": (0, 395, 1240, 790),
+    # The Messages pane with Go to line and Explain with assistant.
+    "explain-error-messages": (0, 395, 1240, 790),
 }
 
 
