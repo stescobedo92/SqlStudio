@@ -193,15 +193,15 @@ Verifica una descarga:
 sha256sum --check --ignore-missing SHA256SUMS
 
 # macOS
-shasum -a 256 sql-studio-v0.6.2-macos-arm64.dmg
+shasum -a 256 sql-studio-v0.7.0-macos-arm64.dmg
 
 # Cualquier plataforma con GitHub CLI
-gh attestation verify sql-studio-v0.6.2-windows-x64.zip --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v0.7.0-windows-x64.zip --repo stescobedo92/SqlStudio
 ```
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\sql-studio-v0.6.2-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sql-studio-v0.7.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Compara el resumen con la línea correspondiente de `SHA256SUMS`.

@@ -79,7 +79,7 @@ Solo se ejecuta para una etiqueta subida que empieza por `v`, después de que `v
 | Detalle de la versión | Regla |
 | --- | --- |
 | Prelanzamiento | Una versión con identificador de prelanzamiento, como `v0.7.0-beta.1`, se convierte en un prerelease de GitHub. Los metadatos de compilación tras `+` no cuentan para esta comprobación. |
-| Notas de versión | `docs/releases/<tag>.md` cuando existe, como `docs/releases/v0.6.2.md`. Si no, GitHub genera las notas. |
+| Notas de versión | `docs/releases/<tag>.md` cuando existe, como `docs/releases/v0.7.0.md`. Si no, GitHub genera las notas. |
 
 ## Publicar una versión
 
@@ -111,15 +111,15 @@ Cada versión incluye `SHA256SUMS` junto a los paquetes. Las versiones posterior
 ::: code-group
 
 ```sh [Linux]
-sha256sum sql-studio-v0.6.2-linux-x64.tar.gz
+sha256sum sql-studio-v0.7.0-linux-x64.tar.gz
 ```
 
 ```sh [macOS]
-shasum -a 256 ~/Downloads/sql-studio-v0.6.2-macos-arm64.dmg
+shasum -a 256 ~/Downloads/sql-studio-v0.7.0-macos-arm64.dmg
 ```
 
 ```powershell [Windows]
-Get-FileHash .\sql-studio-v0.6.2-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sql-studio-v0.7.0-windows-x64.zip -Algorithm SHA256
 ```
 
 :::
@@ -133,7 +133,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 **2. Verifica la atestación de procedencia.** Con la [CLI de GitHub](https://cli.github.com/):
 
 ```sh
-gh attestation verify sql-studio-v0.6.2-windows-x64.zip --repo stescobedo92/SqlStudio
+gh attestation verify sql-studio-v0.7.0-windows-x64.zip --repo stescobedo92/SqlStudio
 ```
 
 Una verificación correcta confirma que el flujo de publicación de este repositorio compiló el archivo, y desde qué commit. Un resumen que coincide confirma que el archivo es el publicado.
