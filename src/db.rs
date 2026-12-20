@@ -1110,6 +1110,43 @@ mod tests {
         Ok(())
     }
 
+    fn header(reply: &Reply) -> &str {
+        reply
+            .error
+            .as_deref()
+            .and_then(|e| e.lines().next())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
+    fn sql_server_error_headers_name_the_number_procedure_and_line() -> Result<()> {
+        let session = local_server()?;
+        // An error in the script: the number and the editor line, one space apart.
+        let failed = script(
+            &session,
+            "CREATE TABLE #headers (id int);\nGO\nSELECT missing FROM #headers;",
+        )?;
+        assert_eq!(header(&failed), "SQL Server · 207 · line 3", "{failed:?}");
+        // An error inside a procedure: its name, then the line of its definition.
+        script(
+            &session,
+            "CREATE PROCEDURE #header_fails AS\nSELECT 1;\nSELECT CAST('z' AS int);",
+        )?;
+        let inside = script(&session, "EXEC #header_fails;")?;
+        let text = header(&inside);
+        assert!(
+            text.starts_with("SQL Server · 245 · #header_fails") && text.ends_with(" line 3"),
+            "{text}"
+        );
+        assert!(!text.contains("  "), "{text}");
+        script(
+            &session,
+            "DROP PROCEDURE #header_fails;\nDROP TABLE #headers;",
+        )?;
+        Ok(())
+    }
+
     #[test]
     #[ignore = "requiere SQLSTUDIO_TEST_SERVER con autenticación integrada"]
     fn sql_server_reports_and_ends_open_transactions() -> Result<()> {

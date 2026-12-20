@@ -340,7 +340,8 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
             // A line inside a procedure or dynamic SQL counts from that text, not the editor's.
             if (request.Op is "query" or "plan" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) && !DynamicSql().IsMatch(running))
                 current.ErrorLine = line;
-            var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
+            var procedure = string.IsNullOrEmpty(e.Procedure) ? "" : $"{e.Procedure} ";
+            var location = line > 0 ? $" · {procedure}{T("line", "línea")} {line}" : "";
             current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
         }
         catch (Exception e) { current.Error = Describe(e); }

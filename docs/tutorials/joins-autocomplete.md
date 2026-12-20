@@ -171,7 +171,7 @@ Now introduce an error that only the server can detect. In the `SELECT` list, ch
 **You should see** the **Messages** tab with:
 
 ```text
-SQL Server · 207 ·  line 1
+SQL Server · 207 · line 1
 Invalid column name 'Cty'.
 Operation failed
 ```

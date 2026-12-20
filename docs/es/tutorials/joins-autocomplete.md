@@ -171,7 +171,7 @@ Ahora introduce un error que solo el servidor puede detectar. En la lista del `S
 **Deberías ver** la pestaña **Mensajes** con:
 
 ```text
-SQL Server · 207 ·  línea 1
+SQL Server · 207 · línea 1
 Invalid column name 'Cty'.
 Error en la operación
 ```

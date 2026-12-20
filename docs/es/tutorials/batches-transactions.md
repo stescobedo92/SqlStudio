@@ -82,7 +82,7 @@ SELECT 3 AS third;
 **Deberías ver** en **Mensajes**:
 
 ```text
-SQL Server · 137 ·  línea 3
+SQL Server · 137 · línea 3
 Must declare the scalar variable "@count".
 Error en la operación
 ```
