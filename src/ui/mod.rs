@@ -1,6 +1,7 @@
 mod analysis;
 mod chart;
 mod chrome;
+mod compare;
 mod completion;
 mod edit;
 mod palette;
@@ -19,6 +20,7 @@ mod side;
 use crate::catalog::Report;
 use crate::workbench::{Dialog, Panel, Tool};
 pub(crate) use chrome::menus;
+pub(crate) use compare::compare_layout;
 pub(crate) use explorer::tree_len;
 pub(crate) use find::find_bar;
 pub(crate) use popup::items;
@@ -355,6 +357,7 @@ impl Element for Surface {
                     );
                 }
             }
+            c.compare(studio);
             c.popup(studio);
         }
         for p in &mut self.parts {

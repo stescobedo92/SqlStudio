@@ -22,6 +22,7 @@ fn main() {
     for file in [
         "Program.cs",
         "Scripting.cs",
+        "SchemaCompare.cs",
         "Assistant.cs",
         "ChatStream.cs",
         "AgentQuery.cs",

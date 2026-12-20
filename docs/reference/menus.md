@@ -100,6 +100,7 @@ The last five items are available only while a repository is open and no Git ope
 | **Refresh catalog** | Reloads databases and objects for the current connection. Use it after schema changes. |
 | **Disconnect** / **Reconnect** | **Disconnect** ends the session and keeps the profile and tabs. While disconnected, the item reads **Reconnect**. |
 | **Delete connection…** | Asks for confirmation, then removes the saved profile, its saved SQL password and its tabs. The server is not touched. |
+| **Compare schemas…** | Compares two SQL Server databases or schemas and opens a sync script in a new tab, without running it. See [Compare schemas](/explore/schema-compare). |
 | **Open local sample** | Opens the **Local sample (SQLite)** connection, adding it back if you deleted it. |
 
 ## Help
@@ -253,6 +254,19 @@ The bar above a chart has four menus. They only change the chart, which never qu
 | Aggregation | **No aggregation**, **Sum**, **Average**, **Count**, **Minimum**, **Maximum** |
 
 **Copy chart data**, at the right of the tabs, copies the chart's points as a table.
+
+## Compare schemas
+
+| Control | What it does |
+| --- | --- |
+| **Source** / **Target** | A connection, a database and an optional schema for each side. The connection menu lists SQL Server connections, gray while disconnected. |
+| **Compare** / **Cancel** | Reads both sides with fixed catalog queries, one connection at a time, or stops the read. **Enter** compares. |
+| **Swap sides** | Exchanges the source and the target. |
+| **Show identical objects** | Lists identical objects too. Off by default. |
+| **Include drops and changes that lose data** | Writes drops and statements that can lose data as statements instead of comments. Off by default. |
+| **Open sync script** | Opens the script in a new tab of the target connection. It never runs. |
+
+See [Compare schemas](/explore/schema-compare).
 
 ## AI chat pickers
 

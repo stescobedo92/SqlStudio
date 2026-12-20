@@ -329,6 +329,11 @@ impl Studio {
             self.queries_scroll(dy);
             return;
         }
+        if self.compare.is_some() && self.menu.is_none() {
+            let (rows, lines, split) = ui::compare_layout(&m);
+            self.compare_scroll(x, dy, rows, lines, split);
+            return;
+        }
         if self.palette.is_some() && !self.palette_covered() {
             self.palette_scroll(dy);
             return;
@@ -448,6 +453,10 @@ impl Studio {
         }
         if self.queries.open {
             self.queries_text(text);
+            return;
+        }
+        if self.compare.is_some() {
+            self.compare_text(text);
             return;
         }
         if self.edit_text(text) {
@@ -612,6 +621,10 @@ impl Studio {
         let ctrl = k.ctrl || k.cmd;
         // The suggestion popup sees keys first, Esc included. Closed, it takes none.
         if self.completion.is_some() && self.completion_key(key, ctrl, k.shift) {
+            return;
+        }
+        // Compare schemas keeps the keyboard while it is open.
+        if self.compare.is_some() && self.compare_key(k, ctx) {
             return;
         }
         // The command palette takes every key, unless a dialog it opened covers it.
@@ -1225,6 +1238,7 @@ impl Studio {
             ReviewChanges => self.review_changes(),
             ApplyEdits => self.apply_edits(ctx),
             RefreshGrid => self.refresh_grid(ctx),
+            Compare(act) => self.compare_action(act, ctx),
             Chart => {
                 self.show_output = true;
                 let doc = self.doc_mut();

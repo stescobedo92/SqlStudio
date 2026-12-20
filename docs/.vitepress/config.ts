@@ -64,6 +64,7 @@ const sections: Section[] = [
     items: [
       ['explore/', ['Browse objects', 'Explorar objetos']],
       ['explore/scripting', ['Script objects', 'Generar scripts']],
+      ['explore/schema-compare', ['Compare schemas', 'Comparar esquemas']],
       ['explore/reports', ['Reports', 'Informes']],
       ['explore/databases', ['Create databases', 'Crear bases de datos']],
     ],

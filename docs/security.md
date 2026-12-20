@@ -21,6 +21,7 @@ SQL Studio runs SQL with your database account. SQL Server's permissions decide 
 | AI | Results local by default; every run reviewed; agent reads validated; task limits |
 | Running SQL | Production guard, a question before `UPDATE` or `DELETE` without `WHERE`, open-transaction tracking, estimated plans that never run |
 | Grid editing | Parameterized statements, one transaction, exactly one row each, optimistic checks, Production confirmation |
+| Schema compare | Fixed catalog queries with names as parameters; the sync script only opens in a tab and never runs; drops and data loss commented out until you include them |
 | Git | Trust prompt before repository-defined programs; no submodules; no fetching while looking |
 | Exports | Formula-like cells neutralized in **Copy**, **CSV** and **Copy chart data** |
 | Releases | SHA-256 checksums, build provenance attestations, pinned toolchain, no build caches for tags, advisory gate |
@@ -162,6 +163,8 @@ After each run on SQL Server, SQL Studio reads `@@TRANCOUNT` on the same session
 - Opening an entry from the query history or a chat from the chat history never runs it.
 - Typing in the grid never writes: grid changes run only when you choose **Apply**, and **Refresh** reruns the grid's query only when you click it.
 - A chart reads only the rows the grid already loaded and never queries the server.
+- **Compare schemas** reads both sides with fixed `SELECT` queries on the catalog views. The database and schema names travel as parameters, never as SQL text, and a connection that is busy or has an open transaction is not read.
+- The schema **sync script** opens as text in a new tab of the target connection and never runs by itself. `DROP TABLE`, `DROP COLUMN`, narrowing type changes and every other drop are commented out, with a warning for each change that can lose data, unless you tick **Include drops and changes that lose data**. When you run the script, it goes through the T-SQL analysis and the Production guard like any other script. See [Compare schemas](/explore/schema-compare).
 
 ## Git trust {#git-trust}
 

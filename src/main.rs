@@ -59,6 +59,7 @@ impl AssetProvider for Icons {
             "file-plus",
             "folder-open",
             "folder",
+            "git-compare",
             "lock",
             "maximize",
             "minus",

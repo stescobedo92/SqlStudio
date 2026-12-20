@@ -190,6 +190,18 @@ Consulta [Paleta de comandos](/es/editor/palette).
 
 Consulta [Graficar resultados](/es/run/charts).
 
+## Comparación de esquemas {#comparacion-de-esquemas}
+
+| Qué | Límite |
+| --- | --- |
+| Objetos por lado | Unas 5000 tablas, vistas, funciones, procedimientos y desencadenadores |
+| Definiciones de módulos por lado | 32 MB de texto |
+| Cada consulta al catálogo | 120 segundos |
+| Lados que se leen a la vez | Uno: el origen y después el destino, y cada uno ocupa solo su conexión |
+| Script de sincronización | 4 MiB, el límite del editor |
+
+Consulta [Comparar esquemas](/es/explore/schema-compare).
+
 ## Conexiones
 
 | Qué | Límite |

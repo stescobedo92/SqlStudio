@@ -100,6 +100,7 @@ Los cinco últimos elementos solo están disponibles con un repositorio abierto 
 | **Actualizar catálogo** | Vuelve a cargar las bases de datos y los objetos de la conexión actual. Úsalo después de cambiar el esquema. |
 | **Desconectar** / **Reconectar** | **Desconectar** cierra la sesión y conserva el perfil y las pestañas. Sin conexión, el elemento dice **Reconectar**. |
 | **Eliminar conexión…** | Pide confirmación y luego borra el perfil guardado, su contraseña SQL guardada y sus pestañas. No toca el servidor. |
+| **Comparar esquemas…** | Compara dos bases de datos o esquemas de SQL Server y abre un script de sincronización en una pestaña nueva, sin ejecutarlo. Consulta [Comparar esquemas](/es/explore/schema-compare). |
 | **Abrir ejemplo local** | Abre la conexión **Ejemplo local (SQLite)** y la vuelve a agregar si la habías eliminado. |
 
 ## Ayuda
@@ -253,6 +254,19 @@ La barra sobre un gráfico tiene cuatro menús. Solo cambian el gráfico, que nu
 | Agregación | **Sin agregación**, **Suma**, **Promedio**, **Recuento**, **Mínimo**, **Máximo** |
 
 **Copiar datos del gráfico**, a la derecha de las pestañas, copia los puntos del gráfico como una tabla.
+
+## Comparar esquemas
+
+| Control | Qué hace |
+| --- | --- |
+| **Origen** / **Destino** | Una conexión, una base de datos y un esquema opcional para cada lado. El menú de conexiones muestra las conexiones de SQL Server, en gris si están desconectadas. |
+| **Comparar** / **Cancelar** | Lee los dos lados con consultas fijas al catálogo, una conexión a la vez, o detiene la lectura. **Intro** compara. |
+| **Intercambiar** | Cambia el origen por el destino. |
+| **Mostrar objetos idénticos** | Muestra también los objetos idénticos. Desactivado de forma predeterminada. |
+| **Incluir eliminaciones y cambios con pérdida de datos** | Escribe las eliminaciones y las instrucciones que pueden perder datos como instrucciones en lugar de comentarios. Desactivado de forma predeterminada. |
+| **Abrir script de sincronización** | Abre el script en una pestaña nueva de la conexión de destino. Nunca se ejecuta. |
+
+Consulta [Comparar esquemas](/es/explore/schema-compare).
 
 ## Selectores del chat de IA
 

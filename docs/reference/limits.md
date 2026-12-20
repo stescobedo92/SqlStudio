@@ -190,6 +190,18 @@ See [Command palette](/editor/palette).
 
 See [Chart results](/run/charts).
 
+## Schema compare
+
+| What | Limit |
+| --- | --- |
+| Objects per side | About 5,000 tables, views, functions, procedures and triggers |
+| Module definitions per side | 32 MB of text |
+| Each catalog query | 120 seconds |
+| Sides read at a time | One: the source, then the target, each holding only its own connection |
+| Sync script | 4 MiB, the editor's limit |
+
+See [Compare schemas](/explore/schema-compare).
+
 ## Connections
 
 | What | Limit |

@@ -21,6 +21,7 @@ SQL Studio ejecuta el SQL con tu cuenta de base de datos. Los permisos de SQL Se
 | IA | Resultados en tu equipo por defecto; cada ejecución revisada; lecturas del Agente validadas; límites por tarea |
 | Ejecutar SQL | Protección de Producción, una pregunta antes de `UPDATE` o `DELETE` sin `WHERE`, seguimiento de transacciones abiertas, planes estimados que nunca ejecutan nada |
 | Edición en la cuadrícula | Instrucciones parametrizadas, una sola transacción, exactamente una fila por instrucción, comprobaciones optimistas, confirmación en Producción |
+| Comparación de esquemas | Consultas fijas al catálogo con los nombres como parámetros; el script de sincronización solo se abre en una pestaña y nunca se ejecuta; eliminaciones y pérdida de datos comentadas hasta que las incluyas |
 | Git | Pregunta de confianza antes de los programas definidos por el repositorio; sin submódulos; sin descargas mientras solo se mira |
 | Exportaciones | Celdas con aspecto de fórmula neutralizadas en **Copiar**, **CSV** y **Copiar datos del gráfico** |
 | Versiones | Sumas SHA-256, atestaciones de procedencia de compilación, toolchain fijado, sin cachés de compilación para las etiquetas, control de avisos de seguridad |
@@ -162,6 +163,8 @@ Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la mi
 - Abrir una entrada del historial de consultas o un chat del historial de chats nunca lo ejecuta.
 - Escribir en la cuadrícula nunca escribe en el servidor: los cambios de la cuadrícula solo se ejecutan cuando eliges **Aplicar**, y **Actualizar** solo vuelve a ejecutar la consulta de la cuadrícula cuando haces clic en ese botón.
 - Un gráfico solo lee las filas que la cuadrícula ya cargó y nunca consulta el servidor.
+- **Comparar esquemas** lee los dos lados con consultas `SELECT` fijas sobre las vistas de catálogo. Los nombres de la base de datos y del esquema viajan como parámetros, nunca como texto SQL, y no se lee una conexión ocupada o con una transacción abierta.
+- El **script de sincronización** de esquemas se abre como texto en una pestaña nueva de la conexión de destino y nunca se ejecuta solo. `DROP TABLE`, `DROP COLUMN`, los cambios que reducen un tipo y cualquier otra eliminación quedan comentados, con una advertencia en cada cambio que puede perder datos, salvo que marques **Incluir eliminaciones y cambios con pérdida de datos**. Cuando ejecutas el script, pasa por el análisis de T-SQL y la protección de Producción como cualquier otro script. Consulta [Comparar esquemas](/es/explore/schema-compare).
 
 ## Confianza en Git {#git-trust}
 

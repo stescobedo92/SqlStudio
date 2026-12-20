@@ -132,6 +132,12 @@ pub enum Request {
         name: String,
         changes: Vec<crate::edit::EditChange>,
     },
+    /// The schema model of a database, or of one schema in it, for schema
+    /// compare. Fixed catalog SQL with the names as parameters. Reads only.
+    SchemaModel {
+        database: String,
+        schema: Option<String>,
+    },
     Cancel,
     #[cfg(feature = "visual-test")]
     CheckWindow,
@@ -257,6 +263,9 @@ pub struct Reply {
     /// The change that rolled back an apply.
     #[serde(default)]
     pub conflict: Option<crate::edit::Conflict>,
+    /// The schema model a SchemaModel request read.
+    #[serde(default)]
+    pub model: Option<crate::compare::Model>,
 }
 
 /// How an editor run executes. The flags travel with the Query request.

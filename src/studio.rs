@@ -12,6 +12,7 @@ use std::{
 };
 mod analysis;
 mod chart;
+pub mod compare;
 mod connections;
 mod edit;
 mod find;
@@ -58,6 +59,9 @@ pub enum Menu {
     ChartX,
     ChartY,
     ChartAggregate,
+    /// The connection or the database of a side of Compare schemas: 0 source, 1 target.
+    CompareConnection(usize),
+    CompareDatabase(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +227,8 @@ pub enum Cmd {
     ChartAggregate(sql_studio::chart::Aggregate),
     /// A point of the chart: hover shows its values, a click keeps them shown.
     ChartPoint(usize),
+    /// Connection → Compare schemas… and its dialog.
+    Compare(compare::Act),
 }
 
 #[derive(Default)]
@@ -822,6 +828,8 @@ pub struct Studio {
     pub lint: Lint,
     /// Grid changes that wait for the Production confirmation.
     pub applying: Option<Applying>,
+    /// Connection → Compare schemas…, while its dialog is open.
+    pub compare: Option<Box<compare::Compare>>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -887,6 +895,7 @@ impl Studio {
             snippets: Default::default(),
             lint: Lint::default(),
             applying: None,
+            compare: None,
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]

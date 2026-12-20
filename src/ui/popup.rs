@@ -442,6 +442,11 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 "",
                 if s.conn().scratch() { Nothing } else { Remove },
             ),
+            (
+                t("Compare schemas…", "Comparar esquemas…"),
+                "",
+                Compare(crate::studio::compare::Act::Open),
+            ),
             (t("Open local sample", "Abrir ejemplo local"), "", Sample),
         ],
         Menu::Help => vec![(t("About SQL Studio", "Acerca de SQL Studio"), "", About)],
@@ -486,6 +491,9 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         }
         Menu::ChartKind | Menu::ChartX | Menu::ChartY | Menu::ChartAggregate => {
             return super::chart::menu_items(s, menu);
+        }
+        Menu::CompareConnection(_) | Menu::CompareDatabase(_) => {
+            return super::compare::menu_items(s, menu);
         }
         Menu::Tabs => {
             return s
@@ -586,6 +594,7 @@ impl Canvas<'_> {
                 Menu::ChartKind | Menu::ChartX | Menu::ChartY | Menu::ChartAggregate => {
                     self.chart_menu_at(s, menu)
                 }
+                Menu::CompareConnection(_) | Menu::CompareDatabase(_) => self.compare_menu_at(menu),
                 Menu::Tabs => (m.right - 278., TOP + 34.),
                 _ => (
                     chrome::MENU_X

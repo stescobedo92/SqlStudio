@@ -33,6 +33,96 @@ const SAMPLE_PLAN: &str = r#"[{"actual":true,"xml":"<ShowPlanXML/>","statements"
 /// leading `%`, YEAR() on a column, then an UPDATE without WHERE.
 const ANALYSIS_CHECK: &str = "SELECT Name FROM Customers WHERE City = NULL;\nSELECT Name FROM #c WITH (NOLOCK) WHERE Name LIKE '%ez';\nSELECT COUNT(*) FROM #o WHERE YEAR(OrderDate) = 2026;\n\nUPDATE #o SET Status = 'Archived';";
 
+/// Two small models: a column added, one removed and one narrower, an
+/// index, a table on each side only and a view whose body changed.
+fn compare_fixture() -> (sql_studio::compare::Model, sql_studio::compare::Model) {
+    use sql_studio::compare::{Column, Index, IndexColumn, Key, Model, Module, ModuleKind, Table};
+    let column = |name: &str, type_name: &str, length: i32, nullable: bool| Column {
+        name: name.into(),
+        type_name: type_name.into(),
+        length,
+        nullable,
+        ..Default::default()
+    };
+    let key = Key {
+        name: "PK_Customers".into(),
+        primary: true,
+        clustered: true,
+        columns: vec![IndexColumn {
+            name: "Id".into(),
+            descending: false,
+        }],
+        ..Default::default()
+    };
+    let customers = |extra: Column, name: i32| Table {
+        schema: "dbo".into(),
+        name: "Customers".into(),
+        columns: vec![
+            column("Id", "int", 0, false),
+            column("Name", "nvarchar", name, false),
+            column("City", "nvarchar", 40, true),
+            extra,
+        ],
+        keys: vec![key.clone()],
+        ..Default::default()
+    };
+    let mut source_orders = Table {
+        schema: "dbo".into(),
+        name: "Orders".into(),
+        columns: vec![
+            column("Id", "int", 0, false),
+            column("Total", "int", 0, false),
+        ],
+        ..Default::default()
+    };
+    let target_orders = source_orders.clone();
+    source_orders.indexes.push(Index {
+        name: "IX_Orders_Total".into(),
+        kind: "NONCLUSTERED".into(),
+        columns: vec![IndexColumn {
+            name: "Total".into(),
+            descending: true,
+        }],
+        ..Default::default()
+    });
+    let view = |body: &str| Module {
+        schema: "dbo".into(),
+        name: "TopCustomers".into(),
+        kind: ModuleKind::View,
+        definition: Some(format!("CREATE VIEW dbo.TopCustomers AS\n{body}")),
+        ..Default::default()
+    };
+    let table = |name: &str| Table {
+        schema: "dbo".into(),
+        name: name.into(),
+        columns: vec![column("Id", "int", 0, false)],
+        ..Default::default()
+    };
+    let source = Model {
+        schemas: vec![],
+        tables: vec![
+            customers(column("Email", "nvarchar", 256, true), 100),
+            source_orders,
+            table("Products"),
+        ],
+        modules: vec![view(
+            "SELECT TOP (5) Id, Name FROM dbo.Customers ORDER BY Name;",
+        )],
+    };
+    let target = Model {
+        schemas: vec![],
+        tables: vec![
+            customers(column("Phone", "varchar", 20, true), 200),
+            target_orders,
+            table("Legacy"),
+        ],
+        modules: vec![view(
+            "SELECT TOP (10) Id, Name FROM dbo.Customers ORDER BY Name;",
+        )],
+    };
+    (source, target)
+}
+
 /// Every sale with its quantity: ten customers, ten cities and sixty days.
 const CHART_CHECK: &str = "SELECT s.Customer, s.City, s.OrderDate, o.Quantity, s.Total\nFROM Sales AS s JOIN Orders AS o ON o.Id = s.OrderID;";
 
@@ -1098,6 +1188,58 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             press(s, ctx, Cmd::Close(s.conn().active));
             press(s, ctx, Cmd::Confirm);
         }
+        "schema-compare-empty" => {
+            use crate::studio::compare::Act;
+            press(s, ctx, Cmd::OpenMenu(Menu::Connection));
+            ensure!(
+                crate::ui::items(s, Menu::Connection)
+                    .iter()
+                    .any(|(_, _, cmd)| *cmd == Cmd::Compare(Act::Open))
+            );
+            press(s, ctx, Cmd::Compare(Act::Open));
+            let c = s
+                .compare
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("No dialog"))?;
+            // The sample cannot compare: no side is chosen and nothing reads.
+            ensure!(c.sides.iter().all(|side| side.connection.is_none()));
+            press(s, ctx, Cmd::Compare(Act::Run));
+            let c = s.compare.as_deref().unwrap();
+            ensure!(c.running.is_none() && c.error.is_some() && !s.conn().busy);
+            // Typing goes to the schema field, never to the editor.
+            let before = s.doc().editor.text.clone();
+            press(s, ctx, Cmd::Compare(Act::Schema(0)));
+            s.handle_action(&Input::Text("sales".into()), ctx);
+            ensure!(s.doc().editor.text == before && s.completion.is_none());
+            ensure!(s.compare.as_deref().unwrap().sides[0].schema.text == "sales");
+        }
+        "schema-compare-result" => {
+            let (source, target) = compare_fixture();
+            let mapping = sql_studio::compare::Mapping::default();
+            let comparison = sql_studio::compare::compare(&source, &target, &mapping);
+            ensure!(
+                comparison.counts() == [1, 1, 3, 0],
+                "{:?}",
+                comparison.counts()
+            );
+            let c = s.compare.as_deref_mut().unwrap();
+            c.error = None;
+            c.outcome = Some(crate::studio::compare::Outcome {
+                source,
+                target,
+                mapping,
+                comparison,
+            });
+            c.step(true);
+            ensure!(c.selected.is_some() && !c.diff.is_empty());
+            s.handle_action(&Input::Key(plain("down")), ctx);
+            ensure!(s.compare.as_deref().unwrap().selected.is_some());
+            s.handle_action(&Input::Key(plain("up")), ctx);
+        }
+        "schema-compare-closed" => {
+            s.handle_action(&Input::Key(plain("escape")), ctx);
+            ensure!(s.compare.is_none() && !s.conn().busy);
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -1293,6 +1435,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "chart-pie-dark",
                 "chart-line-es",
                 "chart-closed",
+                "schema-compare-empty",
+                "schema-compare-result",
+                "schema-compare-closed",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1720,6 +1865,13 @@ mod docs {
         "~conflict-apply",
         "grid-edit-conflict",
         "~edit-cleanup",
+        "~compare-setup",
+        "schema-compare",
+        "schema-compare-diff",
+        "~compare-script",
+        "schema-sync-script",
+        "~compare-cleanup",
+        "~compare-closed",
         "environment-menu",
         "production-badge",
         "production-confirm",
@@ -1741,6 +1893,61 @@ mod docs {
         "-- Ingresos por día, con un promedio móvil de 7 días\n",
     ];
     const DAILY_SQL: &str = "SELECT OrderDate, ROUND(SUM(Total), 2) AS Revenue,\n       ROUND(AVG(SUM(Total)) OVER (ORDER BY OrderDate ROWS 6 PRECEDING), 2) AS \"7-day average\"\nFROM Sales\nGROUP BY OrderDate\nORDER BY OrderDate;";
+
+    /// Fictitious development and test copies of a schema, in tempdb only.
+    /// The pass drops both schemas once their scenes are taken.
+    const COMPARE_DROP: &str = "USE tempdb;
+GO
+DROP VIEW IF EXISTS docs_dev.ActiveCustomers, docs_test.ActiveCustomers;
+DROP PROCEDURE IF EXISTS docs_dev.AddOrder, docs_test.AddOrder;
+DROP TABLE IF EXISTS docs_dev.Orders, docs_test.Orders, docs_dev.Products,
+    docs_test.Legacy, docs_dev.Customers, docs_test.Customers;
+DROP SCHEMA IF EXISTS docs_dev;
+DROP SCHEMA IF EXISTS docs_test;
+GO
+";
+    const COMPARE_SETUP: &str = "CREATE SCHEMA docs_dev;
+GO
+CREATE SCHEMA docs_test;
+GO
+CREATE TABLE docs_dev.Customers (Id int IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
+    Name nvarchar(100) NOT NULL, City nvarchar(40) NULL CONSTRAINT DF_Customers_City DEFAULT (N'Monterrey'),
+    Email nvarchar(256) NULL);
+CREATE TABLE docs_dev.Orders (Id int IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Orders PRIMARY KEY,
+    CustomerId int NOT NULL CONSTRAINT FK_Orders_Customers REFERENCES docs_dev.Customers (Id),
+    OrderDate date NOT NULL, Status varchar(12) NOT NULL,
+    Total decimal(10, 2) NOT NULL CONSTRAINT CK_Orders_Total CHECK (Total >= 0));
+CREATE INDEX IX_Orders_Customer ON docs_dev.Orders (CustomerId) INCLUDE (Total);
+CREATE TABLE docs_dev.Products (Id int NOT NULL CONSTRAINT PK_Products PRIMARY KEY,
+    Name nvarchar(80) NOT NULL, Price decimal(10, 2) NOT NULL);
+GO
+CREATE VIEW docs_dev.ActiveCustomers AS
+SELECT c.Id, c.Name, c.City
+FROM docs_dev.Customers AS c
+WHERE EXISTS (SELECT 1 FROM docs_dev.Orders AS o
+              WHERE o.CustomerId = c.Id AND o.Status <> 'Cancelled');
+GO
+CREATE PROCEDURE docs_dev.AddOrder @customer int, @total decimal(10, 2) AS
+INSERT INTO docs_dev.Orders (CustomerId, OrderDate, Status, Total)
+VALUES (@customer, CAST(GETDATE() AS date), 'New', @total);
+GO
+CREATE TABLE docs_test.Customers (Id int IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
+    Name nvarchar(200) NOT NULL, City nvarchar(40) NULL CONSTRAINT DF_Customers_City DEFAULT (N'Lima'),
+    Phone varchar(20) NULL);
+CREATE TABLE docs_test.Orders (Id int IDENTITY(1, 1) NOT NULL CONSTRAINT PK_Orders PRIMARY KEY,
+    CustomerId int NOT NULL CONSTRAINT FK_Orders_Customers REFERENCES docs_test.Customers (Id),
+    OrderDate date NOT NULL, Status varchar(12) NOT NULL, Total decimal(10, 2) NOT NULL);
+CREATE TABLE docs_test.Legacy (Id int NOT NULL, Note nvarchar(100) NULL);
+GO
+CREATE VIEW docs_test.ActiveCustomers AS
+SELECT c.Id, c.Name
+FROM docs_test.Customers AS c;
+GO
+USE master;";
+    const COMPARE: [&str; 2] = [
+        "-- Development and test copies of a schema, in tempdb only\n",
+        "-- Copias de desarrollo y de prueba de un esquema, solo en tempdb\n",
+    ];
 
     const SETS: [&str; 2] = [
         "-- Orders by status, product and city\n",
@@ -2683,6 +2890,96 @@ DELETE FROM #Orders WHERE Status = 'Archived';";
                 transaction_tab(s, ctx)?;
                 s.split = 0.45;
                 ensure!(s.conn().transactions == 0 && !s.conn().busy);
+            }
+            "~compare-setup" => {
+                new_script(
+                    s,
+                    ctx,
+                    &format!("{}{COMPARE_DROP}{COMPARE_SETUP}", pick(language, COMPARE)),
+                );
+                execute(s, ctx);
+            }
+            "schema-compare" => {
+                use crate::studio::compare::Act;
+                ensure!(
+                    s.doc().result.error.is_none() && s.conn().database == "master",
+                    "The compare setup failed: {:?}",
+                    s.doc().result.error
+                );
+                press(s, ctx, Cmd::OpenMenu(Menu::Connection));
+                press(s, ctx, Cmd::Compare(Act::Open));
+                let current = s.current;
+                let tempdb = s
+                    .conn()
+                    .databases
+                    .iter()
+                    .position(|d| d == "tempdb")
+                    .ok_or_else(|| anyhow!("No tempdb"))?;
+                for (side, schema) in [(0, "docs_dev"), (1, "docs_test")] {
+                    press(s, ctx, Cmd::Compare(Act::PickConnection(side, current)));
+                    press(s, ctx, Cmd::Compare(Act::PickDatabase(side, tempdb)));
+                    press(s, ctx, Cmd::Compare(Act::Schema(side)));
+                    typing(s, ctx, schema);
+                }
+                press(s, ctx, Cmd::Compare(Act::Run));
+                return Ok(Wait::Until(|s| {
+                    s.compare.as_deref().is_some_and(|c| {
+                        c.running.is_none() && (c.outcome.is_some() || c.error.is_some())
+                    })
+                }));
+            }
+            "schema-compare-diff" => {
+                use crate::studio::compare::Act;
+                let c = s.compare.as_deref().ok_or_else(|| anyhow!("No dialog"))?;
+                ensure!(c.error.is_none(), "{:?}", c.error);
+                let items = &c.outcome.as_ref().unwrap().comparison.items;
+                ensure!(
+                    c.outcome.as_ref().unwrap().comparison.counts() == [2, 1, 3, 0],
+                    "{:?}",
+                    c.outcome.as_ref().unwrap().comparison.counts()
+                );
+                let view = items
+                    .iter()
+                    .position(|d| d.name == "ActiveCustomers")
+                    .ok_or_else(|| anyhow!("No view"))?;
+                press(s, ctx, Cmd::Compare(Act::Select(view)));
+            }
+            "~compare-script" => {
+                use crate::studio::compare::Act;
+                let tabs = s.conn().tabs.len();
+                press(s, ctx, Cmd::Compare(Act::Script));
+                ensure!(s.compare.is_none() && s.conn().tabs.len() == tabs + 1);
+                // Room for the header and the first statements.
+                s.split = 0.78;
+            }
+            "schema-sync-script" => {
+                let text = &s.doc().editor.text;
+                ensure!(
+                    text.starts_with(t(
+                        "-- Schema sync script from SQL Studio. It has not been run.",
+                        "-- Script de sincronización de esquemas de SQL Studio. No se ha ejecutado."
+                    )) && text.contains("-- DROP TABLE [docs_test].[Legacy];"),
+                    "{text}"
+                );
+                ensure!(!s.conn().busy && s.doc().result.sets.is_empty());
+            }
+            "~compare-cleanup" => {
+                s.split = 0.45;
+                new_script(s, ctx, &format!("{COMPARE_DROP}USE master;"));
+                execute(s, ctx);
+            }
+            "~compare-closed" => {
+                ensure!(
+                    s.doc().result.error.is_none() && s.conn().database == "master",
+                    "The compare cleanup failed: {:?}",
+                    s.doc().result.error
+                );
+                // Close the tabs of the comparison: setup, script and cleanup.
+                for _ in 0..3 {
+                    press(s, ctx, Cmd::Close(s.conn().active));
+                    press(s, ctx, Cmd::Confirm);
+                }
+                transaction_tab(s, ctx)?;
             }
             "environment-menu" => {
                 // The sample comes first, then the LocalDB server. Click past its name.

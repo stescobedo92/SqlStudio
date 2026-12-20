@@ -103,6 +103,8 @@ sealed class Reply
     public List<EditSource?> Editable { get; } = [];
     // The change that rolled back an apply.
     public EditConflict? Conflict { get; set; }
+    // The schema model of one database, or one schema of it, for schema compare.
+    public SchemaModel.Model? Model { get; set; }
 }
 
 sealed partial class Session(Action<Reply> publish) : IDisposable
@@ -356,6 +358,16 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     // Parameterized statements in one transaction, only from Apply in the app.
                     Message(await Edits.Apply(server, request, current, T, token));
                     break;
+                case "schemamodel" when db is SqlConnection server:
+                    // Fixed catalog SQL with the names as parameters. Reads only.
+                    current.Model = await SchemaModel.Read(server, request, step =>
+                    {
+                        if (request.Progress) publish(new Reply { Partial = true, Activity = new ChatActivity("schema", step) });
+                    }, T, token);
+                    break;
+                case "schemamodel" when db is SqliteConnection:
+                    throw new InvalidOperationException(T("Schema compare needs SQL Server. The SQLite sample has no catalog views.",
+                        "La comparación de esquemas requiere SQL Server. El ejemplo SQLite no tiene vistas de catálogo."));
                 case "edit" when db is SqliteConnection:
                     throw new InvalidOperationException(T("Editing rows in the grid needs SQL Server.",
                         "Editar filas en la cuadrícula requiere SQL Server."));
