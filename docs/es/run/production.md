@@ -150,7 +150,7 @@ Al confirmar, SQL Studio ejecuta exactamente los lotes que comprobó, nunca el t
 | --- | --- |
 | **F5**, **Ctrl+Enter**, **Ejecutar** y **Consulta → Ejecutar** | **Mostrar plan estimado** (Ctrl+L): el servidor compila el script sin ejecutarlo. |
 | Ejecuciones con **Incluir plan real** o **Estadísticas de E/S y tiempo** activados | Las vistas previas y los informes del Explorador de objetos: SQL Studio genera consultas fijas de solo lectura. |
-| Una ejecución que empieza mientras hay una consulta de columnas del autocompletado | **Confirmar** y **Revertir** del distintivo de transacción: son decisiones explícitas en su propio diálogo. |
+| Una ejecución que empieza mientras hay una consulta de columnas del autocompletado | **Confirmar transacción** y **Revertir transacción** del distintivo de transacción: son decisiones explícitas en su propio diálogo. |
 | | Abrir una entrada del historial de consultas o un script generado: insertar texto nunca lo ejecuta. |
 | | El chat de IA: tiene su propia revisión antes de ejecutar cualquier SQL. Consulta [Asistente de IA](/es/ai/). |
 

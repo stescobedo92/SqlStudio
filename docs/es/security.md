@@ -125,7 +125,7 @@ Consulta [Protección de Producción](/es/run/production).
 
 ### Transacciones
 
-Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la misma sesión. Mientras hay una transacción abierta, la barra de estado muestra **Transacción abierta**, y **Confirmar** y **Revertir** ejecutan instrucciones fijas (`WHILE @@TRANCOUNT > 0 COMMIT;` e `IF @@TRANCOUNT > 0 ROLLBACK;`). **Desconectar** y **Eliminar conexión…** preguntan antes, y al salir se ofrece **Revertir y salir**. Consulta [Transacciones](/es/run/transactions).
+Después de cada ejecución en SQL Server, SQL Studio lee `@@TRANCOUNT` en la misma sesión. Mientras hay una transacción abierta, la barra de estado muestra **Transacción abierta**, y **Confirmar transacción** y **Revertir transacción** ejecutan instrucciones fijas (`WHILE @@TRANCOUNT > 0 COMMIT;` e `IF @@TRANCOUNT > 0 ROLLBACK;`). **Desconectar** y **Eliminar conexión…** preguntan antes, y al salir se ofrece **Revertir y salir**. Consulta [Transacciones](/es/run/transactions).
 
 ### Planes y estadísticas
 

@@ -149,15 +149,15 @@ INSERT INTO #Events (Label) VALUES (NULL);
 
 Haz clic en la insignia. Un cuadro de diálogo pregunta **¿Terminar la transacción abierta?** Indica el servidor y la base de datos y vuelve a mostrar la insignia.
 
-![El cuadro de diálogo Terminar la transacción abierta con Cancelar, Revertir y Confirmar](/screenshots/es/transaction-dialog.png)
+![El cuadro de diálogo Terminar la transacción abierta con Cancelar, Revertir transacción y Confirmar transacción](/screenshots/es/transaction-dialog.png)
 
 | Botón | Qué ejecuta SQL Studio | Resultado |
 | --- | --- | --- |
 | **Cancelar** | Nada | La transacción sigue abierta. |
-| **Revertir** | `IF @@TRANCOUNT > 0 ROLLBACK` | Se deshacen todos los niveles. |
-| **Confirmar** | `WHILE @@TRANCOUNT > 0 COMMIT` | Se confirman todos los niveles. |
+| **Revertir transacción** | `IF @@TRANCOUNT > 0 ROLLBACK` | Se deshacen todos los niveles. |
+| **Confirmar transacción** | `WHILE @@TRANCOUNT > 0 COMMIT` | Se confirman todos los niveles. |
 
-En ambos casos la sesión sigue abierta. Haz clic en **Revertir**.
+En ambos casos la sesión sigue abierta. Haz clic en **Revertir transacción**.
 
 **Deberías ver** **Transacción revertida** en la barra de estado y la insignia desaparece. Ejecuta `SELECT COUNT(*) FROM #Events;`: el recuento vuelve a ser `3`, porque se deshicieron las dos inserciones. La tabla temporal se creó antes de la transacción, así que sigue ahí.
 
@@ -173,7 +173,7 @@ INSERT INTO #Events (Label) VALUES (N'kept too');
 COMMIT;
 ```
 
-**Deberías ver** **Transacción abierta**: `@@TRANCOUNT` pasó de 2 a 1. Haz clic en la insignia y elige **Confirmar**. **Deberías ver** **Transacción confirmada** y la insignia desaparece. `SELECT COUNT(*) FROM #Events;` devuelve ahora `5`.
+**Deberías ver** **Transacción abierta**: `@@TRANCOUNT` pasó de 2 a 1. Haz clic en la insignia y elige **Confirmar transacción**. **Deberías ver** **Transacción confirmada** y la insignia desaparece. `SELECT COUNT(*) FROM #Events;` devuelve ahora `5`.
 
 ::: tip También puedes confirmar en tu script
 Siempre puedes terminar una transacción en SQL con `COMMIT` o `ROLLBACK`. La insignia es una red de seguridad para cuando un script deja una abierta por error, por ejemplo después de un fallo.
@@ -192,11 +192,11 @@ Ahora intenta irte:
 
 | Eliges | SQL Studio pregunta | Tus opciones |
 | --- | --- | --- |
-| **Desconectar** (clic derecho en el servidor, o **Conexión → Desconectar**) | **¿Desconectar con una transacción abierta?** | **Revertir** o **Confirmar**, y después SQL Studio cierra la sesión. **Cancelar** lo deja todo como está. |
-| **Eliminar conexión…** | **¿Eliminar con una transacción abierta?** | **Revertir** o **Confirmar**, y después confirmas la eliminación. |
+| **Desconectar** (clic derecho en el servidor, o **Conexión → Desconectar**) | **¿Desconectar con una transacción abierta?** | **Revertir transacción** o **Confirmar transacción**, y después SQL Studio cierra la sesión. **Cancelar** lo deja todo como está. |
+| **Eliminar conexión…** | **¿Eliminar con una transacción abierta?** | **Revertir transacción** o **Confirmar transacción**, y después confirmas la eliminación. |
 | **Archivo → Salir** o cerrar la ventana | **¿Revertir las transacciones abiertas?**, con el número de conexiones que tienen una | **Revertir y salir** descarta sus cambios sin confirmar y cierra la aplicación. **Cancelar** te deja dentro. |
 
-Elige **Desconectar** y después **Revertir**. La sesión se cierra, y con ella la tabla `#Events`.
+Elige **Desconectar** y después **Revertir transacción**. La sesión se cierra, y con ella la tabla `#Events`.
 
 ::: warning Cerrar una sesión atascada
 Si un lote se cuelga, pulsa **Esc** una vez para pedir la cancelación. Si vuelves a pulsar **Esc** mientras la cancelación está pendiente, se cierra la sesión. El servidor revierte entonces por su cuenta cualquier transacción abierta. Cancelar nunca deshace trabajo ya confirmado.
@@ -208,7 +208,7 @@ Si un lote se cuelga, pulsa **Esc** una vez para pedir la cancelación. Si vuelv
 | --- | --- |
 | `Invalid object name '#Events'` en una pestaña nueva | La pestaña pertenece a otra conexión, o una desconexión cerró la sesión. Las tablas temporales viven lo que dura la sesión. |
 | `Must declare the scalar variable` | La variable se declaró en un lote anterior. Declárala después del último `GO` anterior a su uso. |
-| La insignia siguió después de `COMMIT` | La transacción estaba anidada. Cada `COMMIT` quita un nivel. Haz clic en la insignia y elige **Confirmar** para terminar todos los niveles. |
+| La insignia siguió después de `COMMIT` | La transacción estaba anidada. Cada `COMMIT` quita un nivel. Haz clic en la insignia y elige **Confirmar transacción** para terminar todos los niveles. |
 | Otras sesiones esperan por tus tablas | Una transacción abierta mantiene sus bloqueos hasta que termina. Confirma o revierte en cuanto hayas comprobado el resultado. |
 | Un script largo se detuvo a la mitad | Falló un lote. SQL Studio no ejecuta los lotes posteriores a uno que falla. Corrígelo y ejecuta el resto seleccionándolo. |
 | `GO` no hace nada en el ejemplo | El ejemplo usa SQLite y recibe todo el script de una vez. |

@@ -37,12 +37,12 @@ Mientras `@@TRANCOUNT` es mayor que cero:
 
 Haz clic en el distintivo para decidir qué hacer. El diálogo **¿Terminar la transacción abierta?** indica el servidor y la base de datos, y dice **Confirmar guarda los cambios. Revertir los descarta.** y **La sesión sigue abierta en ambos casos.**
 
-![El diálogo Terminar la transacción abierta con el distintivo, el servidor y la base de datos, y los botones Cancelar, Revertir y Confirmar](/screenshots/es/transaction-dialog.png)
+![El diálogo Terminar la transacción abierta con el distintivo, el servidor y la base de datos, y los botones Cancelar, Revertir transacción y Confirmar transacción](/screenshots/es/transaction-dialog.png)
 
 | Botón | SQL Studio ejecuta | Resultado |
 | --- | --- | --- |
-| **Confirmar** | `WHILE @@TRANCOUNT > 0 COMMIT;` | Confirma todos los niveles de anidamiento. La barra de estado indica **Transacción confirmada**. |
-| **Revertir** | `IF @@TRANCOUNT > 0 ROLLBACK;` | Revierte la transacción completa. La barra de estado indica **Transacción revertida**. |
+| **Confirmar transacción** | `WHILE @@TRANCOUNT > 0 COMMIT;` | Confirma todos los niveles de anidamiento. La barra de estado indica **Transacción confirmada**. |
+| **Revertir transacción** | `IF @@TRANCOUNT > 0 ROLLBACK;` | Revierte la transacción completa. La barra de estado indica **Transacción revertida**. |
 | **Cancelar** | Nada | La transacción sigue abierta. |
 
 Son instrucciones fijas, que solo se envían cuando pulsas el botón y con un tiempo de espera de 60 segundos. Mientras se ejecuta una consulta en la conexión, el diálogo indica **Espera a que termine la consulta en curso.** y los botones están desactivados.
@@ -53,8 +53,8 @@ SQL Studio nunca termina sin preguntar una sesión que tenga una transacción ab
 
 | Acción | Diálogo | Después de elegir |
 | --- | --- | --- |
-| **Desconectar** | **¿Desconectar con una transacción abierta?** | **Confirmar** o **Revertir**, y después **Después SQL Studio cierra la sesión.** |
-| **Eliminar conexión…** | **¿Eliminar con una transacción abierta?** | **Confirmar** o **Revertir**, y después **Después podrás confirmar la eliminación.** |
+| **Desconectar** | **¿Desconectar con una transacción abierta?** | **Confirmar transacción** o **Revertir transacción**, y después **Después SQL Studio cierra la sesión.** |
+| **Eliminar conexión…** | **¿Eliminar con una transacción abierta?** | **Confirmar transacción** o **Revertir transacción**, y después **Después podrás confirmar la eliminación.** |
 | **Salir** | **¿Revertir las transacciones abiertas?** · **1 conexión tiene una transacción abierta.** · **SQL Studio descarta sus cambios sin confirmar y se cierra.** | **Revertir y salir** revierte cada sesión libre con una transacción abierta y después cierra la aplicación. Una sesión que sigue ejecutando una consulta termina al cerrar SQL Studio, y el servidor la revierte. **Cancelar** mantiene SQL Studio abierto. |
 
 Si vuelves a conectarte con el mismo servidor, base de datos e inicio de sesión mientras esa conexión tiene una transacción abierta, SQL Studio conserva la sesión existente y abre el diálogo de la transacción en lugar de sustituirla.
@@ -79,7 +79,7 @@ WHERE Id = 1;
 SELECT Id, Body FROM dbo.Notes WHERE Id = 1;
 ```
 
-La cuadrícula muestra la fila cambiada y la barra de estado muestra **Transacción abierta**. Otras sesiones que intenten leer esa fila pueden quedarse esperando a tu transacción. Revisa el resultado, haz clic en el distintivo y elige **Confirmar** o **Revertir**. También puedes escribir tú la instrucción en cualquier pestaña de la misma conexión:
+La cuadrícula muestra la fila cambiada y la barra de estado muestra **Transacción abierta**. Otras sesiones que intenten leer esa fila pueden quedarse esperando a tu transacción. Revisa el resultado, haz clic en el distintivo y elige **Confirmar transacción** o **Revertir transacción**. También puedes escribir tú la instrucción en cualquier pestaña de la misma conexión:
 
 ```sql
 ROLLBACK;
@@ -118,7 +118,7 @@ SELECT COUNT(*) AS Notes FROM dbo.Notes WHERE Body IN (N'Externa', N'Interna');
 `Notes` vale 0: la reversión deshizo las dos inserciones, también la de la transacción interna "confirmada". El distintivo desaparece.
 
 ::: tip Confirmar desde el distintivo tiene en cuenta el anidamiento
-**Confirmar** en el diálogo del distintivo ejecuta `COMMIT` hasta que `@@TRANCOUNT` llega a cero, así que un solo clic hace permanentes todos los niveles.
+**Confirmar transacción** en el diálogo del distintivo ejecuta `COMMIT` hasta que `@@TRANCOUNT` llega a cero, así que un solo clic hace permanentes todos los niveles.
 :::
 
 ### 3. Puntos de guardado
@@ -174,7 +174,7 @@ La segunda inserción falla, el bloque `CATCH` revierte la primera y `THROW` mue
 
 ## En una conexión de Producción
 
-`BEGIN TRAN`, `COMMIT` y `ROLLBACK` escritos en un script no son instrucciones de solo lectura, así que en una conexión etiquetada como **Producción** el script pide confirmación antes de ejecutarse. Los botones **Confirmar** y **Revertir** del distintivo no pasan por esa comprobación: son decisiones explícitas que tomas en su propio diálogo. Consulta [La protección de Producción](/es/run/production).
+`BEGIN TRAN`, `COMMIT` y `ROLLBACK` escritos en un script no son instrucciones de solo lectura, así que en una conexión etiquetada como **Producción** el script pide confirmación antes de ejecutarse. Los botones **Confirmar transacción** y **Revertir transacción** del distintivo no pasan por esa comprobación: son decisiones explícitas que tomas en su propio diálogo. Consulta [La protección de Producción](/es/run/production).
 
 ## Siguientes pasos
 

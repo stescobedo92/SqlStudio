@@ -78,7 +78,7 @@ Desactiva la opción cuando importe la instrucción exacta, por ejemplo para med
 | --- | --- |
 | **Esc** | Pide la cancelación. La barra de estado muestra **Cancelando…** y después **Consulta cancelada**. |
 | El botón de cancelar (cuadrado rojo) de la barra de herramientas o del Explorador de objetos | Igual que **Esc**. |
-| **Consulta → Detener** | Igual que **Esc**. |
+| **Consulta → Cancelar ejecución** | Igual que **Esc**. |
 | **Esc** otra vez mientras la cancelación está pendiente | Cierra la sesión. Úsalo cuando el servidor no responde a la cancelación. |
 
 Después de cerrar la sesión, haz doble clic en la conexión para reconectar. El servidor revierte cualquier transacción que estuviera abierta en la sesión cerrada.

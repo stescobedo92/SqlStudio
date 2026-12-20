@@ -57,7 +57,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | Elemento | Atajo | Qué hace |
 | --- | --- | --- |
 | **Ejecutar** | F5 | Ejecuta la selección o todo el script. **Ctrl+Enter** también funciona. |
-| **Detener** | Esc | Pide cancelar la ejecución. Un segundo **Esc** mientras se cancela cierra la sesión. |
+| **Cancelar ejecución** | Esc | Pide cancelar la ejecución. Un segundo **Esc** mientras se cancela cierra la sesión. |
 | **Mostrar plan estimado** | Ctrl+L | Le pide a SQL Server el plan de la selección o de todo el script sin ejecutarlo. |
 | **Incluir plan real** | Ctrl+M | Activa o desactiva, para esta pestaña, que las ejecuciones devuelvan su plan real. Marcado mientras está activo. |
 | **Estadísticas de E/S y tiempo** | | Activa o desactiva, para esta pestaña, `SET STATISTICS IO, TIME` alrededor de cada ejecución. Los informes aparecen en **Mensajes**. |
@@ -113,7 +113,7 @@ De izquierda a derecha:
 | Guardar (icono de disco) | **Guardar como…** |
 | Selector de base de datos | Lista las bases de datos de la conexión, con **Activa** junto a la actual. Elegir una cambia la base de datos de la sesión para todas las pestañas de la conexión. En Azure SQL Database, la lista termina con **Abrir otra base de datos…**. |
 | **Ejecutar** (F5) | Ejecuta la selección o el script. |
-| Detener (icono cuadrado) | Cancela la ejecución mientras algo está en curso. |
+| Cancelar (icono cuadrado) | Cancela la ejecución mientras algo está en curso. |
 | Iconos de paneles | Muestran u ocultan el Explorador de objetos y el panel de resultados. |
 | **Chat IA** | Muestra u oculta el panel del chat de IA. |
 | Servidor · método de inicio de sesión | La conexión actual, por ejemplo **Ejemplo local · SQLite**, con un punto verde si está conectada. |
@@ -127,7 +127,7 @@ En una ventana estrecha, la barra de herramientas muestra los iconos sin sus eti
 | Distintivo de entorno | **DESARROLLO**, **PRUEBAS** o **PRODUCCIÓN** en una conexión etiquetada. |
 | Distintivo **Transacción abierta** | Aparece mientras la sesión tiene una transacción abierta. Haz clic para confirmarla o revertirla. |
 | Texto de estado | El último resultado, como **Consulta ejecutada correctamente**, o una pista sobre el control bajo el ratón. |
-| **Elegir repositorio** / `carpeta · rama` | Abre el panel de Git. |
+| **Seleccionar repositorio** / `carpeta · rama` | Abre el panel de Git. |
 | **Lín.** / **Col.** | La posición del cursor. |
 | Tiempo | La duración de la última operación, en milisegundos. |
 | Filas | Las filas cargadas del conjunto de resultados actual, con **(límite)** si se truncó. |
@@ -149,7 +149,7 @@ El encabezado del Explorador de objetos dice **Explorador de objetos**, o **Filt
 | --- | --- |
 | **Conectar** | Abre el diálogo de conexión. Si el árbol es estrecho, solo se ve su icono. |
 | Desconectar (icono de enchufe desconectado) | **Desconectar** |
-| Detener (icono cuadrado) | **Cancelar ejecución**, mientras algo se ejecuta |
+| Cancelar (icono cuadrado) | **Cancelar ejecución**, mientras algo se ejecuta |
 | Filtro (icono de embudo) | **Filtrar objetos…** Se pone azul mientras hay un filtro activo. |
 | Actualizar (flechas circulares) | **Actualizar catálogo** |
 | Detalles | Informe **Detalles de objetos** |

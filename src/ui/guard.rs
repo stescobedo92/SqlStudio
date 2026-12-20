@@ -230,21 +230,30 @@ impl Canvas<'_> {
             if c.busy { RED } else { DIM },
         );
         let enabled = |cmd| if c.busy { Cmd::Nothing } else { cmd };
+        // Spanish names the transaction, apart from the Git panel's Confirmar.
+        let (roll_back, commit) = (
+            t("Roll back", "Revertir transacción"),
+            t("Commit", "Confirmar transacción"),
+        );
+        let fit = |label: &str, least: f32| least.max(self.text_width(label, 14.) + 28.);
+        let (back_w, commit_w) = (fit(roll_back, 112.), fit(commit, 108.));
+        let commit_x = x + w - 22. - commit_w;
+        let back_x = commit_x - 10. - back_w;
         self.button(
-            r(x + w - 362., y + 156., 100., 34.),
+            r(back_x - 110., y + 156., 100., 34.),
             t("Cancel", "Cancelar"),
             Cmd::Dismiss,
             false,
         );
         self.button(
-            r(x + w - 252., y + 156., 112., 34.),
-            t("Roll back", "Revertir"),
+            r(back_x, y + 156., back_w, 34.),
+            roll_back,
             enabled(Cmd::Transaction(false)),
             false,
         );
         self.button(
-            r(x + w - 130., y + 156., 108., 34.),
-            t("Commit", "Confirmar"),
+            r(commit_x, y + 156., commit_w, 34.),
+            commit,
             enabled(Cmd::Transaction(true)),
             true,
         );

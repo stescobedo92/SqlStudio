@@ -26,7 +26,7 @@ Esta página recorre la ventana de SQL Studio de arriba abajo. Cada parte enlaza
 | **Archivo** | **Nueva consulta** (Ctrl+N), **Abrir archivo SQL…** (Ctrl+O), **Guardar como…** (Ctrl+S), **Cerrar pestaña** (Ctrl+W), **Salir** |
 | **Editar** | **Deshacer**, **Rehacer**, **Cortar**, **Copiar**, **Pegar**, **Seleccionar todo**, **Buscar…** (Ctrl+F), **Reemplazar…** (Ctrl+H), **Ir a la línea…** (Ctrl+G), **Comentar líneas** (Ctrl+/), **Formatear SQL** (Ctrl+Shift+F) |
 | **Ver** | **Chat de IA**, **Repositorio Git**, **Detalles de objetos**, **Monitor de actividad**, **Explorador de objetos** (F8), **Panel de resultados** (Ctrl+R), **Resultados**, **JSON**, **Mensajes**, **Plan**, **Tema claro**, **Tema oscuro**, **English**, **Español** |
-| **Consulta** | **Ejecutar** (F5), **Detener** (Esc), **Mostrar plan estimado** (Ctrl+L), **Incluir plan real** (Ctrl+M), **Estadísticas de E/S y tiempo**, **Limitar SELECT \* simple**, **Copiar resultados**, **Exportar a CSV…**, **Historial…** (Ctrl+Shift+H), **Guardar historial de consultas**, **Vista previa de 20 filas**, **Vista previa de 100 filas**, **Vista previa de 1000 filas** |
+| **Consulta** | **Ejecutar** (F5), **Cancelar ejecución** (Esc), **Mostrar plan estimado** (Ctrl+L), **Incluir plan real** (Ctrl+M), **Estadísticas de E/S y tiempo**, **Limitar SELECT \* simple**, **Copiar resultados**, **Exportar a CSV…**, **Historial…** (Ctrl+Shift+H), **Guardar historial de consultas**, **Vista previa de 20 filas**, **Vista previa de 100 filas**, **Vista previa de 1000 filas** |
 | **Git** | **Seleccionar repositorio…**, **Clonar repositorio…**, **Crear repositorio Git…**, **Archivos SQL**, **Conectar remoto…**, **Actualizar estado**, **Confirmar script actual…**, **Pull (fast-forward)…**, **Push…**, **Cerrar repositorio** |
 | **Conexión** | **Conectar a SQL Server…**, **Actualizar catálogo**, **Desconectar** o **Reconectar**, **Eliminar conexión…**, **Abrir ejemplo local** |
 | **Ayuda** | **Acerca de SQL Studio**, que muestra la versión |
@@ -106,7 +106,7 @@ De izquierda a derecha, la barra de estado muestra:
 | Distintivo de entorno | **PRODUCCIÓN** en rojo, **PRUEBAS** en ámbar o **DESARROLLO** en verde |
 | Distintivo de transacción | **Transacción abierta**, o **Transacciones abiertas (2)** si están anidadas. Haz clic para confirmar o revertir. |
 | Texto de estado | **Listo**, **Ejecutando consulta…**, **Consulta ejecutada correctamente** o una ayuda sobre el control que está bajo el ratón |
-| Repositorio | **Elegir repositorio**, o la carpeta y la rama del repositorio Git abierto |
+| Repositorio | **Seleccionar repositorio**, o la carpeta y la rama del repositorio Git abierto |
 | Cursor | **Lín. 12    Col. 5** |
 | Tiempo | Duración de la última operación, como **38 ms** |
 | Filas | Filas del conjunto de resultados actual, como **60 filas**, **1000 filas (límite)** o **16 filas…** mientras llegan más |

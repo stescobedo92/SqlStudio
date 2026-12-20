@@ -163,8 +163,8 @@ WHERE OrderId = 1082;
 
 Haz clic en la insignia **Transacción abierta**. En **¿Terminar la transacción abierta?**:
 
-- elige **Confirmar** si `RowsChanged` era lo que esperabas; SQL Studio ejecuta `WHILE @@TRANCOUNT > 0 COMMIT`;
-- elige **Revertir** en caso contrario; SQL Studio ejecuta `IF @@TRANCOUNT > 0 ROLLBACK` y la fila vuelve a estar en `Pending`.
+- elige **Confirmar transacción** si `RowsChanged` era lo que esperabas; SQL Studio ejecuta `WHILE @@TRANCOUNT > 0 COMMIT`;
+- elige **Revertir transacción** en caso contrario; SQL Studio ejecuta `IF @@TRANCOUNT > 0 ROLLBACK` y la fila vuelve a estar en `Pending`.
 
 El propio diálogo es la confirmación, así que los botones de la insignia no vuelven a preguntar. Si en su lugar escribes `COMMIT;` en el editor, la protección pregunta, porque `COMMIT` no es una lectura.
 

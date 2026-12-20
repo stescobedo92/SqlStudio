@@ -365,7 +365,7 @@ impl Canvas<'_> {
             self.hit(area, cmd);
             self.icon(left + 7., bottom + 5., "branch.svg", WHITE, 16.);
             let label = s.desk.repo.as_ref().map_or_else(
-                || t("Select Repository", "Elegir repositorio").into(),
+                || t("Select Repository", "Seleccionar repositorio").into(),
                 |repo| {
                     format!(
                         "{} · {}",

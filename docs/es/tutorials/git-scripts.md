@@ -21,7 +21,7 @@ Cada acción ejecuta el programa `git` en la carpeta del repositorio, con argume
 
 ## Paso 1: Abre el panel de Git
 
-Haz clic en **Elegir repositorio** en la barra de estado, o elige **Ver → Repositorio Git**. El panel lateral derecho cambia a **Repositorio Git**.
+Haz clic en **Seleccionar repositorio** en la barra de estado, o elige **Ver → Repositorio Git**. El panel lateral derecho cambia a **Repositorio Git**.
 
 Sin repositorio, el panel ofrece **Abrir repositorio**, **Clonar…** y **Crear repositorio Git…**, con la indicación **Abre una carpeta de confianza con SQL.** Las mismas acciones están en el menú **Git**.
 
@@ -30,7 +30,7 @@ Sin repositorio, el panel ofrece **Abrir repositorio**, **Clonar…** y **Crear 
 1. Haz clic en **Crear repositorio Git…** (o en **Git → Crear repositorio Git…**).
 2. El diálogo dice **Elige una carpeta para iniciar con git init.** Haz clic en **Elegir** y selecciona una carpeta vacía, por ejemplo `sql-scripts` en tus documentos.
 
-**Deberías ver** el nombre de la carpeta en negrita, la rama actual debajo, tres botones, **Confirmar**, **Pull** y **Push**, y **Archivos SQL · 0**. La barra de estado muestra ahora `sql-scripts · <rama>` en lugar de **Elegir repositorio**.
+**Deberías ver** el nombre de la carpeta en negrita, la rama actual debajo, tres botones, **Confirmar**, **Pull** y **Push**, y **Archivos SQL · 0**. La barra de estado muestra ahora `sql-scripts · <rama>` en lugar de **Seleccionar repositorio**.
 
 ![El panel de Git con un repositorio, su rama, los botones Confirmar, Pull y Push y la lista de archivos SQL](/screenshots/es/git-panel.png)
 
@@ -66,7 +66,7 @@ La URL debe empezar por `https://` y no puede contener usuario, contraseña, con
 
 Haz clic en **Confirmar** (**Git → Confirmar script actual…**). El diálogo **Confirmar script actual** muestra la ruta del archivo y pide un **Mensaje**: *Confirma solo el archivo SQL guardado que se indica.*
 
-Escribe `Add revenue by city report` y haz clic en **Commit**.
+Escribe `Add revenue by city report` y haz clic en **Confirmar**.
 
 SQL Studio ejecuta `git add -- <archivo>` y después `git commit --only -m <mensaje> -- <archivo>`. Solo se confirma este archivo, aunque otros archivos del repositorio tengan cambios o estén preparados.
 
@@ -88,7 +88,7 @@ SQL Studio ejecuta `git remote add origin <url>`. Se aplican las mismas reglas d
 
 ## Paso 6: Haz push
 
-Haz clic en **Push**. El diálogo **Git push** dice *Publicar la rama actual y sus commits en origin.* y nombra el destino como `<rama> → <host>`, sin credenciales. Cuando `origin` publica en más de una URL, las lista todas, empezando por el número, por ejemplo `2 destinos: …`.
+Haz clic en **Push**. El diálogo **Hacer push** dice *Publica la rama actual y sus commits en origin.* y nombra el destino como `<rama> → <host>`, sin credenciales. Cuando `origin` publica en más de una URL, las lista todas, empezando por el número, por ejemplo `2 destinos: …`.
 
 Haz clic en **Push**. SQL Studio ejecuta `git push --set-upstream origin HEAD`. Puede que tu asistente de credenciales te pida iniciar sesión.
 
@@ -100,7 +100,7 @@ Haz clic en **Push**. SQL Studio ejecuta `git push --set-upstream origin HEAD`. 
 
 ## Paso 7: Haz pull
 
-Cuando otra persona publique cambios, haz clic en **Pull**. El diálogo **Git pull** dice *Actualiza los archivos locales. Vuelve a abrir las pestañas.* y nombra de dónde vienen los commits.
+Cuando otra persona publique cambios, haz clic en **Pull**. El diálogo **Hacer pull (fast-forward)** dice *Actualiza los archivos locales. Vuelve a abrir las pestañas.* y nombra de dónde vienen los commits.
 
 SQL Studio ejecuta `git pull --ff-only`. Si tu rama y la remota divergen, Git se niega y no cambia nada: resuélvelo con tus herramientas de Git habituales.
 

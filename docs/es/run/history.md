@@ -53,7 +53,7 @@ Esto no se registra:
 | Las consultas de columnas del autocompletado y otras consultas de metadatos | No son tus scripts. |
 | Las consultas que ejecutan el chat de IA o el agente | El chat tiene su propio historial. |
 | **Mostrar plan estimado** (Ctrl+L) | No se ejecuta nada. |
-| **Confirmar** y **Revertir** desde el distintivo de transacción | Son instrucciones fijas, no scripts. |
+| **Confirmar transacción** y **Revertir transacción** desde el distintivo de transacción | Son instrucciones fijas, no scripts. |
 | Una ejecución en Producción que cancelaste | Nunca se ejecutó. |
 | La consulta de ventas automática del ejemplo al iniciar | No la ejecutaste tú. |
 

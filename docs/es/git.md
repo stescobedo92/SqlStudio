@@ -27,7 +27,7 @@ Los mensajes de error que genera el código de repositorios de SQL Studio (por e
 
 Usa cualquiera de estas opciones:
 
-- **Elegir repositorio** a la derecha de la barra de estado. Cuando ya hay un repositorio abierto, muestra el nombre de la carpeta y la rama.
+- **Seleccionar repositorio** a la derecha de la barra de estado. Cuando ya hay un repositorio abierto, muestra el nombre de la carpeta y la rama.
 - El menú **Git**.
 - **Ver → Repositorio Git**.
 
@@ -124,14 +124,14 @@ git config --local --list --name-only
 1. Abre un archivo `.sql` desde el panel, o guarda una pestaña dentro de la carpeta del repositorio con **Archivo → Guardar como…** (**Ctrl+S**).
 2. Guarda tus últimos cambios. Una pestaña con cambios sin guardar no se puede confirmar (**Primero guarda la pestaña en el repositorio.**).
 3. Haz clic en **Confirmar** (o **Git → Confirmar script actual…**). El diálogo **Confirmar script actual** muestra la ruta del archivo y *Confirma solo el archivo SQL guardado que se indica.*
-4. Escribe un **Mensaje** y haz clic en **Commit**.
+4. Escribe un **Mensaje** y haz clic en **Confirmar**.
 
 SQL Studio ejecuta `git add -- ‹archivo›` y después `git commit --only -m ‹mensaje› -- ‹archivo›`. Los demás cambios, aunque estén en el área de preparación, quedan fuera del commit. El archivo tiene que terminar en `.sql` y estar dentro del repositorio abierto. El commit usa tu identidad de Git configurada y ejecuta los hooks del propio repositorio, que es uno de los motivos de la pregunta de confianza.
 
 ## Pull (fast-forward)
 
 1. Haz clic en **Pull** (o **Git → Pull (fast-forward)…**).
-2. **Git pull** muestra *Actualiza los archivos locales. Vuelve a abrir las pestañas.* y la rama con el host del que trae los cambios, por ejemplo `main → github.com`.
+2. **Hacer pull (fast-forward)** muestra *Actualiza los archivos locales. Vuelve a abrir las pestañas.* y la rama con el host del que trae los cambios, por ejemplo `main → github.com`.
 3. Haz clic en **Pull**.
 
 SQL Studio ejecuta `git pull --ff-only`. Si tu rama y la remota divergieron, Git se niega en lugar de fusionar: resuélvelo fuera de SQL Studio. Las pestañas abiertas conservan el texto que tenían. Vuelve a abrir un script desde el panel para ver la versión que ahora está en disco.
@@ -139,7 +139,7 @@ SQL Studio ejecuta `git pull --ff-only`. Si tu rama y la remota divergieron, Git
 ## Push
 
 1. Haz clic en **Push** (o **Git → Push…**).
-2. **Git push** muestra *Publicar la rama actual y sus commits en origin.* y a dónde van.
+2. **Hacer push** muestra *Publica la rama actual y sus commits en origin.* y a dónde van.
 3. Haz clic en **Push**.
 
 SQL Studio ejecuta `git push --set-upstream origin HEAD`. Necesita un remoto llamado `origin` (*Add a remote named origin.*).

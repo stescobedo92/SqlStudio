@@ -26,7 +26,7 @@ SQL Studio pone un tope a todo lo que lee, guarda o envía, para que un resultad
 | --- | --- |
 | Cada lote de una ejecución del editor, una vista previa o un informe | 60 segundos |
 | Cada lote de un plan estimado | 60 segundos |
-| **Confirmar** o **Revertir** desde el distintivo **Transacción abierta** | 60 segundos |
+| **Confirmar transacción** o **Revertir transacción** desde el distintivo **Transacción abierta** | 60 segundos |
 | Activar `SHOWPLAN_XML`, `STATISTICS XML` o `STATISTICS IO, TIME` | 15 segundos |
 | Volver a desactivarlos | 5 segundos. Si falla, SQL Studio cierra la sesión en lugar de dejarla en ese modo. |
 | Leer `@@TRANCOUNT` después de una ejecución | 5 segundos |

@@ -177,7 +177,7 @@ Un script generado es texto en el editor. Léelo de arriba abajo y ejecútalo a 
    WHERE [CustomerId] = 42;
    ```
 
-   La barra de estado muestra entonces **Transacción abierta**. Haz clic para **Confirmar** o **Revertir**. Consulta [Transacciones](/es/run/transactions).
+   La barra de estado muestra entonces **Transacción abierta**. Haz clic para **Confirmar transacción** o **Revertir transacción**. Consulta [Transacciones](/es/run/transactions).
 
 5. **Revisa el destino.** La barra de estado y la pestaña muestran el servidor, la base y el entorno. En una conexión etiquetada como **Producción**, un script que cambia datos pregunta **¿Ejecutar en Producción?** antes de ejecutarse. Consulta [Protección de Producción](/es/run/production).
 

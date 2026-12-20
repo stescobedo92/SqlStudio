@@ -211,10 +211,11 @@ impl Canvas<'_> {
                     "Commit just the saved SQL file shown below.",
                     "Confirma solo el archivo SQL guardado que se indica.",
                 ),
-                "Commit",
+                t("Commit", "Confirmar"),
             ),
+            // Pull and Push stay Git's terms in Spanish, as in the panel and the Git menu.
             Dialog::Pull => (
-                "Git pull",
+                t("Git pull", "Hacer pull (fast-forward)"),
                 "",
                 t(
                     "Update local files by fast-forward only. Reopen old tabs.",
@@ -223,11 +224,11 @@ impl Canvas<'_> {
                 "Pull",
             ),
             Dialog::Push => (
-                "Git push",
+                t("Git push", "Hacer push"),
                 "",
                 t(
                     "Push the current branch and its commits to origin.",
-                    "Publicar la rama actual y sus commits en origin.",
+                    "Publica la rama actual y sus commits en origin.",
                 ),
                 "Push",
             ),

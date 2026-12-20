@@ -98,7 +98,7 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         ],
         Menu::Query => vec![
             (t("Execute", "Ejecutar"), "F5", Run),
-            (t("Cancel execution", "Detener"), "Esc", Stop),
+            (t("Cancel execution", "Cancelar ejecución"), "Esc", Stop),
             (
                 t("Display estimated plan", "Mostrar plan estimado"),
                 "Ctrl+L",

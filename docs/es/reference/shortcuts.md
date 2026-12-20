@@ -160,7 +160,7 @@ Las revisiones como **¿Autorizar esta tarea?** y **¿Autorizar esta consulta?**
 | **Esc** | **Esc** | Cierra el diálogo sin cambios |
 
 ::: warning Las confirmaciones necesitan un clic
-**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Confirmar**, **Revertir**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
+**Intro** nunca confirma un diálogo de confirmación. **Ejecutar en Producción**, **Confirmar transacción**, **Revertir transacción**, **Eliminar**, **Confiar**, **Borrar todo** y **Revertir y salir** solo se ejecutan cuando haces clic en ellos. **Esc** cierra esos diálogos sin hacer nada.
 :::
 
 ## Acciones del ratón con un modificador
