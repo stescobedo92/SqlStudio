@@ -194,6 +194,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         current = new Reply();
         budget = 4_000_000;
         int firstLine = 1;
+        string running = "";
         progress = request.Progress && request.Op is "query" or "agentquery";
         var chat = new ChatStream(request.Progress && request.Op == "chat"
             ? activity => publish(new Reply { Partial = true, Activity = activity }) : null);
@@ -285,6 +286,7 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
                     foreach (var batch in request.Batches ?? [])
                     {
                         firstLine = batch.Line;
+                        running = batch.Text;
                         for (int i = 0; i < batch.Count; i++)
                         {
                             token.ThrowIfCancellationRequested();
@@ -305,8 +307,9 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
         catch (SqlException e)
         {
             var line = e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) ? firstLine - 1 + e.LineNumber : e.LineNumber;
-            // A line inside a procedure belongs to its definition, not the editor.
-            if (request.Op == "query" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure)) current.ErrorLine = line;
+            // A line inside a procedure or dynamic SQL counts from that text, not the editor's.
+            if (request.Op == "query" && e.LineNumber > 0 && string.IsNullOrEmpty(e.Procedure) && !DynamicSql().IsMatch(running))
+                current.ErrorLine = line;
             var location = line > 0 ? $" · {e.Procedure} {T("line", "línea")} {line}" : "";
             current.Error = $"SQL Server · {e.Number}{location}\n{Describe(e)}";
         }
@@ -411,6 +414,11 @@ sealed partial class Session(Action<Reply> publish) : IDisposable
     [GeneratedRegex(@"\A\s*SELECT\s+\*\s+FROM\s+(?:[a-z_][a-z_0-9]*|\[(?:[^\]]|\]\])+\])(?:\s*\.\s*(?:[a-z_][a-z_0-9]*|\[(?:[^\]]|\]\])+\])){0,2}\s*;?\s*\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex PlainSelect();
+
+    // EXEC('…') and sp_executesql report lines of their own text with no procedure name.
+    [GeneratedRegex(@"\bexec(?:ute)?\s*\(|sp_executesql",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+    private static partial Regex DynamicSql();
 
     async Task Execute(DbConnection conn, string batch, bool singleStatement, CancellationToken token)
     {

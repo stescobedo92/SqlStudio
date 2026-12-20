@@ -924,6 +924,17 @@ mod tests {
             inside.error.is_some() && inside.error_line.is_none(),
             "{inside:?}"
         );
+        // So does a line inside dynamic SQL, which SQL Server counts from its own text.
+        for dynamic in [
+            "SELECT 1;\n\nEXEC('SELECT 1;\nSELECT CAST(''z'' AS int);');",
+            "SELECT 1;\nEXECUTE sys.sp_executesql N'SELECT CAST(''z'' AS int);';",
+        ] {
+            let reply = script(&session, dynamic)?;
+            assert!(
+                reply.error.is_some() && reply.error_line.is_none(),
+                "{reply:?}"
+            );
+        }
         assert_eq!(script(&session, "DROP PROCEDURE #fails;")?.error, None);
         Ok(())
     }
