@@ -304,15 +304,15 @@ impl Canvas<'_> {
             t("Filter loaded rows", "Filtrar filas cargadas"),
         );
         let loaded = grid.rows.len();
-        let mut count = if doc.filter_text().is_empty() {
-            format!("{loaded} {}", t("loaded rows", "filas cargadas"))
+        let rows = if loaded == 1 {
+            t("loaded row", "fila cargada")
         } else {
-            format!(
-                "{} {} {loaded} {}",
-                doc.visible(),
-                t("of", "de"),
-                t("loaded rows", "filas cargadas")
-            )
+            t("loaded rows", "filas cargadas")
+        };
+        let mut count = if doc.filter_text().is_empty() {
+            format!("{loaded} {rows}")
+        } else {
+            format!("{} {} {loaded} {rows}", doc.visible(), t("of", "de"))
         };
         if grid.truncated {
             count.push_str(t(" (limit)", " (límite)"));
