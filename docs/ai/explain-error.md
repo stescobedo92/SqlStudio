@@ -59,7 +59,7 @@ With your question and the recent conversation, as for any message, the provider
 It never receives the rows of the run, other lines of **Messages**, such as `PRINT` output, the server or database name, your login or the connection string.
 
 ::: warning Literals and messages are part of the text
-The SQL goes as you wrote it, so values you typed into it, such as `WHERE Code = 'C-00042'`, go with it. Some SQL Server errors quote a value too, such as the duplicate key in `Violation of PRIMARY KEY constraint …`. Remove the attachment, or edit your question instead, when a value must stay on your computer.
+The SQL goes as you wrote it, so values you typed into it, such as `WHERE Code = 'C-00042'`, go with it. Some SQL Server errors quote a value from your database. Unless you shared results when approving the task, SQL Studio withholds those values and keeps the rest of the message: the duplicate key of errors 2627 and 2601, the converted value of 245 and 248, and the truncated value of 2628 become `…`. The message of a user-defined error (50000 and above, from `RAISERROR` or `THROW`) is withheld entirely, because it can contain any value. Values you typed into your SQL still go with it, so remove the attachment, or edit your question, when one must stay on your computer.
 :::
 
 For the error in the screenshots, the attachment reads:

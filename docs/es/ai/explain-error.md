@@ -59,7 +59,7 @@ Con tu pregunta y la conversación reciente, como en cualquier mensaje, el prove
 Nunca recibe las filas de la ejecución, las demás líneas de **Mensajes**, como la salida de `PRINT`, el nombre del servidor o de la base de datos, tu inicio de sesión ni la cadena de conexión.
 
 ::: warning Los literales y los mensajes forman parte del texto
-El SQL va tal como lo escribiste, así que los valores que escribiste en él, como `WHERE Code = 'C-00042'`, van con él. Algunos errores de SQL Server también citan un valor, como la clave duplicada de `Infracción de la restricción PRIMARY KEY …`. Quita el adjunto, o edita tu pregunta, cuando un valor deba quedarse en tu equipo.
+El SQL va tal como lo escribiste, así que los valores que escribiste en él, como `WHERE Code = 'C-00042'`, van con él. Algunos errores de SQL Server citan un valor de tu base de datos. Salvo que hayas compartido resultados al aprobar la tarea, SQL Studio retiene esos valores y conserva el resto del mensaje: la clave duplicada de los errores 2627 y 2601, el valor convertido de 245 y 248 y el valor truncado de 2628 pasan a ser `…`. El mensaje de un error definido por el usuario (50000 o más, de `RAISERROR` o `THROW`) se retiene entero, porque puede contener cualquier valor. Los valores que escribiste en tu SQL sí van con él, así que quita el adjunto, o edita tu pregunta, cuando alguno deba quedarse en tu equipo.
 :::
 
 El texto de las notas y las etiquetas del adjunto está en inglés, para el modelo. Para el error de las capturas, el adjunto dice:

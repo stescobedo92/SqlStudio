@@ -1102,7 +1102,7 @@ impl Studio {
         } else if let Some(plan) = &chat.plan {
             plan.context(dialect, share)
         } else if let Some(failure) = &chat.failure {
-            failure.context(dialect)
+            failure.context(dialect, share)
         } else if chat.context {
             let text = self.doc().editor.script();
             if text.len() > 32768 {
