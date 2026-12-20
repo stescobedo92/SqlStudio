@@ -247,8 +247,6 @@ fn plain(key: &str) -> bool {
                 | "safecrlf"
                 | "longpaths"
                 | "quotepath"
-                | "protectntfs"
-                | "protecthfs"
                 | "hidedotfiles"
                 | "fscache"
                 | "worktree"
@@ -295,11 +293,33 @@ fn plain(key: &str) -> bool {
         ),
         ("submodule", Some(_)) => matches!(name, "url" | "active" | "branch" | "path" | "ignore"),
         ("branch", Some(_)) => true,
-        (
-            "color" | "gui" | "advice" | "gc" | "pack" | "index" | "feature" | "maintenance"
-            | "status" | "log",
-            _,
-        ) => true,
+        // Git runs maintenance after a commit or a pull, so these are listed
+        // one by one: gc.recentObjectsHook names a command.
+        ("gc", None) => matches!(
+            name,
+            "auto"
+                | "autopacklimit"
+                | "autodetach"
+                | "packrefs"
+                | "pruneexpire"
+                | "worktreepruneexpire"
+                | "reflogexpire"
+                | "reflogexpireunreachable"
+                | "rerereresolved"
+                | "rerereunresolved"
+                | "aggressivedepth"
+                | "aggressivewindow"
+                | "bigpackthreshold"
+                | "writecommitgraph"
+                | "logexpiry"
+                | "cruftpacks"
+                | "maxcruftsize"
+        ),
+        ("gc", Some(_)) => matches!(name, "reflogexpire" | "reflogexpireunreachable"),
+        ("maintenance", None) => matches!(name, "auto" | "autodetach" | "strategy"),
+        ("maintenance", Some(_)) => matches!(name, "enabled" | "schedule" | "auto" | "batchsize"),
+        // No setting in these sections names a program or a destination.
+        ("color" | "gui" | "advice" | "pack" | "index" | "feature" | "status" | "log", _) => true,
         _ => false,
     }
 }
@@ -798,6 +818,37 @@ mod tests {
     }
 
     #[test]
+    fn a_maintenance_command_waits_for_trust_before_a_commit() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = archive(temp.path())?;
+        let marker = sh_path(&temp.path().join("gc-ran"));
+        let command = format!("echo run > '{marker}'");
+        // Git runs maintenance after a commit. These settings make it prune now.
+        for (key, value) in [
+            ("gc.auto", "1"),
+            ("gc.autodetach", "false"),
+            ("gc.pruneexpire", "now"),
+            ("gc.recentObjectsHook", command.as_str()),
+        ] {
+            setup(&dir, &["config", key, value])?;
+        }
+        let path = dir.join("a.sql");
+        fs::write(&path, "SELECT 2;")?;
+
+        let commit = Operation::Commit(path, "Save script".into());
+        let Outcome::Review(review) = Repo::run(dir, commit, &HashSet::new())? else {
+            panic!("committed without asking");
+        };
+        assert!(
+            review
+                .findings
+                .contains(&"gc.recentobjectshook".to_string())
+        );
+        assert!(!temp.path().join("gc-ran").exists());
+        Ok(())
+    }
+
+    #[test]
     fn review_summary_fits_one_line_and_counts_the_rest() {
         let summary = |items: &[&str]| {
             Review {
@@ -844,6 +895,14 @@ mod tests {
             "submodule.lib/parser.url",
             "lfs.repositoryformatversion",
             "lfs.https://example.com/org/repo.git/info/lfs.access",
+            "gc.auto",
+            "gc.pruneexpire",
+            "gc.refs/remotes/*.reflogexpire",
+            "maintenance.strategy",
+            "maintenance.gc.enabled",
+            "maintenance.loose-objects.batchsize",
+            "pack.threads",
+            "color.status.added",
         ] {
             assert!(plain(key), "{key}");
         }
@@ -879,6 +938,13 @@ mod tests {
             "core.remote.url",
             "core",
             "",
+            // Background maintenance after a commit runs this command.
+            "gc.recentobjectshook",
+            "gc.refs/remotes/*.recentobjectshook",
+            "maintenance.repo",
+            // Off, a checkout can write into .git through a short-name alias.
+            "core.protectntfs",
+            "core.protecthfs",
         ] {
             assert!(!plain(key), "{key}");
         }
