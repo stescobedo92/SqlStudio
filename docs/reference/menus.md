@@ -39,6 +39,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 
 | Item | Shortcut | What it does |
 | --- | --- | --- |
+| **Command palette…** | Ctrl+Shift+P | Opens one search over the menu commands, the tabs, the query history and the objects of the active database. See [Command palette](/editor/palette). |
 | **AI chat** | | Shows or hides the AI chat panel on the right. Checked while open. |
 | **Git repository** | | Shows or hides the Git panel on the right. Checked while open. |
 | **Object Explorer Details** | | Opens a report of the database's objects in a new tab. |

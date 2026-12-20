@@ -25,13 +25,13 @@ This page walks through the SQL Studio window from top to bottom. Each part link
 | --- | --- |
 | **File** | **New query** (Ctrl+N), **Open SQL file…** (Ctrl+O), **Save as…** (Ctrl+S), **Close tab** (Ctrl+W), **Exit** |
 | **Edit** | **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Select all**, **Find…** (Ctrl+F), **Replace…** (Ctrl+H), **Go to line…** (Ctrl+G), **Toggle line comment** (Ctrl+/), **Format SQL** (Ctrl+Shift+F) |
-| **View** | **AI chat**, **Git repository**, **Object Explorer Details**, **Activity Monitor**, **Object Explorer** (F8), **Results pane** (Ctrl+R), **Results**, **JSON**, **Messages**, **Plan**, **Light theme**, **Dark theme**, **English**, **Español** |
+| **View** | **Command palette…** (Ctrl+Shift+P), **AI chat**, **Git repository**, **Object Explorer Details**, **Activity Monitor**, **Object Explorer** (F8), **Results pane** (Ctrl+R), **Results**, **JSON**, **Messages**, **Plan**, **Light theme**, **Dark theme**, **English**, **Español** |
 | **Query** | **Execute** (F5), **Cancel execution** (Esc), **Display estimated plan** (Ctrl+L), **Include actual plan** (Ctrl+M), **I/O and time statistics**, **Limit simple SELECT \***, **Copy results**, **Export to CSV…**, **History…** (Ctrl+Shift+H), **Save query history**, **Preview 20 rows**, **Preview 100 rows**, **Preview 1,000 rows** |
 | **Git** | **Select Repository…**, **Clone Repository…**, **Create Git Repository…**, **SQL files**, **Connect remote…**, **Refresh status**, **Commit current script…**, **Pull (fast-forward)…**, **Push…**, **Close repository** |
 | **Connection** | **Connect to SQL Server…**, **Refresh catalog**, **Disconnect** or **Reconnect**, **Delete connection…**, **Open local sample** |
 | **Help** | **About SQL Studio**, which shows the version |
 
-A check mark beside an item means the option is on. Items that don't apply at the moment appear in gray. For every item, see the [menu reference](/reference/menus).
+A check mark beside an item means the option is on. Items that don't apply at the moment appear in gray. For every item, see the [menu reference](/reference/menus). To find a command without opening the menus, press **Ctrl+Shift+P** for the [command palette](/editor/palette).
 
 ::: tip macOS
 On a Mac, **⌘** works wherever this guide says **Ctrl**, for example **⌘F** to find.

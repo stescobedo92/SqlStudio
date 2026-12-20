@@ -7,12 +7,14 @@ mod explorer;
 mod find;
 mod guard;
 mod history;
+mod picker;
 mod popup;
 mod query;
 mod results;
 mod side;
 use crate::catalog::Report;
 use crate::workbench::{Dialog, Panel, Tool};
+pub(crate) use chrome::menus;
 pub(crate) use explorer::tree_len;
 pub(crate) use find::find_bar;
 pub(crate) use popup::items;
@@ -400,7 +402,8 @@ impl Element for Surface {
                     | Cmd::Tool(Tool::Field(_) | Tool::Compose)
                     | Cmd::Field(_)
                     | Cmd::FindField(_)
-                    | Cmd::GridFilter => Cursor::IBeam,
+                    | Cmd::GridFilter
+                    | Cmd::PaletteQuery => Cursor::IBeam,
                     Cmd::Nothing | Cmd::Dismiss | Cmd::Cell(..) => Cursor::Arrow,
                     Cmd::PanelSplit | Cmd::SplitX => Cursor::ResizeLeftRight,
                     Cmd::SplitY => Cursor::ResizeUpDown,

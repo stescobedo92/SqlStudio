@@ -129,6 +129,17 @@ Cada llamada al modelo, incluidos los reintentos, puede contar para tu plan o tu
 
 Las consultas de columnas solo se hacen mientras la conexión está libre y se guardan en caché por conexión, base de datos y objeto.
 
+## Paleta de comandos
+
+| Qué | Límite |
+| --- | --- |
+| Elementos de la lista | Las 200 mejores coincidencias, diez visibles a la vez |
+| Texto de búsqueda | Una línea, 256 bytes |
+| Entradas del historial de consultas que ofrece | Las 50 más recientes que se pueden abrir |
+| Elementos elegidos hace poco que suben | 8, solo durante esta sesión |
+
+Consulta [Paleta de comandos](/es/editor/palette).
+
 ## Conexiones
 
 | Qué | Límite |

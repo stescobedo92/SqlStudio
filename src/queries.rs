@@ -163,7 +163,7 @@ impl Studio {
         self.sync_queries(ctx);
     }
 
-    fn sync_queries(&mut self, ctx: &mut Ctx<'_>) {
+    pub(crate) fn sync_queries(&mut self, ctx: &mut Ctx<'_>) {
         let history = &mut self.queries;
         if self.checking_ui || history.busy {
             return;
@@ -186,6 +186,8 @@ impl Studio {
                     if !history.queue.is_empty() {
                         s.sync_queries(ctx);
                     }
+                    // An open command palette lists the entries that just loaded.
+                    s.refresh_palette(false);
                 }
                 Err(_) => {
                     history.queue.splice(..0, batch);

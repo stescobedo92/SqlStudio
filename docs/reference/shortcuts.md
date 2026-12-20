@@ -5,7 +5,7 @@ description: Every keyboard shortcut in SQL Studio, grouped by area (editor, fin
 
 # Keyboard shortcuts
 
-Every shortcut on this page comes from SQL Studio's input handling. Shortcuts that act on the editor work while the editor has the keyboard focus. When a dialog, a menu, the suggestion list or the query history is open, it receives the keys first.
+Every shortcut on this page comes from SQL Studio's input handling. Shortcuts that act on the editor work while the editor has the keyboard focus. When a dialog, a menu, the suggestion list, the command palette or the query history is open, it receives the keys first.
 
 ::: tip macOS
 SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctrl+…** also works as **⌘…** on a Mac, for example **⌘N**, **⌘↩** (Ctrl+Enter) or **⌘⇧F** (Ctrl+Shift+F). **Ctrl** itself works too. Function keys such as **F5** may need **Fn**, depending on your keyboard settings.
@@ -123,6 +123,19 @@ Click a column header to sort ascending, again for descending, and a third time 
 | **Ctrl+R** | **⌘R** | Show or hide the results pane |
 
 Drag the pane dividers to resize Object Explorer, the editor, the results and the side panel. The **AI chat** and **Git repository** panels open from the **View** menu, the toolbar and the status bar.
+
+## Command palette
+
+| Shortcut | macOS | Action |
+| --- | --- | --- |
+| **Ctrl+Shift+P** | **⌘⇧P** | Open or close **View → Command palette…** |
+| Type | Type | Search commands, tabs, query history and, once you type, the objects of the active database |
+| **Up** / **Down**, **Page Up** / **Page Down** | Same keys | Select an item. **Up** and **Down** wrap around. |
+| **Enter** or click | **↩** or click | Choose it: a command acts as from its menu, a history entry opens in a new tab without running |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | **⌘C** / **⌘X** / **⌘V** | Copy, cut and paste in the search box |
+| **Esc** | **Esc** | Close the palette |
+
+See [Command palette](/editor/palette).
 
 ## Query history
 

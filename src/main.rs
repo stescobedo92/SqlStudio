@@ -4,6 +4,7 @@ mod actions;
 mod catalog;
 mod chat;
 mod json_view;
+mod palette;
 mod queries;
 mod repository;
 mod studio;

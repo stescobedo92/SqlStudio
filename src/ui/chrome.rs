@@ -6,7 +6,7 @@ const TITLE_INSET: f32 = if cfg!(target_os = "macos") { 82. } else { 0. };
 pub(super) const MENU_X: f32 = 152. + TITLE_INSET;
 const RIGHT_CONTROLS: f32 = if cfg!(target_os = "macos") { 8. } else { 116. };
 
-pub(super) fn menus(t: Translate) -> [(Menu, &'static str, f32); 7] {
+pub(crate) fn menus(t: Translate) -> [(Menu, &'static str, f32); 7] {
     [
         (Menu::File, t("File", "Archivo"), 68.),
         (Menu::Edit, t("Edit", "Editar"), 58.),

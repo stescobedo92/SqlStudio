@@ -69,6 +69,23 @@ fn execute(s: &mut Studio, ctx: &mut Ctx<'_>) {
     );
 }
 
+fn plain(key: &str) -> Keystroke {
+    Keystroke {
+        key: key.into(),
+        ..Default::default()
+    }
+}
+
+/// Ctrl+Shift+P.
+fn palette_key() -> Keystroke {
+    Keystroke {
+        key: "p".into(),
+        ctrl: true,
+        shift: true,
+        ..Default::default()
+    }
+}
+
 fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
     use crate::workbench::{Dialog, Panel, Tool};
     let column = |s: &Studio, name: &str| {
@@ -785,6 +802,47 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             );
             ensure!(s.queries.entries[0].sql.starts_with("SELECT COUNT(*) AS n"));
         }
+        "palette" => {
+            // An edited tab, so File → Close tab asks first.
+            s.handle_action(&Input::Text(" -- edited".into()), ctx);
+            ensure!(s.doc().dirty);
+            s.handle_action(&Input::Key(palette_key()), ctx);
+            ensure!(s.palette.is_some() && s.completion.is_none());
+            s.handle_action(&Input::Text("close tab".into()), ctx);
+            let first = &s.palette.as_ref().unwrap().items[0];
+            ensure!(first.label == "Close tab" && first.hint == "Ctrl+W");
+        }
+        "palette-confirm" => {
+            let tabs = s.conn().tabs.len();
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            // The same confirmation as the menu item: nothing closed yet.
+            ensure!(s.palette.is_none() && s.confirm == Some(Cmd::Close(s.conn().active)));
+            ensure!(s.conn().tabs.len() == tabs);
+        }
+        "palette-history" => {
+            press(s, ctx, Cmd::Dismiss);
+            ensure!(s.confirm.is_none() && s.doc().dirty);
+            let tabs = s.conn().tabs.len();
+            s.handle_action(&Input::Key(palette_key()), ctx);
+            s.handle_action(&Input::Text("count".into()), ctx);
+            let index = s
+                .palette
+                .as_ref()
+                .and_then(|p| {
+                    p.items
+                        .iter()
+                        .position(|i| i.kind == crate::palette::Kind::History)
+                })
+                .ok_or_else(|| anyhow::anyhow!("No history in the palette"))?;
+            for _ in 0..index {
+                s.handle_action(&Input::Key(plain("down")), ctx);
+            }
+            s.handle_action(&Input::Key(plain("enter")), ctx);
+            // The entry opens in a new tab and never runs.
+            ensure!(s.palette.is_none() && s.conn().tabs.len() == tabs + 1);
+            ensure!(s.doc().editor.text.starts_with("SELECT COUNT(*) AS n"));
+            ensure!(!s.conn().busy && s.conn().run.is_none() && s.doc().result.sets.is_empty());
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -928,6 +986,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "completion-escape",
                 "completion-run",
                 "completion-ran",
+                "palette",
+                "palette-confirm",
+                "palette-history",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",
@@ -1117,6 +1178,7 @@ mod docs {
         actions::Input,
         catalog::{Destination, Report},
         chat::{BlockId, Preview, Turn},
+        palette::{Action as PaletteAction, Kind as PaletteKind},
         queries::Act,
         repository::{Operation, Outcome, Repo},
         studio::{Cmd, Ctx, Menu, Output, Studio},
@@ -1180,6 +1242,9 @@ mod docs {
         "~completion-accept",
         "completion-columns",
         "~completion-close",
+        "palette",
+        "palette-objects",
+        "~palette-close",
         "object-menu",
         "~script-create",
         "script-as",
@@ -1217,6 +1282,8 @@ mod docs {
         "production-badge",
         "production-confirm",
         "~production-cancel",
+        "~palette-guard",
+        "~palette-guard-cancel",
         "query-history",
         "~to-sample",
         "git-trust",
@@ -1391,6 +1458,11 @@ ORDER BY Revenue DESC;";
         s.handle_action(&Input::Text(text.into()), ctx);
     }
 
+    /// Ctrl+Shift+P.
+    fn palette(s: &mut Studio, ctx: &mut Ctx<'_>) {
+        s.handle_action(&Input::Key(super::palette_key()), ctx);
+    }
+
     /// Text from the clipboard, which may span lines.
     fn paste(s: &mut Studio, ctx: &mut Ctx<'_>, text: &str) {
         s.insert(text);
@@ -1554,6 +1626,24 @@ ORDER BY Revenue DESC;";
                 );
             }
             "~completion-close" => key(s, ctx, "escape", false),
+            "palette" => {
+                palette(s, ctx);
+                let p = s.palette.as_ref().ok_or_else(|| anyhow!("No palette"))?;
+                ensure!(p.items.first().is_some_and(|i| i.hint == "Ctrl+N"));
+            }
+            "palette-objects" => {
+                typing(s, ctx, "sal");
+                let p = s.palette.as_ref().ok_or_else(|| anyhow!("No palette"))?;
+                // Spanish also lists File → Salir, which starts with the same letters.
+                ensure!(p.items.iter().take(2).any(|i| i.label == "Sales"));
+                for kind in [PaletteKind::Object, PaletteKind::Tab, PaletteKind::History] {
+                    ensure!(p.items.iter().any(|i| i.kind == kind), "No {kind:?}");
+                }
+            }
+            "~palette-close" => {
+                key(s, ctx, "escape", false);
+                ensure!(s.palette.is_none());
+            }
             "object-menu" => {
                 let i = s
                     .conn()
@@ -1870,6 +1960,23 @@ ORDER BY Revenue DESC;";
                 press(s, ctx, Cmd::Dismiss);
                 ensure!(s.conn().transactions == 0 && !s.conn().busy);
             }
+            "~palette-guard" => {
+                // Execute from the palette takes the same path as Query → Execute.
+                palette(s, ctx);
+                typing(s, ctx, t("Execute", "Ejecutar"));
+                ensure!(
+                    s.palette
+                        .as_ref()
+                        .and_then(|p| p.items.first())
+                        .is_some_and(|i| i.action == PaletteAction::Press(Cmd::Run))
+                );
+                key(s, ctx, "enter", false);
+                return Ok(Wait::Until(|s| s.confirm == Some(Cmd::RunProduction)));
+            }
+            "~palette-guard-cancel" => {
+                press(s, ctx, Cmd::Dismiss);
+                ensure!(s.conn().transactions == 0 && !s.conn().busy && s.palette.is_none());
+            }
             "query-history" => {
                 press(s, ctx, Cmd::Queries(Act::Toggle));
                 ensure!(s.queries.open && s.queries.entries.len() >= 5);
@@ -2040,6 +2147,8 @@ ORDER BY Revenue DESC;";
                                     .retain(|d| SYSTEM_DATABASES.contains(&d.as_str()));
                             }
                         }
+                        // Wherever the pointer rests, nothing looks hovered.
+                        s.hover = Cmd::Nothing;
                     })
                     .await?;
                     if stage.starts_with('~') {

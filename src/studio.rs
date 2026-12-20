@@ -161,6 +161,12 @@ pub enum Cmd {
     PlanIndex(usize),
     CopyPlan,
     SavePlan,
+    /// View → Command palette (Ctrl+Shift+P).
+    Palette,
+    /// A row of the command palette.
+    PaletteItem(usize),
+    /// The search field of the command palette.
+    PaletteQuery,
 }
 
 #[derive(Default)]
@@ -729,6 +735,10 @@ pub struct Studio {
     pub completion: Option<crate::suggest::Popup>,
     /// Where Esc last closed the popup, so typing there does not reopen it.
     pub dismissed: Option<((u64, usize), usize)>,
+    /// View → Command palette.
+    pub palette: Option<crate::palette::Palette>,
+    /// Palette items chosen in this session, newest first. Never saved.
+    pub recent: Vec<String>,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -789,6 +799,8 @@ impl Studio {
             queries: Default::default(),
             completion: None,
             dismissed: None,
+            palette: None,
+            recent: Vec::new(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]

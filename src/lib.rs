@@ -2,6 +2,7 @@ pub mod completion;
 pub mod db;
 pub mod editor;
 pub mod fonts;
+pub mod fuzzy;
 pub mod grid;
 pub mod history;
 pub mod plan;

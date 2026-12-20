@@ -53,6 +53,11 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
         ],
         Menu::View => vec![
             (
+                t("Command palette…", "Paleta de comandos…"),
+                "Ctrl+Shift+P",
+                Palette,
+            ),
+            (
                 t("AI chat", "Chat de IA"),
                 mark(s.desk.panel == Some(Panel::Chat)),
                 Tool(W::Toggle(Panel::Chat)),
@@ -501,6 +506,7 @@ impl Canvas<'_> {
             && s.confirm.is_none()
             && !s.about
             && !s.queries.open
+            && s.palette.is_none()
         {
             return;
         }
@@ -756,6 +762,8 @@ impl Canvas<'_> {
             );
         } else if s.queries.open {
             self.query_history(s);
+        } else if s.palette.is_some() && s.form.is_none() {
+            self.palette(s);
         } else if let Some(f) = &s.form {
             let (x, y, w, h) = (m.form_x, m.form_y, m.form_w, m.form_h);
             self.panel(r(x, y, w, h));

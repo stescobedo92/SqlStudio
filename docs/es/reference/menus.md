@@ -39,6 +39,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 
 | Elemento | Atajo | Qué hace |
 | --- | --- | --- |
+| **Paleta de comandos…** | Ctrl+Shift+P | Abre una única búsqueda sobre los comandos de los menús, las pestañas, el historial de consultas y los objetos de la base activa. Consulta [Paleta de comandos](/es/editor/palette). |
 | **Chat de IA** | | Muestra u oculta el panel del chat de IA a la derecha. Marcado mientras está abierto. |
 | **Repositorio Git** | | Muestra u oculta el panel de Git a la derecha. Marcado mientras está abierto. |
 | **Detalles de objetos** | | Abre en una pestaña nueva un informe de los objetos de la base de datos. |

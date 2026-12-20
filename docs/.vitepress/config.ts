@@ -42,6 +42,7 @@ const sections: Section[] = [
       ['editor/find-replace', ['Find, replace and go to line', 'Buscar, reemplazar e ir a la línea']],
       ['editor/autocomplete', ['Autocompletion', 'Autocompletado']],
       ['editor/formatting', ['Format SQL', 'Formatear SQL']],
+      ['editor/palette', ['Command palette', 'Paleta de comandos']],
     ],
   },
   {

@@ -5,7 +5,7 @@ description: Todos los atajos de teclado de SQL Studio, agrupados por área (edi
 
 # Atajos de teclado
 
-Cada atajo de esta página sale del manejo de entrada de SQL Studio. Los atajos que actúan sobre el editor funcionan mientras el editor tiene el foco del teclado. Cuando hay un diálogo, un menú, la lista de sugerencias o el historial de consultas abiertos, ellos reciben las teclas primero.
+Cada atajo de esta página sale del manejo de entrada de SQL Studio. Los atajos que actúan sobre el editor funcionan mientras el editor tiene el foco del teclado. Cuando hay un diálogo, un menú, la lista de sugerencias, la paleta de comandos o el historial de consultas abiertos, ellos reciben las teclas primero.
 
 Los menús muestran los atajos tal cual, con los nombres en inglés (por ejemplo **Ctrl+Shift+F**); **Shift** es la tecla **Mayús**. En el resto de la página, **Intro** es la tecla Enter.
 
@@ -125,6 +125,19 @@ Haz clic en el encabezado de una columna para ordenar de forma ascendente, otra 
 | **Ctrl+R** | **⌘R** | Muestra u oculta el panel de resultados |
 
 Arrastra los separadores para cambiar el tamaño del Explorador de objetos, el editor, los resultados y el panel lateral. Los paneles **Chat de IA** y **Repositorio Git** se abren desde el menú **Ver**, la barra de herramientas y la barra de estado.
+
+## Paleta de comandos
+
+| Atajo | macOS | Acción |
+| --- | --- | --- |
+| **Ctrl+Shift+P** | **⌘⇧P** | Abre o cierra **Ver → Paleta de comandos…** |
+| Escribir | Escribir | Busca comandos, pestañas, historial de consultas y, en cuanto escribes, los objetos de la base activa |
+| **Arriba** / **Abajo**, **Re Pág** / **Av Pág** | Las mismas teclas | Seleccionan un elemento. **Arriba** y **Abajo** vuelven al otro extremo. |
+| **Intro** o clic | **↩** o clic | Lo elige: un comando actúa como desde su menú y una entrada del historial se abre en una pestaña nueva sin ejecutarse |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | **⌘C** / **⌘X** / **⌘V** | Copiar, cortar y pegar en el cuadro de búsqueda |
+| **Esc** | **Esc** | Cierra la paleta |
+
+Consulta [Paleta de comandos](/es/editor/palette).
 
 ## Historial de consultas
 

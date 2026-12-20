@@ -203,6 +203,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Backspace / Ctrl+Delete | Delete the previous or next word |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
 | Ctrl+Shift+H | Open the query history |
+| Ctrl+Shift+P | Open the command palette |
 | Ctrl+Space | Suggest names at the caret |
 | Ctrl+L | Display the estimated plan of the selection or the whole script. Nothing runs |
 | Ctrl+M | Include the actual plan in this tab's runs, or stop including it |
@@ -237,6 +238,10 @@ Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as
 Choose **Query → History…** or press **Ctrl+Shift+H** to list the scripts you ran from the editor with **F5**, **Ctrl+Enter** or **Execute**, newest first. Each entry shows the local start time, server, database and duration, with its row counts or the first line of its error. Type to search the SQL, server, database or error. **Open in new tab** inserts the SQL in a new tab and never runs it. **Copy SQL** copies it, **Delete** removes the entry and **Clear all…** asks before removing every entry. Explorer previews, reports, metadata lookups and chat or agent queries are not recorded.
 
 SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire first. A script over 256 KiB keeps its beginning and a marker, so it can be copied but not reopened. An entry holds the SQL exactly as it ran, which can include values you typed, but never a password, token or connection string. History stays on this computer and is never sent to an AI provider. It is saved as `query-history-v1.bin` beside the chat archive in `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` on Windows, `~/Library/Application Support/com.stescobedo92.SqlStudio` on macOS and `~/.local/share/sqlstudio` on Linux. The file is encrypted with XChaCha20-Poly1305 using its own random key in the operating system's credential store. If storage is unavailable, **History** warns that changes are in memory only. Turn off **Query → Save query history** to stop recording. Saved entries stay until you delete them.
+
+### Command palette
+
+Press **Ctrl+Shift+P** or choose **View → Command palette…** to search every enabled menu command, with its menu and shortcut, the other tabs of the connection, the 50 newest query history entries and, once you type, the objects of the active database. Names that start with the search come first, then names whose words start with its parts, such as `est plan` for **Display estimated plan**, then names that hold its letters in order. Items you chose recently move up within each group until you quit. **Up** and **Down** choose, **Enter** acts and **Esc** closes. A command does exactly what its menu item does, so **Close tab** still asks about unsaved changes and **Execute** still waits for the **Production** confirmation. A table or view opens its preview like a click in Object Explorer, and a history entry opens in a new tab without running.
 
 ### Complete names as you type
 
@@ -287,7 +292,7 @@ cargo test --locked --all-targets
 | Component | Implementation |
 | --- | --- |
 | Window and layout | [WarpUI entry point](src/main.rs) and [pane metrics](src/ui/mod.rs) |
-| Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs) and [input routing](src/actions.rs) |
+| Menus and connection dialogs | [Toolbar](src/ui/chrome.rs), [dialogs](src/ui/popup.rs), [input routing](src/actions.rs) and the [command palette](src/palette.rs) with [its matcher](src/fuzzy.rs) |
 | Session management | [Saved profiles](src/profiles.rs), [session lifecycle](src/studio/connections.rs), [Production and transaction checks](src/studio/safety.rs) with [the guard's parser](driver/Guard.cs) and [driver protocol](src/db.rs) |
 | Object Explorer | [Visible tree rows](src/ui/explorer.rs), [catalog reports](src/catalog.rs) and [scripting](driver/Scripting.cs) |
 | Git and AI | [Repository](src/repository.rs), [panels](src/ui/side.rs), [actions](src/workbench.rs) and [provider requests](driver/Assistant.cs) |

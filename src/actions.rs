@@ -314,6 +314,10 @@ impl Studio {
             self.queries_scroll(dy);
             return;
         }
+        if self.palette.is_some() && !self.palette_covered() {
+            self.palette_scroll(dy);
+            return;
+        }
         if self.desk.prompt.is_some() || self.form.is_some() || self.about || self.confirm.is_some()
         {
             return;
@@ -409,6 +413,10 @@ impl Studio {
     pub(crate) fn insert(&mut self, text: &str) {
         let t = self.t();
         let m = self.metrics();
+        if self.palette.is_some() && !self.palette_covered() {
+            self.palette_text(text);
+            return;
+        }
         if self.queries.open {
             self.queries_text(text);
             return;
@@ -564,6 +572,11 @@ impl Studio {
         if self.completion.is_some() && self.completion_key(key, ctrl, k.shift) {
             return;
         }
+        // The command palette takes every key, unless a dialog it opened covers it.
+        if self.palette.is_some() && !self.palette_covered() {
+            self.palette_key(k, ctx);
+            return;
+        }
         if key == "escape" {
             if self.menu.is_some()
                 || self.desk.prompt.is_some()
@@ -710,6 +723,7 @@ impl Studio {
             (true, "r") => Cmd::ToggleOutput,
             (true, "enter") | (_, "f5") => Cmd::Run,
             (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
+            (true, "p") if k.shift => Cmd::Palette,
             (true, " ") => Cmd::Suggest,
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
@@ -830,6 +844,7 @@ impl Studio {
                     }
                     self.about = false;
                     self.queries.open = false;
+                    self.palette = None;
                 }
             }
             Confirm => {
@@ -1103,6 +1118,8 @@ impl Studio {
             PlanIndex(row) => self.insert_plan_index(row),
             CopyPlan => self.copy_plan(ctx),
             SavePlan => self.save_plan(ctx),
+            Palette => self.toggle_palette(ctx),
+            PaletteItem(i) => self.palette_accept(i, ctx),
             FormatSql => self.format_sql(ctx),
             ToggleComment => {
                 let m = self.metrics();

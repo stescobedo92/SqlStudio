@@ -129,6 +129,17 @@ Each model call, including retries, can count against your plan or API quota. Se
 
 Column lookups run only while the connection is idle and are cached per connection, database and object.
 
+## Command palette
+
+| What | Limit |
+| --- | --- |
+| Items in the list | The 200 best matches, ten visible at a time |
+| Search text | One line, 256 bytes |
+| Query history entries offered | The 50 newest that can be opened |
+| Recently chosen items that move up | 8, for this session only |
+
+See [Command palette](/editor/palette).
+
 ## Connections
 
 | What | Limit |

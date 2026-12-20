@@ -125,6 +125,7 @@ impl Studio {
             && !self.about
             && !self.queries.open
             && !self.updating_vault
+            && self.palette.is_none()
     }
 
     pub fn complete(&mut self, trigger: Trigger, ctx: &mut Ctx<'_>) {

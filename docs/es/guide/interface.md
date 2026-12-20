@@ -25,13 +25,13 @@ Esta página recorre la ventana de SQL Studio de arriba abajo. Cada parte enlaza
 | --- | --- |
 | **Archivo** | **Nueva consulta** (Ctrl+N), **Abrir archivo SQL…** (Ctrl+O), **Guardar como…** (Ctrl+S), **Cerrar pestaña** (Ctrl+W), **Salir** |
 | **Editar** | **Deshacer**, **Rehacer**, **Cortar**, **Copiar**, **Pegar**, **Seleccionar todo**, **Buscar…** (Ctrl+F), **Reemplazar…** (Ctrl+H), **Ir a la línea…** (Ctrl+G), **Comentar líneas** (Ctrl+/), **Formatear SQL** (Ctrl+Shift+F) |
-| **Ver** | **Chat de IA**, **Repositorio Git**, **Detalles de objetos**, **Monitor de actividad**, **Explorador de objetos** (F8), **Panel de resultados** (Ctrl+R), **Resultados**, **JSON**, **Mensajes**, **Plan**, **Tema claro**, **Tema oscuro**, **English**, **Español** |
+| **Ver** | **Paleta de comandos…** (Ctrl+Shift+P), **Chat de IA**, **Repositorio Git**, **Detalles de objetos**, **Monitor de actividad**, **Explorador de objetos** (F8), **Panel de resultados** (Ctrl+R), **Resultados**, **JSON**, **Mensajes**, **Plan**, **Tema claro**, **Tema oscuro**, **English**, **Español** |
 | **Consulta** | **Ejecutar** (F5), **Cancelar ejecución** (Esc), **Mostrar plan estimado** (Ctrl+L), **Incluir plan real** (Ctrl+M), **Estadísticas de E/S y tiempo**, **Limitar SELECT \* simple**, **Copiar resultados**, **Exportar a CSV…**, **Historial…** (Ctrl+Shift+H), **Guardar historial de consultas**, **Vista previa de 20 filas**, **Vista previa de 100 filas**, **Vista previa de 1000 filas** |
 | **Git** | **Seleccionar repositorio…**, **Clonar repositorio…**, **Crear repositorio Git…**, **Archivos SQL**, **Conectar remoto…**, **Actualizar estado**, **Confirmar script actual…**, **Pull (fast-forward)…**, **Push…**, **Cerrar repositorio** |
 | **Conexión** | **Conectar a SQL Server…**, **Actualizar catálogo**, **Desconectar** o **Reconectar**, **Eliminar conexión…**, **Abrir ejemplo local** |
 | **Ayuda** | **Acerca de SQL Studio**, que muestra la versión |
 
-Una marca junto a un elemento indica que la opción está activada. Los elementos que no se aplican en ese momento aparecen en gris. Para ver todos los elementos, consulta la [referencia de menús](/es/reference/menus).
+Una marca junto a un elemento indica que la opción está activada. Los elementos que no se aplican en ese momento aparecen en gris. Para ver todos los elementos, consulta la [referencia de menús](/es/reference/menus). Para encontrar un comando sin abrir los menús, pulsa **Ctrl+Shift+P** y usa la [paleta de comandos](/es/editor/palette).
 
 ::: tip macOS
 En un Mac, **⌘** funciona allí donde esta guía dice **Ctrl**, por ejemplo **⌘F** para buscar.
