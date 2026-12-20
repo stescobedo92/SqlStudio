@@ -1,0 +1,148 @@
+---
+title: Límites
+description: Todos los límites de tamaño, filas, tiempo y cantidad de SQL Studio, desde los 4 MiB del editor y el tiempo de espera de 60 segundos hasta los conjuntos de resultados, el JSON, los historiales, los planes de ejecución y las tareas del agente de IA.
+---
+
+# Límites
+
+SQL Studio pone un tope a todo lo que lee, guarda o envía, para que un resultado, un plan o un archivo enorme nunca congele la ventana ni agote la memoria. Esta página reúne cada límite con su valor. Cuando se alcanza un límite, SQL Studio te lo dice: busca **(límite)** en la barra de estado, una nota en **Mensajes** o un mensaje en la barra de estado.
+
+## Editor y archivos
+
+| Qué | Límite | Cuando se alcanza |
+| --- | --- | --- |
+| Texto de una pestaña del editor | 4 MiB | Escribir, pegar, **Reemplazar todo** o **Formatear SQL** que lo superaría se rechaza con **El editor admite hasta 4 MiB por archivo.** |
+| Archivo abierto con **Abrir archivo SQL…** | 4 MiB, UTF-8 | **El archivo supera los 4 MiB.** |
+| Archivo SQL abierto desde el panel de Git | 4 MiB | **SQL file exceeds 4 MiB.** (este mensaje solo existe en inglés) |
+| Un campo del diálogo de conexión | Una línea, 4096 bytes | **El campo debe caber en una línea de hasta 4096 bytes.** |
+| Campos **Buscar** y **Reemplazar** | Una línea, 4096 bytes | Lo que escribas de más se ignora. |
+| **Filtrar filas cargadas** | 4096 bytes | Lo que escribas de más se ignora. |
+| Búsqueda del historial de consultas | 1024 bytes | Lo que escribas de más se ignora. |
+| Nombre de la base en **Nueva base de datos** | 128 caracteres, sin caracteres de control | **Usa hasta 128 caracteres.** |
+
+## Tiempos de espera
+
+| Operación | Tiempo de espera |
+| --- | --- |
+| Cada lote de una ejecución del editor, una vista previa o un informe | 60 segundos |
+| Cada lote de un plan estimado | 60 segundos |
+| **Confirmar** o **Revertir** desde el distintivo **Transacción abierta** | 60 segundos |
+| Activar `SHOWPLAN_XML`, `STATISTICS XML` o `STATISTICS IO, TIME` | 15 segundos |
+| Volver a desactivarlos | 5 segundos. Si falla, SQL Studio cierra la sesión en lugar de dejarla en ese modo. |
+| Leer `@@TRANCOUNT` después de una ejecución | 5 segundos |
+| `CREATE DATABASE` desde **Nueva base de datos** | 180 segundos |
+| Abrir una conexión con autenticación de Windows o de SQL Server | 15 segundos |
+| Abrir una conexión con Microsoft Entra ID o Azure SQL | 120 segundos, para dejar tiempo al inicio de sesión y a la MFA |
+| Un comando de Git | 180 segundos |
+| Una solicitud a Ollama o a un proveedor de API | 120 segundos |
+| Una tarea de IA sobre la base de datos | 10 minutos en total |
+
+Un comando que agota su tiempo falla con el mensaje del controlador en **Mensajes**. Para trabajos más largos, divide el script o pagina los datos en SQL.
+
+## Resultados
+
+| Qué | Límite |
+| --- | --- |
+| Conjuntos de resultados por ejecución | 32. Los siguientes se omiten con **Se alcanzó el límite de resultados visibles.** en **Mensajes**. |
+| Filas por conjunto de resultados | 1000. La barra de estado muestra **(límite)**. |
+| Columnas por conjunto de resultados | 256 |
+| Caracteres entre todos los conjuntos de una ejecución | Unos 4 000 000. Cada celda cuenta su longitud más 16. |
+| Texto de una celda | 8192 unidades de código UTF-16, después `…` |
+| Valor binario de una celda | 4096 bytes, mostrados como `0x` y 8192 dígitos hexadecimales, después `…` |
+| Mensajes por ejecución | 250, de hasta 4096 caracteres cada uno |
+| Primeras filas que se muestran mientras la consulta sigue | Tras 16 filas o 150 ms, lo que ocurra primero |
+| **Limitar SELECT \* simple** | Un `SELECT * FROM esquema.objeto` aislado en SQL Server, de hasta 1024 caracteres, trae como máximo 1001 filas: 1000 más una para detectar el truncamiento |
+| Vista previa de una tabla o vista | 20, 100 o 1000 filas (**Consulta → Vista previa de …**). 100 de forma predeterminada. |
+| Vista JSON y **Copiar JSON** | 32 MiB de JSON. Si es más grande: **El JSON supera 32 MiB. Selecciona menos filas.** |
+
+Cuando se acorta una celda, **Mensajes** dice **Se acortaron valores largos en el resultado N.** y el conjunto queda marcado como truncado. Ordenar, filtrar, los totales, **Copiar** y **CSV** trabajan solo con las filas cargadas.
+
+::: tip ¿Necesitas más filas?
+Pagina los datos grandes en SQL, por ejemplo con `ORDER BY … OFFSET … ROWS FETCH NEXT … ROWS ONLY`, o agrégalos en el servidor. SQL Studio es un editor de consultas, no una herramienta para exportar millones de filas.
+:::
+
+## Historial de consultas
+
+| Qué | Límite |
+| --- | --- |
+| Entradas | 500 |
+| Texto entre todas las entradas | 4 MiB |
+| Un script | 256 KiB. Un script más largo conserva su principio y `-- [SQL Studio history: script truncated]` (la marca siempre está en inglés): se puede copiar pero no volver a abrir. |
+| Nombre del servidor y de la base de datos en una entrada | 1024 bytes cada uno |
+| Error guardado en una entrada | Su primera línea, hasta 512 bytes |
+| Archivo del historial | 28 MiB |
+
+Las entradas más antiguas caducan primero. Consulta [Historial de consultas](/es/run/history).
+
+## Historial de chats
+
+| Qué | Límite |
+| --- | --- |
+| Conversaciones | 50 |
+| Texto entre todas las conversaciones | 8 MiB |
+| Intercambios por conversación | 100 |
+| Texto por conversación | 1 MiB |
+| Archivo del historial | 56 MiB |
+
+Las conversaciones más antiguas caducan primero. Consulta [Archivos y almacenamiento](/es/reference/files).
+
+## Planes de ejecución
+
+| Qué | Límite |
+| --- | --- |
+| Planes por ejecución | 256. Después: **Solo se muestran los primeros 256 planes.** |
+| Un plan | 8 MiB de XML. Uno más grande muestra **plan demasiado grande para mostrarlo (más de 8 MiB, o 32 MiB en total)**. |
+| Todos los planes de una ejecución | 32 MiB de XML |
+| Instrucciones por plan | 2000 |
+| Operadores por plan | 20 000. Por encima de cualquiera de las dos cifras, la fila del plan dice **solo las primeras instrucciones y operadores**. |
+| Índices faltantes, conversiones y parámetros por instrucción | 64 de cada uno |
+| Texto de la instrucción | Se conservan 4000 caracteres del plan. La pestaña **Plan** muestra los primeros 300 en una línea, y el resumen de **Explicar**, los primeros 2000. |
+| Nombres de objetos, índices y operadores | 512 caracteres |
+| Advertencia de estimación errónea | Las filas estimadas y las reales difieren en un factor de 10 o más |
+| Resumen del plan enviado con **Explicar** | 16 KiB, marcado cuando se recorta |
+
+## Asistente de IA
+
+| Qué | Límite |
+| --- | --- |
+| Llamadas al modelo por tarea | 12, y una se reserva para la respuesta final cuando la tarea llega a su límite |
+| Intentos de lectura por tarea del Agente | 8 |
+| Tiempo por tarea | 10 minutos |
+| Reintentos de una respuesta que el proveedor cortó | 2 |
+| Vista previa de resultados compartida con el proveedor | 5 filas y 6 columnas por resultado, con los valores de más de 96 caracteres acortados, solo si eliges compartir |
+| Intercambios recientes enviados con una pregunta nueva | 5, dentro de unos 96 000 caracteres |
+| Mensaje que envías | 96 000 bytes |
+| SQL adjunto con **Adjuntar pestaña** o **Adjuntar selección** | 32 KiB |
+| Seguimiento con **Enviar vista previa** | 32 KiB entre pregunta, SQL y vista previa |
+| ID del modelo en **Ajustes** | 128 bytes, sin espacios |
+
+Cada llamada al modelo, incluidos los reintentos, puede contar para tu plan o tu cuota de API. Consulta [Modo Agente](/es/ai/agent).
+
+## Autocompletado
+
+| Qué | Límite |
+| --- | --- |
+| Columnas leídas de un objeto | 4096 |
+| Sugerencias en la lista | 200, ocho visibles a la vez |
+| Script que se lee alrededor del cursor para encontrar los orígenes de `FROM` y `JOIN` | 256 KiB antes y después |
+
+Las consultas de columnas solo se hacen mientras la conexión está libre y se guardan en caché por conexión, base de datos y objeto.
+
+## Conexiones
+
+| Qué | Límite |
+| --- | --- |
+| Operaciones por conexión | Una a la vez |
+| Sesiones que se abren en segundo plano al iniciar | 3 a la vez, y un solo inicio de sesión de Microsoft a la vez |
+
+## Git
+
+| Qué | Límite |
+| --- | --- |
+| Salida de un comando de Git | 4 MiB |
+| URLs de clonado y de remotos | Solo HTTPS, sin usuario, contraseña, consulta ni fragmento |
+
+## Siguientes pasos
+
+- [Archivos y almacenamiento](/es/reference/files) explica dónde viven los historiales.
+- [Preguntas frecuentes](/es/reference/faq) cubre qué hacer cuando llegas a un tiempo de espera o a un límite de filas.

@@ -1,0 +1,183 @@
+---
+title: La protección de Producción
+description: Cómo comprueba SQL Studio los scripts en conexiones de Producción, las reglas exactas de lo que cuenta como solo lectura, el diálogo de confirmación, qué cubre la protección y por qué no es una barrera de seguridad.
+---
+
+# La protección de Producción
+
+En una conexión etiquetada como **Producción**, SQL Studio lee cada script antes de ejecutarlo. Si puede demostrar que el script solo lee, lo ejecuta al momento. Si no, una confirmación indica el servidor y la base de datos, y solo **Ejecutar en Producción** lo ejecuta.
+
+**Lo que aprenderás**
+
+- Cuándo actúa la protección y cómo decide.
+- Las reglas exactas de lo que cuenta como solo lectura.
+- Qué scripts se ejecutan al momento y cuáles preguntan, con ejemplos.
+- Qué cubre la protección, qué no y por qué no es una barrera de permisos.
+
+::: info Requisito previo
+Etiqueta antes la conexión como **Producción**. Consulta [Entornos](/es/connect/environments). Las conexiones sin etiqueta, de Desarrollo y de Pruebas, y el ejemplo local, nunca preguntan.
+:::
+
+## Cómo funciona la comprobación
+
+Cuando pulsas **F5** o **Ctrl+Enter**, o eliges **Ejecutar**, en una conexión de Producción:
+
+1. SQL Studio divide la selección o el script en lotes por las líneas `GO`.
+2. Un proceso analizador aparte lee cada lote con el analizador de T-SQL de Microsoft, con los identificadores entre comillas activados. El analizador no tiene conexión a ninguna base de datos y no se envía nada al servidor.
+3. Si todas las instrucciones de todos los lotes están en la lista de solo lectura de abajo, el script se ejecuta al momento.
+4. Si no, incluido el caso en que un lote tiene un error de sintaxis o el analizador no puede iniciarse, SQL Studio muestra la confirmación.
+
+La comprobación es estricta a propósito: solo dice "solo lectura" cuando puede demostrarlo. Ante la duda, pregunta.
+
+## Qué cuenta como solo lectura
+
+Un script se ejecuta sin preguntar solo cuando **todas** sus instrucciones son de estos tipos:
+
+| Instrucción | Ejemplos |
+| --- | --- |
+| `SELECT` sin `INTO`, incluidas expresiones de tabla comunes y `UNION` | `SELECT * FROM dbo.Orders;` · `WITH c AS (SELECT 1 AS n) SELECT n FROM c;` |
+| `DECLARE` de variables o de variables de tabla | `DECLARE @n int = 5;` · `DECLARE @t TABLE (id int);` |
+| Asignación a una variable | `SET @n = @n + 1;` · `SET @n += 1;` |
+| `PRINT` | `PRINT @n;` |
+| Una opción de sesión ON/OFF, salvo las cuatro de abajo | `SET NOCOUNT ON;` |
+| `SET STATISTICS …` | `SET STATISTICS IO ON;` |
+| `SET TRANSACTION ISOLATION LEVEL …` | `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;` |
+
+Estas opciones ON/OFF siempre preguntan, porque inician transacciones o cambian escrituras posteriores: `IMPLICIT_TRANSACTIONS`, `ANSI_DEFAULTS`, `REMOTE_PROC_TRANSACTIONS` y `DISABLE_DEF_CNST_CHK`.
+
+Incluso una instrucción permitida pregunta cuando contiene, en cualquier parte:
+
+| Dentro de la instrucción | Por qué |
+| --- | --- |
+| `SELECT … INTO` | Crea y llena una tabla. |
+| `OPENROWSET`, incluido `OPENROWSET(BULK …)` | Accede a un origen remoto o masivo. |
+| `OPENQUERY` u `OPENDATASOURCE` | Accede a un origen remoto. |
+| Un servidor vinculado, como en `linked.db.dbo.t` | Accede a otro servidor. |
+| `NEXT VALUE FOR` | Avanza una secuencia, lo que es un cambio. |
+| `EXEC` o `EXECUTE` | Ejecuta código que la comprobación no puede ver. |
+| Un `SELECT` sobre el `OUTPUT` de un `INSERT`, `UPDATE`, `DELETE` o `MERGE` | El DML componible cambia datos. |
+
+Un lote de más de 4 MiB, o uno que contiene un carácter NUL, también pregunta. Un script vacío, o con solo comentarios, se ejecuta al momento.
+
+## Ejemplos
+
+### Se ejecutan al momento
+
+```sql
+SELECT TOP (100) OrderId, Status, Total
+FROM Sales.Orders
+ORDER BY OrderId DESC;
+```
+
+```sql
+WITH Recent AS (
+    SELECT CustomerId, COUNT(*) AS Orders
+    FROM Sales.Orders
+    WHERE OrderDate >= DATEADD(day, -30, SYSDATETIME())
+    GROUP BY CustomerId
+)
+SELECT c.Name, r.Orders
+FROM Recent AS r
+JOIN Sales.Customers AS c ON c.Id = r.CustomerId;
+```
+
+```sql
+SET NOCOUNT ON;
+DECLARE @n int = (SELECT COUNT(*) FROM Sales.Orders);
+SET @n += 1;
+PRINT @n;
+```
+
+```sql
+DECLARE @t TABLE (id int);
+SELECT id FROM @t;
+SET STATISTICS IO ON;
+```
+
+```sql
+SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+SELECT * FROM Sales.Orders WITH (NOLOCK);
+```
+
+### Preguntan antes
+
+| Script | Motivo |
+| --- | --- |
+| `UPDATE Sales.Orders SET Status = N'Shipped' WHERE OrderId = 7;` | Escribe datos. |
+| `DELETE FROM Sales.Orders;` · `TRUNCATE TABLE Sales.Orders;` · `MERGE …` | Escriben datos. |
+| `SELECT 1; DROP TABLE dbo.t;` | Una instrucción del script no es una lectura. |
+| `SELECT 1 AS n INTO #t;` | `SELECT … INTO` crea una tabla. |
+| `INSERT INTO @t SELECT 1;` | Es una inserción, aunque sea en una variable de tabla. |
+| `EXEC dbo.ReportSales;` | Un procedimiento podría hacer cualquier cosa. |
+| `BEGIN TRAN;` | Inicia una transacción. |
+| `SET IMPLICIT_TRANSACTIONS ON;` · `SET ANSI_DEFAULTS ON;` | Opciones que inician transacciones. |
+| `SET CONTEXT_INFO 0x01;` | No es una opción ON/OFF de la lista. |
+| `IF 1 = 1 SELECT 1;` | El control de flujo no está en la lista, aunque rodee un `SELECT`. |
+| `DECLARE c CURSOR FOR SELECT 1;` | Un cursor no es una declaración de variable. |
+| `USE master;` | Cambia la base de datos de la sesión. |
+| `WAITFOR DELAY '00:00:01';` | No está en la lista. |
+| `SELECT NEXT VALUE FOR dbo.OrderNumbers;` | Avanza una secuencia. |
+| `SELECT * FROM OPENQUERY(linked, 'SELECT 1');` | Origen remoto. |
+| `SELECT * FROM linked.db.dbo.t;` | Servidor vinculado. |
+| `SELEC 1;` | Error de sintaxis: la comprobación no puede demostrar nada. |
+
+::: tip Ejecuta solo las lecturas
+En un script que mezcla lecturas y escrituras, selecciona solo las instrucciones `SELECT` y pulsa **F5**. La protección comprueba solo la selección, así que una lectura seleccionada se ejecuta al momento.
+:::
+
+## La confirmación
+
+![El diálogo ¿Ejecutar en Producción? con el distintivo PRODUCCIÓN, el servidor y la base de datos, y los botones Cancelar y Ejecutar en Producción](/screenshots/es/production-confirm.png)
+
+El diálogo **¿Ejecutar en Producción?** muestra:
+
+- El distintivo **PRODUCCIÓN** con el servidor y la base de datos donde se ejecutaría el script.
+- **SQL Studio no pudo confirmar que este script solo lee.**
+- **Revisa el servidor y la base de datos antes de ejecutarlo.**
+- **Cancelar** y, en rojo, **Ejecutar en Producción**.
+
+| Tecla o botón | Efecto |
+| --- | --- |
+| **Ejecutar en Producción** | Ejecuta el script. |
+| **Cancelar** o **Esc** | Cierra el diálogo. No se ejecuta nada. |
+| **Intro** | No hace nada, así que una pulsación refleja nunca ejecuta el script. |
+
+Al confirmar, SQL Studio ejecuta exactamente los lotes que comprobó, nunca el texto actual del editor, así que los cambios que hagas después de pulsar **F5** no se cuelan en la ejecución. Una ejecución confirmada se registra en el [historial de consultas](/es/run/history) como cualquier otra; una cancelada, no.
+
+## Qué cubre la protección
+
+| Cubierto | No cubierto, y por qué |
+| --- | --- |
+| **F5**, **Ctrl+Enter**, **Ejecutar** y **Consulta → Ejecutar** | **Mostrar plan estimado** (Ctrl+L): el servidor compila el script sin ejecutarlo. |
+| Ejecuciones con **Incluir plan real** o **Estadísticas de E/S y tiempo** activados | Las vistas previas y los informes del Explorador de objetos: SQL Studio genera consultas fijas de solo lectura. |
+| Una ejecución que empieza mientras hay una consulta de columnas del autocompletado | **Confirmar** y **Revertir** del distintivo de transacción: son decisiones explícitas en su propio diálogo. |
+| | Abrir una entrada del historial de consultas o un script generado: insertar texto nunca lo ejecuta. |
+| | El chat de IA: tiene su propia revisión antes de ejecutar cualquier SQL. Consulta [Asistente de IA](/es/ai/). |
+
+## Una protección, no una barrera de seguridad
+
+::: danger Peligro
+La protección de Producción te protege de tus propios errores. No es una barrera de permisos y no convierte una conexión en solo lectura.
+:::
+
+- No cambia lo que permite el servidor. Si tu inicio de sesión puede escribir, un script confirmado escribe, y otras herramientas pueden escribir sin preguntar.
+- Una lectura puede seguir siendo costosa: un recorrido grande o una consulta con sugerencias de bloqueo puede cargar el servidor o bloquear otras sesiones.
+- Una lectura puede seguir devolviendo datos sensibles.
+- Las etiquetas viven en tu perfil local. Otro equipo, o un perfil sin la etiqueta, no pregunta.
+
+Para una protección real, conéctate con un inicio de sesión que solo tenga los permisos que necesitas, por ejemplo un usuario de solo lectura para tareas de investigación, y mantén la etiqueta **Producción** como segunda línea de defensa.
+
+## Solución de problemas
+
+| Pregunta | Respuesta |
+| --- | --- |
+| ¿Por qué preguntó un `SELECT` sencillo? | Busca otra instrucción en el script, un error de sintaxis, `SELECT … INTO`, `EXEC`, un servidor vinculado u `OPENQUERY`. La sintaxis de otro dialecto, como `LIMIT`, es un error de sintaxis en T-SQL. |
+| ¿Por qué preguntó `IF EXISTS (…) SELECT …`? | El control de flujo no está en la lista de solo lectura. Ejecuta el `SELECT` por separado. |
+| ¿Puedo desactivar la protección en una conexión? | Cambia su etiqueta con **clic derecho → Entorno**. La protección solo se aplica a **Producción**. |
+| ¿El plan estimado pregunta? | No. Compila el script sin ejecutarlo. Consulta [Planes de ejecución](/es/performance/plans). |
+
+## Siguientes pasos
+
+- [Entornos](/es/connect/environments)
+- [Transacciones](/es/run/transactions)
+- Tutorial: [Trabajar con seguridad en Producción](/es/tutorials/production)
