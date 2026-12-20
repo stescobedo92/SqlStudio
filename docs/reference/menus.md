@@ -19,7 +19,7 @@ The menu bar has seven menus: **File**, **Edit**, **View**, **Query**, **Git**, 
 | **Open SQL file…** | Ctrl+O | Opens a UTF-8 file of up to 4 MiB in a new tab. A byte-order mark is removed. |
 | **Save as…** | Ctrl+S | Saves the editor text to a file and names the tab after it. With a Git repository open, the dialog starts in its folder. |
 | **Close tab** | Ctrl+W | Closes the current tab, asking first if it has unsaved changes (**Close query** → **Discard**). The last tab of a connection is replaced by an empty one. |
-| **Exit** | Alt+F4 | Quits. SQL Studio asks first when tabs have unsaved changes, an operation is running, chat or query history changes are not saved yet, or a connection has an open transaction (**Roll back and exit**). |
+| **Exit** | Alt+F4, none on macOS | Quits. SQL Studio asks first when tabs have unsaved changes, an operation is running, chat or query history changes are not saved yet, or a connection has an open transaction (**Roll back and exit**). |
 
 ## Edit
 

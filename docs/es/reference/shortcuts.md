@@ -22,7 +22,7 @@ SQL Studio trata **⌘** exactamente igual que **Ctrl**: cada atajo escrito como
 | **Ctrl+S** | **⌘S** | Guarda la pestaña actual como archivo (**Archivo → Guardar como…**). Con un repositorio Git abierto, el diálogo empieza en su carpeta. |
 | **Ctrl+W** | **⌘W** | Cierra la pestaña actual. Si tiene cambios sin guardar, pregunta antes. |
 | **Ctrl+Tab** | macOS reserva **⌘Tab**; usa **Ctrl+Tab** | Siguiente pestaña de la conexión actual |
-| **Alt+F4** | Cierra la ventana | Salir, como indica el menú **Archivo**. SQL Studio pregunta antes cuando algo se perdería. |
+| **Alt+F4** | Sin atajo: usa **Archivo → Salir** | Salir, como indica el menú **Archivo** en Windows y Linux. SQL Studio pregunta antes cuando algo se perdería. |
 
 ## Edición
 

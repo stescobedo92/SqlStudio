@@ -19,7 +19,7 @@ La barra de menús tiene siete menús: **Archivo**, **Editar**, **Ver**, **Consu
 | **Abrir archivo SQL…** | Ctrl+O | Abre un archivo UTF-8 de hasta 4 MiB en una pestaña nueva. Quita la marca de orden de bytes (BOM). |
 | **Guardar como…** | Ctrl+S | Guarda el texto del editor en un archivo y le pone su nombre a la pestaña. Con un repositorio Git abierto, el diálogo empieza en su carpeta. |
 | **Cerrar pestaña** | Ctrl+W | Cierra la pestaña actual y, si tiene cambios sin guardar, pregunta antes (**Cerrar consulta** → **Descartar**). Si era la última pestaña de la conexión, la sustituye una vacía. |
-| **Salir** | Alt+F4 | Cierra la aplicación. SQL Studio pregunta antes si hay pestañas con cambios sin guardar, una operación en curso, cambios del historial de chats o de consultas aún sin guardar, o una conexión con una transacción abierta (**Revertir y salir**). |
+| **Salir** | Alt+F4, ninguno en macOS | Cierra la aplicación. SQL Studio pregunta antes si hay pestañas con cambios sin guardar, una operación en curso, cambios del historial de chats o de consultas aún sin guardar, o una conexión con una transacción abierta (**Revertir y salir**). |
 
 ## Editar
 

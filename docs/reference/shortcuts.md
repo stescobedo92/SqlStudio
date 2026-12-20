@@ -20,7 +20,7 @@ SQL Studio treats **⌘** exactly like **Ctrl**: every shortcut written as **Ctr
 | **Ctrl+S** | **⌘S** | Save the current tab as a file (**File → Save as…**). With a Git repository open, the dialog starts in its folder. |
 | **Ctrl+W** | **⌘W** | Close the current tab. A tab with unsaved changes asks first. |
 | **Ctrl+Tab** | **⌘Tab** is taken by macOS; use **Ctrl+Tab** | Next tab of the current connection |
-| **Alt+F4** | Close the window | Exit, as shown in the **File** menu. SQL Studio asks first when something would be lost. |
+| **Alt+F4** | No shortcut: use **File → Exit** | Exit, as shown in the **File** menu on Windows and Linux. SQL Studio asks first when something would be lost. |
 
 ## Editing
 

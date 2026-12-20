@@ -1,6 +1,13 @@
 use super::*;
 use sql_studio::db::Auth;
 
+/// The quit shortcut beside File → Exit. Windows and Linux desktops close the
+/// window with Alt+F4. On macOS, SQL Studio sets no app menu and handles no ⌘Q,
+/// so Exit shows no shortcut there.
+fn exit_shortcut(os: &str) -> &'static str {
+    if os == "macos" { "" } else { "Alt+F4" }
+}
+
 pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> {
     use crate::catalog::{Destination as Dest, Report as R};
     use crate::workbench::Tool as W;
@@ -17,7 +24,11 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
                 "Ctrl+W",
                 Close(s.conn().active),
             ),
-            (t("Exit", "Salir"), "Alt+F4", Exit),
+            (
+                t("Exit", "Salir"),
+                exit_shortcut(std::env::consts::OS),
+                Exit,
+            ),
         ],
         Menu::Edit => vec![
             (t("Undo", "Deshacer"), "Ctrl+Z", Undo),
@@ -1043,5 +1054,17 @@ impl Canvas<'_> {
                 true,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_shortcut;
+
+    #[test]
+    fn exit_shows_only_a_quit_shortcut_the_platform_handles() {
+        assert_eq!(exit_shortcut("windows"), "Alt+F4");
+        assert_eq!(exit_shortcut("linux"), "Alt+F4");
+        assert_eq!(exit_shortcut("macos"), "");
     }
 }
