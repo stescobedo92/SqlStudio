@@ -1,4 +1,5 @@
 mod files;
+use crate::queries::Act as Runs;
 use crate::workbench::{Dialog, Panel, Tool as Work};
 use crate::{studio::*, ui};
 use sql_studio::db::Request;
@@ -144,6 +145,10 @@ impl TypedActionView for Studio {
                         self.doc_mut().press_cell(i, j, *shift);
                         self.grid_focus = true;
                     }
+                    Cmd::Queries(Runs::Select(i)) if *count == 2 => {
+                        self.queries_action(Runs::Select(i), ctx);
+                        self.queries_action(Runs::Open, ctx);
+                    }
                     _ => self.command(*cmd, ctx),
                 }
             }
@@ -288,6 +293,10 @@ impl Studio {
             self.desk.approval.show(top, max);
             return;
         }
+        if self.queries.open && self.confirm.is_none() {
+            self.queries_scroll(dy);
+            return;
+        }
         if self.desk.prompt.is_some() || self.form.is_some() || self.about || self.confirm.is_some()
         {
             return;
@@ -381,6 +390,10 @@ impl Studio {
     pub(crate) fn insert(&mut self, text: &str) {
         let t = self.t();
         let m = self.metrics();
+        if self.queries.open {
+            self.queries_text(text);
+            return;
+        }
         if self.grid_focus && self.doc().filtering && self.form.is_none() {
             let line = text.lines().next().unwrap_or_default();
             if self.doc().filter_text().len() + line.len() <= 4096 {
@@ -528,6 +541,7 @@ impl Studio {
                 || self.form.is_some()
                 || self.about
                 || self.confirm.is_some()
+                || self.queries.open
             {
                 self.command(Cmd::Dismiss, ctx);
             } else if self.desk.composing {
@@ -546,6 +560,10 @@ impl Studio {
             return;
         }
         if self.confirm.is_some() || self.about {
+            return;
+        }
+        if self.queries.open {
+            self.queries_key(k, ctx);
             return;
         }
         if self.form.as_ref().is_some_and(|f| f.details) {
@@ -642,6 +660,7 @@ impl Studio {
             (true, "w") => Cmd::Close(self.conn().active),
             (true, "r") => Cmd::ToggleOutput,
             (true, "enter") | (_, "f5") => Cmd::Run,
+            (true, "h") if k.shift => Cmd::Queries(Runs::Toggle),
             (_, "f8") => Cmd::ToggleTree,
             (true, "tab") => Cmd::Tab((self.conn().active + 1) % self.conn().tabs.len()),
             (true, "f") if k.shift => Cmd::FormatSql,
@@ -758,6 +777,7 @@ impl Studio {
                         self.pending = None;
                     }
                     self.about = false;
+                    self.queries.open = false;
                 }
             }
             Confirm => {
@@ -897,12 +917,14 @@ impl Studio {
                     }
                 }
             }
-            SetLanguage(_) | SetTheme(_) | PreviewRows(_) | ToggleLimit => {
+            Queries(act) => self.queries_action(act, ctx),
+            SetLanguage(_) | SetTheme(_) | PreviewRows(_) | ToggleLimit | SaveHistory => {
                 match cmd {
                     SetLanguage(lang) => self.preferences.language = lang,
                     SetTheme(theme) => self.preferences.theme = theme,
                     PreviewRows(rows) => self.preferences.preview_rows = rows,
                     ToggleLimit => self.preferences.limit_simple = !self.preferences.limit_simple,
+                    SaveHistory => self.preferences.save_history = !self.preferences.save_history,
                     _ => unreachable!(),
                 }
                 if !self.checking_ui
@@ -1032,6 +1054,7 @@ impl Studio {
             Cmd::Tool(Work::Forget(id)) => self.delete_session(id, ctx),
             Cmd::Tool(Work::TrustRepo) => self.trust_repo(ctx),
             Cmd::Exit if self.open_transactions() > 0 => self.exit_after_rollback(ctx),
+            Cmd::Queries(Runs::Clear) => self.clear_queries(ctx),
             Cmd::Exit => ctx.terminate_app(TerminationMode::ForceTerminate, None),
             Cmd::RunProduction => self.run_guarded(ctx),
             Cmd::Remove => self.remove_connection(ctx),

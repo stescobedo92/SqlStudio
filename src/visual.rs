@@ -565,6 +565,37 @@ fn scene(stage: &str, s: &mut Studio, ctx: &mut Ctx<'_>) -> Result<()> {
             let rows: serde_json::Value = serde_json::from_str(&s.doc().json().unwrap().text)?;
             ensure!(rows[0]["Ciudad"] == "México" && rows[0]["Valor"] == 42);
         }
+        "query-history" => {
+            use crate::queries::Act;
+            // Only the two editor runs are recorded: not the sample's automatic
+            // first query, explorer previews or the approved chat query.
+            press(s, ctx, Cmd::Queries(Act::Toggle));
+            let runs = &s.queries.entries;
+            ensure!(s.queries.open && runs.len() == 2, "{} entries", runs.len());
+            ensure!(runs[0].sql.contains("México") && runs[0].rows == [1, 1]);
+            ensure!(runs[1].sql == sql_studio::editor::DEMO_QUERY && runs[1].error.is_none());
+        }
+        "query-history-es" => {
+            press(s, ctx, Cmd::SetLanguage(Language::Es));
+            press(s, ctx, Cmd::SetTheme(Theme::Dark));
+            s.handle_action(&Input::Text("méxico".into()), ctx);
+            ensure!(s.queries.shown().len() == 1);
+        }
+        "query-history-open" => {
+            let tabs = s.conn().tabs.len();
+            s.handle_action(
+                &Input::Key(Keystroke {
+                    key: "enter".into(),
+                    ..Default::default()
+                }),
+                ctx,
+            );
+            ensure!(!s.queries.open && s.conn().tabs.len() == tabs + 1);
+            ensure!(s.doc().editor.text.contains("México") && !s.conn().busy);
+            ensure!(s.doc().result.sets.is_empty() && s.conn().run.is_none());
+            press(s, ctx, Cmd::SetLanguage(Language::En));
+            press(s, ctx, Cmd::SetTheme(Theme::Light));
+        }
         "connection-menu" => {
             s.handle_action(&Input::Context(Cmd::Session(0), 122., 175.), ctx);
             ensure!(s.menu == Some(Menu::Explorer));
@@ -688,6 +719,9 @@ pub fn start(ctx: &mut Ctx<'_>) {
                 "editor",
                 "result",
                 "json-set",
+                "query-history",
+                "query-history-es",
+                "query-history-open",
                 "connection-menu",
                 "database-menu",
                 "delete-confirm",

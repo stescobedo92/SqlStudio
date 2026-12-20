@@ -200,6 +200,7 @@ Result values stay local by default. Without sharing, the model learns only whet
 | Ctrl+Left / Ctrl+Right | Move by word. Add Shift to select |
 | Ctrl+Backspace / Ctrl+Delete | Delete the previous or next word |
 | F8 / Ctrl+R | Toggle Object Explorer or the results pane |
+| Ctrl+Shift+H | Open the query history |
 | Ctrl+C | Copy selected text, a selected cell or a range of cells |
 | Shift+click / Shift+arrows | Select a range of result cells |
 | Shift + mouse wheel | Scroll horizontally |
@@ -225,6 +226,12 @@ Click a column header to sort the loaded rows in ascending order, again for desc
 Shift+click or Shift with the arrow keys selects a range. The bar then counts its non-null cells and, for numeric cells, shows the sum, average, minimum and maximum. These are exact for decimals. A sum or average beyond 38 digits shows —.
 
 Sorting, filtering and totals use the loaded rows only, at most 1,000 per set as the **(limit)** indicator shows, and never query the server again. The grid, **Copy**, **CSV** and **Ctrl+C** follow the current sort and filter. **Ctrl+C** on a range copies it with column names. The JSON view, **Send preview** and assistant results always use the rows as loaded.
+
+### Query history
+
+Choose **Query → History…** or press **Ctrl+Shift+H** to list the scripts you ran from the editor with **F5**, **Ctrl+Enter** or **Execute**, newest first. Each entry shows the local start time, server, database and duration, with its row counts or the first line of its error. Type to search the SQL, server, database or error. **Open in new tab** inserts the SQL in a new tab and never runs it. **Copy SQL** copies it, **Delete** removes the entry and **Clear all…** asks before removing every entry. Explorer previews, reports, metadata lookups and chat or agent queries are not recorded.
+
+SQL Studio keeps up to 500 entries and 4 MiB of text, and older entries expire first. A script over 256 KiB keeps its beginning and a marker, so it can be copied but not reopened. An entry holds the SQL exactly as it ran, which can include values you typed, but never a password, token or connection string. History stays on this computer and is never sent to an AI provider. It is saved as `query-history-v1.bin` beside the chat archive in `%LOCALAPPDATA%\stescobedo92\SqlStudio\data` on Windows, `~/Library/Application Support/com.stescobedo92.SqlStudio` on macOS and `~/.local/share/sqlstudio` on Linux. The file is encrypted with XChaCha20-Poly1305 using its own random key in the operating system's credential store. If storage is unavailable, **History** warns that changes are in memory only. Turn off **Query → Save query history** to stop recording. Saved entries stay until you delete them.
 
 ### Copy query results as JSON
 

@@ -140,6 +140,8 @@ pub enum Cmd {
     /// Sort the loaded rows by this column. Never re-queries the server.
     Sort(usize),
     GridFilter,
+    Queries(crate::queries::Act),
+    SaveHistory,
 }
 
 #[derive(Default)]
@@ -460,9 +462,11 @@ pub struct Connection {
     running_preview: bool,
     generation: u64,
     pending_preview: Option<(usize, DbObject)>,
+    /// The editor run `Studio::run` announced, to record in the query history.
+    pub(crate) run: Option<sql_studio::history::queries::Entry>,
 }
 impl Connection {
-    fn new(profile: Profile, t: Translate) -> Self {
+    pub(crate) fn new(profile: Profile, t: Translate) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let demo = profile.auth == Auth::Demo;
         let profile_is_azure = profile.auth == Auth::Azure || azure_host(&profile.server);
@@ -495,6 +499,7 @@ impl Connection {
             running_preview: false,
             generation: 0,
             pending_preview: None,
+            run: None,
         }
     }
     pub fn demo(&self) -> bool {
@@ -515,7 +520,7 @@ impl Connection {
         c.tabs[0].editor = Editor::default();
         c
     }
-    fn set_catalog(&mut self, databases: Vec<String>, objects: Vec<DbObject>) {
+    pub(crate) fn set_catalog(&mut self, databases: Vec<String>, objects: Vec<DbObject>) {
         self.databases = databases;
         self.objects = objects;
         self.members = None;
@@ -579,7 +584,12 @@ impl Connection {
         self.pending_preview = None;
     }
 
-    fn open_object(&mut self, index: usize, t: Translate, rows: usize) -> Option<Request> {
+    pub(crate) fn open_object(
+        &mut self,
+        index: usize,
+        t: Translate,
+        rows: usize,
+    ) -> Option<Request> {
         let object = self.objects.get(index)?;
         self.pending_preview = None;
         let title = format!("{}.sql", object.name);
@@ -662,6 +672,8 @@ pub struct Studio {
     parsing: bool,
     guarded: Option<Guarded>,
     exiting: usize,
+    /// Query → History.
+    pub queries: crate::queries::Queries,
 }
 
 pub type Ctx<'a> = ViewContext<'a, Studio>;
@@ -719,6 +731,7 @@ impl Studio {
             parsing: false,
             guarded: None,
             exiting: 0,
+            queries: Default::default(),
         };
         s.load_connections(ctx);
         #[cfg(feature = "visual-test")]
@@ -748,6 +761,7 @@ impl Studio {
     }
     pub fn needs_confirmation(&self) -> bool {
         self.desk.history.dirty
+            || self.queries.dirty
             || self
                 .connections
                 .iter()
@@ -788,11 +802,22 @@ impl Studio {
     }
 
     pub fn run(&mut self, ctx: &mut Ctx<'_>) {
+        self.run_script(true, ctx);
+    }
+
+    /// `record` is false only for the sample's automatic first query.
+    pub fn run_script(&mut self, record: bool, ctx: &mut Ctx<'_>) {
         let sql = self.doc().editor.script();
         if sql.trim().is_empty() {
             self.doc_mut().status = Status::Empty;
             return;
         }
+        let entry = crate::queries::editor_run(
+            self.conn(),
+            sql,
+            record && self.preferences.save_history,
+            chrono::Utc::now().timestamp_millis(),
+        );
         let batches = if self.conn().demo() {
             vec![sql.into()]
         } else {
@@ -823,6 +848,7 @@ impl Studio {
             let origin = self.doc().editor.script_line();
             self.doc_mut().origin = origin;
         }
+        self.conn_mut().run = entry;
         self.request(Request::Query { batches }, ctx);
     }
 
@@ -838,6 +864,7 @@ impl Studio {
         new_query: Option<String>,
         ctx: &mut Ctx<'_>,
     ) {
+        let recorded = self.connections[i].take_run(&request);
         let creating = matches!(request, Request::Create { .. });
         let catalog = matches!(request, Request::Catalog { .. });
         let members = if let Request::Members {
@@ -924,6 +951,10 @@ impl Studio {
             let mut reply = result.unwrap_or_else(|e| Reply {
                 error: Some(e.to_string()),
                 ..Default::default()
+            });
+            let recorded = recorded.map(|mut entry| {
+                entry.finish(&reply);
+                entry
             });
             if !reply.connected {
                 session.driver = None;
@@ -1041,6 +1072,9 @@ impl Studio {
                 && let Some(index) = session.objects.iter().position(|item| *item == object)
             {
                 s.open_object(index, ctx);
+            }
+            if let Some(entry) = recorded {
+                s.record_query(entry, ctx);
             }
             ctx.notify();
         });

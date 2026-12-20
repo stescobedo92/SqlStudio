@@ -5,6 +5,7 @@ use sql_studio::preferences::{Language, Theme, Translate};
 mod explorer;
 mod find;
 mod guard;
+mod history;
 mod popup;
 mod query;
 mod results;

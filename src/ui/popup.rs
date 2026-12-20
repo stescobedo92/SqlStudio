@@ -106,6 +106,16 @@ pub(crate) fn items(s: &Studio, menu: Menu) -> Vec<(String, &'static str, Cmd)> 
             (t("Copy results", "Copiar resultados"), "", CopyGrid),
             (t("Export to CSV…", "Exportar a CSV…"), "", Export),
             (
+                t("History…", "Historial…"),
+                "Ctrl+Shift+H",
+                Queries(crate::queries::Act::Toggle),
+            ),
+            (
+                t("Save query history", "Guardar historial de consultas"),
+                mark(s.preferences.save_history),
+                SaveHistory,
+            ),
+            (
                 t("Preview 20 rows", "Vista previa de 20 filas"),
                 mark(s.preferences.preview_rows == 20),
                 PreviewRows(20),
@@ -459,6 +469,7 @@ impl Canvas<'_> {
             && s.form.is_none()
             && s.confirm.is_none()
             && !s.about
+            && !s.queries.open
         {
             return;
         }
@@ -588,6 +599,14 @@ impl Canvas<'_> {
                     ),
                     t("Delete", "Eliminar"),
                 ),
+                Cmd::Queries(crate::queries::Act::Clear) => (
+                    t("Clear query history?", "¿Borrar el historial de consultas?"),
+                    t(
+                        "This removes every entry on this device.",
+                        "Se borrarán todas las entradas de este equipo.",
+                    ),
+                    t("Clear all", "Borrar todo"),
+                ),
                 Cmd::Tool(Tool::TrustRepo) => (
                     t("Trust this repository?", "¿Confiar en este repositorio?"),
                     t(
@@ -704,6 +723,8 @@ impl Canvas<'_> {
                 Cmd::Dismiss,
                 true,
             );
+        } else if s.queries.open {
+            self.query_history(s);
         } else if let Some(f) = &s.form {
             let (x, y, w, h) = (m.form_x, m.form_y, m.form_w, m.form_h);
             self.panel(r(x, y, w, h));

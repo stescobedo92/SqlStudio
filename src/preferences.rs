@@ -37,6 +37,8 @@ pub struct Preferences {
     pub theme: Theme,
     pub preview_rows: usize,
     pub limit_simple: bool,
+    /// Record editor runs in the encrypted query history.
+    pub save_history: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -45,6 +47,7 @@ impl Default for Preferences {
             theme: Theme::Light,
             preview_rows: 100,
             limit_simple: true,
+            save_history: true,
         }
     }
 }
@@ -95,6 +98,7 @@ mod tests {
             theme: Theme::Dark,
             preview_rows: 20,
             limit_simple: false,
+            save_history: false,
         };
         settings.write(dir)?;
         assert_eq!(Preferences::read(dir), settings);
@@ -102,10 +106,12 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
         assert_eq!(
             json,
-            serde_json::json!({"language":"es", "theme":"dark","preview_rows":20,"limit_simple":false})
+            serde_json::json!({"language":"es", "theme":"dark","preview_rows":20,"limit_simple":false,"save_history":false})
         );
         fs::write(&path, r#"{"language":"es","theme":"dark"}"#)?;
         assert_eq!(Preferences::read(dir).preview_rows, 100);
+        // Settings from earlier versions keep recording query history.
+        assert!(Preferences::read(dir).save_history);
         Preferences::default().write(dir)?;
         assert_eq!(Preferences::read(dir), Preferences::default());
         fs::write(path, "{")?;

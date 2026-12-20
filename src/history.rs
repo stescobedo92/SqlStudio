@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::Path};
 
+pub mod queries;
+
 pub type Id = [u8; 16];
 pub type Scope = [u8; 32];
 pub const MAX_TURNS: usize = 100;
@@ -189,6 +191,63 @@ fn update(
         file.persist(&path)?;
     }
     Ok(sessions)
+}
+
+/// The scheme of `update` for another archive, with its own lock, file and
+/// key: XChaCha20-Poly1305, a fresh random nonce per write and an atomic
+/// replace. `create` allows a new archive. With `write` unset, it only reads.
+fn update_archive<T: Serialize + serde::de::DeserializeOwned>(
+    dir: &Path,
+    name: &str,
+    max_file: u64,
+    (create, write): (bool, bool),
+    key: impl FnOnce(bool) -> Result<Vec<u8>>,
+    change: impl FnOnce(&mut Vec<T>),
+) -> Result<Vec<T>> {
+    fs::create_dir_all(dir)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .read(true)
+        .open(dir.join(format!("{name}.lock")))?;
+    lock.lock()?;
+    let path = dir.join(format!("{name}-v1.bin"));
+    let exists = path.try_exists()?;
+    if !exists && !create {
+        return Ok(vec![]);
+    }
+    let cipher = XChaCha20Poly1305::new_from_slice(&key(!exists)?)
+        .map_err(|_| anyhow!("Invalid history key"))?;
+    let mut items: Vec<T> = if exists {
+        ensure!(fs::metadata(&path)?.len() <= max_file, "Oversized history");
+        let bytes = fs::read(&path)?;
+        ensure!(bytes.len() >= NONCE + 16, "Incomplete history");
+        let (nonce, body) = bytes.split_at(NONCE);
+        let data = cipher
+            .decrypt(XNonce::from_slice(nonce), body)
+            .map_err(|_| anyhow!("Cannot authenticate history"))?;
+        serde_json::from_slice(&data)?
+    } else {
+        vec![]
+    };
+    if write {
+        change(&mut items);
+        let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let bytes = cipher
+            .encrypt(&nonce, serde_json::to_vec(&items)?.as_slice())
+            .map_err(|_| anyhow!("Cannot encrypt history"))?;
+        ensure!(
+            bytes.len() + NONCE <= max_file as usize,
+            "Oversized history"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        file.write_all(&nonce)?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist(&path)?;
+    }
+    Ok(items)
 }
 
 #[cfg(test)]

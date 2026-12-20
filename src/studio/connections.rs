@@ -44,21 +44,30 @@ impl Connection {
         self.doc_mut().status = Status::Disconnected;
     }
 
-    pub fn title(&self, t: Translate) -> String {
+    /// The server as the explorer shows it, without the login. Empty for the sample.
+    pub fn server_name(&self) -> String {
         if self.demo() {
-            return t("Local sample (SQLite)", "Ejemplo local (SQLite)").into();
+            return String::new();
         }
         let p = &self.profile;
         let server = p.server.strip_prefix("tcp:").unwrap_or(&p.server);
         let server = server.strip_suffix(",1433").unwrap_or(server);
-        let server = if p.auth == Auth::Azure {
+        if p.auth == Auth::Azure {
             server
                 .strip_suffix(".database.windows.net")
                 .unwrap_or(server)
         } else {
             server
-        };
-        let mut title = server.to_owned();
+        }
+        .to_owned()
+    }
+
+    pub fn title(&self, t: Translate) -> String {
+        if self.demo() {
+            return t("Local sample (SQLite)", "Ejemplo local (SQLite)").into();
+        }
+        let p = &self.profile;
+        let mut title = self.server_name();
         if !p.database.is_empty() {
             title.push_str(" · ");
             title.push_str(&p.database);
@@ -376,7 +385,7 @@ impl Studio {
                         && c.doc().editor.text == DEMO_QUERY
                         && c.doc().editor.selection().is_empty()
                     {
-                        s.run(ctx);
+                        s.run_script(false, ctx);
                     }
                 }
                 Err(e) => s.reconnect_failed(i, interactive, e),
