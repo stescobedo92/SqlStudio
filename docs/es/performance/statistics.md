@@ -9,7 +9,7 @@ Los planes de ejecución te dicen lo que SQL Server *planea* hacer. Las estadís
 
 **Requisitos previos**
 
-- Una conexión a SQL Server o Azure SQL Database. El ejemplo SQLite no tiene estadísticas: ahí la opción sigue desactivada y la barra de estado muestra *Los planes de ejecución requieren SQL Server. Consulta la pestaña Plan.*
+- Una conexión a SQL Server o Azure SQL Database. El ejemplo SQLite no tiene estadísticas: ahí la opción sigue desactivada y la barra de estado muestra *Las estadísticas de E/S y tiempo requieren SQL Server.*
 - Permiso para ejecutar las instrucciones. Según la documentación de Microsoft, estas opciones no necesitan el permiso `SHOWPLAN`.
 
 ## Activar las estadísticas
@@ -143,7 +143,7 @@ No vacíes las cachés del servidor para obtener cifras "en frío" en un servido
 | Problema | Qué revisar |
 | --- | --- |
 | **Mensajes** no tiene estadísticas | La opción es por pestaña. Revisa **Consulta → Estadísticas de E/S y tiempo** en la pestaña que ejecutaste. |
-| La opción del menú no hace nada y la barra de estado habla de planes de ejecución | Estás en el ejemplo SQLite. Las estadísticas, igual que los planes, requieren SQL Server. |
+| La opción del menú no hace nada y la barra de estado dice *Las estadísticas de E/S y tiempo requieren SQL Server.* | Estás en el ejemplo SQLite. Las estadísticas, igual que los planes, requieren SQL Server. |
 | Hay más líneas de las que esperabas | Cada instrucción informa, incluidas las de los procedimientos que llamas. |
 | La sesión se cerró después de ejecutar | SQL Studio no pudo desactivar las opciones y cerró la sesión a propósito. Vuelve a conectar. |
 | Los tiempos cambian mucho entre ejecuciones | Es normal. Compara lecturas lógicas y ejecuta cada versión más de una vez. |

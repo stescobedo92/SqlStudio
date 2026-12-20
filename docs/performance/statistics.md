@@ -9,7 +9,7 @@ Execution plans tell you what SQL Server *plans* to do. I/O and time statistics 
 
 **Prerequisites**
 
-- A connection to SQL Server or Azure SQL Database. The SQLite sample has no statistics: there, the toggle stays off and the status bar shows *Execution plans need SQL Server. See the Plan tab.*
+- A connection to SQL Server or Azure SQL Database. The SQLite sample has no statistics: there, the toggle stays off and the status bar shows *I/O and time statistics need SQL Server.*
 - Permission to run the statements. Per Microsoft's documentation, these options need no `SHOWPLAN` permission.
 
 ## Turn statistics on
@@ -143,7 +143,7 @@ Do not clear the server's caches to get "cold" numbers on a server other people 
 | Problem | What to check |
 | --- | --- |
 | **Messages** has no statistics | The toggle is per tab. Check **Query → I/O and time statistics** in the tab you ran. |
-| The menu item does nothing and the status bar mentions execution plans | You are on the SQLite sample. Statistics, like plans, need SQL Server. |
+| The menu item does nothing and the status bar says *I/O and time statistics need SQL Server.* | You are on the SQLite sample. Statistics, like plans, need SQL Server. |
 | There are more lines than you expected | Every statement reports, including those in procedures you call. |
 | The session closed after a run | SQL Studio could not turn the options off and closed the session on purpose. Reconnect. |
 | Times change a lot between runs | Normal. Compare logical reads and run each version more than once. |

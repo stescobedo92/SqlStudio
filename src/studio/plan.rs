@@ -83,6 +83,18 @@ fn no_plans_here(t: Translate) -> &'static str {
     )
 }
 
+/// What the actual plan (`plan`) or the statistics toggle says on the sample.
+fn sample_cannot_capture(plan: bool, t: Translate) -> &'static str {
+    if plan {
+        no_plans_here(t)
+    } else {
+        t(
+            "I/O and time statistics need SQL Server.",
+            "Las estadísticas de E/S y tiempo requieren SQL Server.",
+        )
+    }
+}
+
 impl Studio {
     /// Query → Display estimated plan (Ctrl+L): the selection, or the whole script.
     pub fn estimate_plan(&mut self, ctx: &mut Ctx<'_>) {
@@ -125,7 +137,7 @@ impl Studio {
     pub fn toggle_capture(&mut self, plan: bool) {
         let t = self.t();
         if self.conn().demo() {
-            self.notice = Some((no_plans_here(t).into(), false));
+            self.notice = Some((sample_cannot_capture(plan, t).into(), false));
             return;
         }
         let d = self.doc_mut();
@@ -283,6 +295,26 @@ mod tests {
         sample.tabs[0].actual_plan = true;
         sample.tabs[0].statistics = true;
         assert_eq!(sample.run_options(0, true), RunOptions::default());
+    }
+
+    #[test]
+    fn the_sample_names_what_each_toggle_needs() {
+        for (language, plan, statistics) in [
+            (
+                Language::En,
+                "Execution plans need SQL Server. See the Plan tab.",
+                "I/O and time statistics need SQL Server.",
+            ),
+            (
+                Language::Es,
+                "Los planes de ejecución requieren SQL Server. Consulta la pestaña Plan.",
+                "Las estadísticas de E/S y tiempo requieren SQL Server.",
+            ),
+        ] {
+            let t = language.translator();
+            assert_eq!(sample_cannot_capture(true, t), plan);
+            assert_eq!(sample_cannot_capture(false, t), statistics);
+        }
     }
 
     #[test]
